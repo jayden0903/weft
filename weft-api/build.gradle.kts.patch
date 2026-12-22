@@ -28,6 +28,15 @@
          }
      }
  }
+@@ -152,7 +_,7 @@
+ 
+ tasks.jar {
+     from(generateApiVersioningFile.map { it.outputs.files.singleFile }) {
+-        into("META-INF/maven/${project.group}/${project.name}")
++        into("META-INF/maven/io.papermc.paper/paper-api") // Versioning reads this path; plugins parse the result
+     }
+     manifest {
+         attributes(
 @@ -169,7 +_,7 @@
  
  tasks.withType<Javadoc> {
