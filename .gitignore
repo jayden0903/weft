@@ -1,0 +1,16 @@
+# Ignore Gradle project-specific cache directory
+.gradle
+
+# Ignore Gradle build output directory
+build
+
+/run
+
+/weft-server/build.gradle.kts
+/weft-server/src/minecraft
+/paper-server
+/weft-api/build.gradle.kts
+/paper-api
+/paper-api-generator
+
+.idea/
