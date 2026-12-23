@@ -49,8 +49,9 @@ public final class AreaRun {
     /** For measurements: the tables and gates work as with several threads although there is only one, so that {@code -Dweft.ab} shows what that costs. */
     private static final Switch AS_MANY = Switch.of("areas.asmany", false);
 
-    /** How much faster a team runs the whole tick of an area than one thread, to decide who gets one. */
-    private static final double TEAM_GAIN = Double.parseDouble(System.getProperty("weft.team.gain", "1.4"));
+    /** One thread runs this area in this tick to find out what a team is good for there, or null. Main thread. */
+    @Nullable
+    private static Area trial;
     /** Nanoseconds. What is cheaper is done before a team has a plan. */
     private static final long LEAST_CROWDED = 300_000L;
 
@@ -61,7 +62,7 @@ public final class AreaRun {
 
     /** One tick of all levels, instead of Paper's loop over them. Main thread. */
     public static void tick(final MinecraftServer server, final BooleanSupplier hasTimeLeft) {
-        final boolean parallel = Crew.parallelism() > 1 || AS_MANY.on();
+        final boolean parallel = Crew.parallelism() > 1 || AS_MANY.on() || Team.ALWAYS;
         final List<ServerLevel> levels = new ArrayList<>();
         final List<ServerLevel> whole = new ArrayList<>(0);
         if (parallel) {
@@ -96,6 +97,10 @@ public final class AreaRun {
                     Timings.endAreas(work.nanos(), work.longest());
                 }
                 work.rethrow();
+                if (trial != null) {
+                    trial.gain(Crew.parallelism()).measured(false, trial.cost);
+                    trial = null;
+                }
                 for (final Area area : crowded) { // everybody together, one after the other. For what the turns can see nothing is different: all areas are still beside each other
                     guard(area.level, () -> runCrowded(area));
                 }
@@ -144,11 +149,13 @@ public final class AreaRun {
     }
 
     /**
-     * An area so dear that all others would be done long before it: a {@link Team} runs its turns when the others are done, if that is faster than one thread beside them.
+     * An area so dear that all others would be done long before it: a {@link Team} runs its turns when the others are done, if that is faster than one thread beside them. How much faster
+     * it is, {@link TeamGain} finds out.
      *
      * @param areas the dearest first. Those that are taken are not in there afterwards
      */
     private static List<Area> takeCrowded(final List<Area> areas) {
+        trial = null;
         if (areas.isEmpty() || !Team.isWorthwhile()) {
             return List.of();
         }
@@ -164,8 +171,19 @@ public final class AreaRun {
             final double beside = Math.max(first.cost, rest / threads);
             rest -= first.cost;
             final double next = areas.size() == 1 ? 0.0 : areas.get(1).cost;
-            if (!Team.ALWAYS && (first.cost < LEAST_CROWDED || first.cost / TEAM_GAIN + Math.max(next, rest / threads) > 0.95 * beside) || !Team.isFor(first)) {
+            if (!Team.ALWAYS && first.cost < LEAST_CROWDED || !Team.isFor(first)) {
                 break;
+            }
+            if (!Team.ALWAYS) {
+                final TeamGain gain = first.gain(threads);
+                gain.next(first.cost);
+                if (first.cost / gain.expected() + Math.max(next, rest / threads) > 0.95 * beside) {
+                    break;
+                }
+                if (gain.isTrial() && !gain.wantsTeam()) {
+                    trial = first;
+                    break;
+                }
             }
             first.crowded = true;
             crowded.add(first);
@@ -175,14 +193,22 @@ public final class AreaRun {
     }
 
     private static void runCrowded(final Area area) {
+        final long before = area.cost;
+        final long start = Timings.start();
+        final long clock = Team.clockNanos;
+        final long work = Team.workNanos;
+        Timings.startAreas();
         Areas.askInPass(false); // nobody else runs, but in the turns
         try {
             run(Here.now(), area);
         } finally {
             Areas.askInPass(true);
             area.crowded = false;
+            Timings.endCrowded(start, Team.workNanos - work - (Team.clockNanos - clock));
         }
-        area.cost = (long)(area.cost * TEAM_GAIN); // what one thread would need
+        final TeamGain gain = area.gain(Crew.parallelism());
+        gain.measured(true, area.cost);
+        area.cost = gain.isTrial() && before != 0L ? before : (long)(area.cost * gain.known());
     }
 
     /** What happens for the whole level, before its areas. They are all at rest. */

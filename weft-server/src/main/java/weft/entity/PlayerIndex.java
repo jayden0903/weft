@@ -852,11 +852,14 @@ public final class PlayerIndex {
             return target;
         }
 
-        /** Only with {@link Weft#VERIFY}. */
+        /** Only with {@link Weft#VERIFY}. In the slots of an area the players of all others are where they were at the front. */
         public void verifyPositions() {
             int wrong = -1;
             for (int i = 0; i < this.players.length; ++i) {
                 final ServerPlayer player = this.players[i];
+                if (this.source != null && !TickThread.isTickThreadFor(player)) {
+                    continue;
+                }
                 if (player.getX() != this.x[i] || player.getY() != this.y[i] || player.getZ() != this.z[i]) {
                     wrong = i;
                 }

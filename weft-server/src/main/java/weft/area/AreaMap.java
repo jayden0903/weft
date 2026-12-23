@@ -328,6 +328,9 @@ public final class AreaMap {
         return false;
     }
 
+    /** The list of the level at the last front: plugins write to it without a word. */
+    private final ArrayList<ServerPlayer> playersSeen = new ArrayList<>();
+
     /** Somebody has come into the level, or has left it. */
     public void playerCame() {
         this.playersChanged = true;
@@ -441,11 +444,24 @@ public final class AreaMap {
             this.nowhere.tickers.sweep();
             this.sortOutTickers(this.nowhere); // a chunk registers its block entities before it is FULL
         }
+        int count = 0;
         for (final ServerPlayer player : this.level.players()) {
             final Area area = this.at(player.moonrise$getSectionX(), player.moonrise$getSectionZ());
             if (area != player.weft$area || area == null) {
                 this.place(player);
             }
+            if (count == this.playersSeen.size()) {
+                this.playersSeen.add(player);
+                this.playersChanged = true;
+            } else if (this.playersSeen.get(count) != player) {
+                this.playersSeen.set(count, player);
+                this.playersChanged = true;
+            }
+            ++count;
+        }
+        if (count < this.playersSeen.size()) { // Citizens takes its NPCs out of the list itself
+            this.playersSeen.subList(count, this.playersSeen.size()).clear();
+            this.playersChanged = true;
         }
         for (final Area area : this.areas) {
             if (!area.waitingEvents.isEmpty()) { // the land may have come, and with it another area
@@ -785,6 +801,7 @@ public final class AreaMap {
         this.whole.cells.clear();
         this.contacts.clear();
         this.strays.clear();
+        this.playersSeen.clear();
         this.nowhere = null;
         this.listChanged = false;
         this.all = List.of(this.whole);

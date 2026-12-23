@@ -103,8 +103,11 @@ public final class Area {
     /** Until this pass of the {@link Team} one thread runs the turns here. */
     public int teamRestsUntil;
 
-    /** Nanoseconds of the last tick: the dearest areas start first. */
+    /** Nanoseconds of the last tick, for one thread: the dearest areas start first. */
     public long cost;
+    /** What a team is good for here, for each number of threads. */
+    @Nullable
+    private TeamGain[] gains;
 
     // ---- its own, null in the area that is a whole level
 
@@ -578,6 +581,7 @@ public final class Area {
             from.entities.remove(entity);
             this.entities.add(entity);
             this.unsorted = true;
+            this.countFrom(from); // who comes after it gets a greater number, also if somebody has set the tick back
         }
         if (from.tracked.remove(entity)) {
             this.tracked.add(entity);
@@ -585,6 +589,14 @@ public final class Area {
         if (entity instanceof final Mob mob && this.caches.navigations != null) {
             this.caches.navigations.take(mob);
         }
+    }
+
+    /** Server thread. */
+    TeamGain gain(final int threads) {
+        if (this.gains == null || this.gains.length <= threads) {
+            this.gains = this.gains == null ? new TeamGain[threads + 1] : java.util.Arrays.copyOf(this.gains, threads + 1);
+        }
+        return this.gains[threads] == null ? this.gains[threads] = new TeamGain() : this.gains[threads];
     }
 
     /** In the order in which they began to tick. Server thread at the front. */

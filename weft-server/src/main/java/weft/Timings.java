@@ -76,6 +76,8 @@ public final class Timings {
         AREAS(Kind.AREA),
         /** The sum of the ticks of all areas on all threads, and the longest one. */
         AREA_WORK(Kind.NESTED), AREA_LONGEST(Kind.NESTED),
+        /** The part of {@link #AREAS} in which all threads together ran one crowded area after the other. */
+        CROWDED(Kind.NESTED),
         /** What plugins do in ServerTickEndEvent: subtract it from TICK for the time of the server itself. */
         END_LISTENERS(Kind.ALONE),
 
@@ -152,6 +154,15 @@ public final class Timings {
             CURRENT[Phase.AREA_WORK.ordinal()] += work;
             CURRENT[Phase.AREA_LONGEST.ordinal()] += longest;
             areasSince = 0L;
+        }
+    }
+
+    /** Main thread: a crowded area is done. {@code more} is what all threads of its team did beyond the time on the clock; less than 0 if they were idle most of the time. */
+    public static void endCrowded(final long start, final long more) {
+        if (Weft.TIMINGS) {
+            final long took = System.nanoTime() - start;
+            CURRENT[Phase.CROWDED.ordinal()] += took;
+            endAreas(took + more, 0L);
         }
     }
 

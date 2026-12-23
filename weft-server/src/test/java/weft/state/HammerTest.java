@@ -328,6 +328,11 @@ class HammerTest {
         Unsafely.set(ChunkHolderManager.class, "chunkHolders", holders, new ConcurrentLong2ReferenceChainedHashTable<>());
         Unsafely.set(ChunkTaskScheduler.class, "chunkHolderManager", scheduler, holders);
         Unsafely.set(ServerLevel.class, "chunkTaskScheduler", level, scheduler);
+        final net.minecraft.server.level.ServerChunkCache source = Unsafely.allocate(net.minecraft.server.level.ServerChunkCache.class);
+        final net.minecraft.server.level.ChunkMap chunkMap = Unsafely.allocate(net.minecraft.server.level.ChunkMap.class);
+        Unsafely.set(net.minecraft.server.level.ChunkMap.class, "weft$numbers", chunkMap, new weft.net.PlayerNumbers());
+        Unsafely.set(net.minecraft.server.level.ServerChunkCache.class, "chunkMap", source, chunkMap);
+        Unsafely.set(ServerLevel.class, "chunkSource", level, source);
         final NearbyPlayers nearby = new NearbyPlayers(level);
         final Hammer hammer = new Hammer("nearby players");
         final List<ServerPlayer> standing = new ArrayList<>();
@@ -339,6 +344,7 @@ class HammerTest {
                 Unsafely.set(RegionizedPlayerChunkLoader.PlayerChunkLoaderData.class, "lastTickDistance", data, 5);
                 Unsafely.set(RegionizedPlayerChunkLoader.PlayerChunkLoaderData.class, "lastLoadDistance", data, 7);
                 Unsafely.set(ServerPlayer.class, "chunkLoader", player, data);
+                Unsafely.set(ServerPlayer.class, "weft$viewerState", player, new weft.net.ViewerState());
                 Unsafely.set(Entity.class, "chunkPosition", player, new net.minecraft.world.level.ChunkPos(i, j));
                 Hammer.onTickThread(() -> nearby.addPlayer(player));
                 (j < 2 ? standing : own).add(player);

@@ -155,6 +155,26 @@ main	ChunkMap|ChunkMap$*|PlayerMap|ServerEntity	*	the tracker runs when the area
 area	ServerPlayer	enderPearls	under the monitor of the set, a pearl can be in another area than its thrower
 area	ChunkHolder	*	the blocks that have changed belong to the area of the chunk, the rest to the chunk system
 area	ServerPlayer|ServerPlayerGameMode|DemoMode|BlockDestructionProgress	*	belongs to the area of the player
+safe	weft/net/Handlers	REPORTED	a set for several threads
+tool	weft/net/ChunkAudience	logged	counts in the verify mode
+area	weft/net/ChunkAudience|weft/net/ChunkAudience$*	*	of one chunk: whoever runs its area. Where a player of another area sees the chunk nothing is remembered
+area	weft/net/ClientTicks	*	of one player: whoever runs his area, and the server thread between ticks. What the network thread counts is atomic
+safe	weft/net/LoopQueue	*	a queue for many writers and one reader; consumer is for a test
+safe	weft/net/MainWaker	state	read and written with fences, first announced and then looked again
+main	weft/net/MainWaker	handledMoves	between ticks
+locked	weft/net/NetLoops	*	replaced under the lock of the class, volatile
+main	weft/net/News	*	between ticks, when packets of players are handled
+safe	weft/net/PacketPromise	*	of one packet, on its event loop
+locked	weft/net/PlayerNumbers	connections|players|version|roster|left|taken	changed under its own lock. The arrays are replaced and volatile, a number that was given back is free after the next front
+replaced	weft/net/Tape	all	under the lock of the class, before the thread of the new one starts to run areas
+main	weft/net/Tape	ticks	at the end of a tick
+locked	weft/net/Tape	known|usable|compressed|IDS	found once under the lock of the class, known is volatile and comes last
+turn	weft/net/Tape|weft/net/Tape$Segment	*	each thread that runs areas writes its own, and in a team all members that of the main thread under its lock. Event loops read what is before the head, which is written with a fence
+locked	weft/net/TapeConnection	place	under the lock of Roster
+safe	weft/net/TapeConnection	waiting|closed	volatile, or only on the event loop of the connection
+safe	weft/net/TapeConnection|weft/net/TapeConnection$*|weft/net/WriteCollector	*	only the event loop of the connection
+locked	weft/net/TapeReader	ALL|cursors|added	under a lock; cursors is replaced
+safe	weft/net/TapeReader|weft/net/TapeReader$Cursor	*	only its event loop. noted only says that nothing has to be noted again: an old value adds a task that finds nothing to do
 main	weft/net/JoinQueue|weft/net/JoinQueue$*|weft/net/TrackerBatch|weft/net/ViewTracker|weft/net/ViewerState|weft/net/IdleScan|weft/net/ChunkShare|weft/net/ChunkShare$*|weft/net/RegistryCache	*	joins, tracker and chunk sending: the server thread alone
 area	weft/net/IdleTracking|weft/net/TrackedViewers	weft$*	belongs to the entity. weft$foreign is only ever set to true; weft$broadcasts counts in the verify mode
 safe	weft/net/LazySend|weft/net/SharedFrame|weft/net/SharedPacket	*	of one connection or packet; what several threads read is written before they get it
@@ -190,9 +210,14 @@ main	weft/entity/DespawnRanges	*	filled at the front
 replaced	weft/entity/ItemCriteria	table	a table is never changed once others see it, but replaced by a larger one under a lock
 area	weft/entity/ItemCriteria$*	*	the listeners belong to a player, a table is finished before others see it
 locked	weft/entity/WorldGate	*	changes under the lock of the class; the number is written after what has changed. epoch is only for one thread, each turn has its own
+fixed	weft/entity/PlayerIndex$Slots	NONE	an empty array
 area	weft/entity/PlayerIndex|weft/entity/PlayerIndex$*	*	while several areas tick each has slots of its own; the front that they are made from is replaced under the lock of the lookup
 area	weft/entity/DistanceClock	*	one for each area, joined when they are done
 safe	weft/entity/EntityAhead	sink	nobody reads it
+start	net/minecraft/stats/Stat	weft$clock	when the class Stats is loaded
+area	weft/player/Baggage|weft/player/Baggage$*	*	of one player: whoever runs his area
+turn	weft/player/BiomeMemo	*	each thread has its own
+locked	weft/player/BoardIndex	registered	under the lock of the class
 area	weft/entity/*	*	belongs to an entity, a goal or the search of one turn
 turn	weft/MainEpoch	value|ownChanges	of the server thread. While several areas tick each turn has its own number (TurnState)
 turn	weft/state/TurnState	*	each thread writes its own
@@ -210,8 +235,10 @@ main	weft/area/Area	successor|cost|team|watch|teamRestsUntil|crowded	written at 
 main	weft/area/Area	cells|players|place|landChanged|mayHaveParts|partsSince|seed|connections	at the front. The list of the players is replaced, also when one leaves in a lane turn
 area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server thread at the front or while it is at rest
 main	weft/area/AreaMap	cells	a map for one writer and many readers. The server thread adds and removes land when the chunk system runs, while no area runs or all of the level rest
-main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged	at the front, or when the chunk system or a lane turn of the server thread changes land or players
+main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged|playersSeen	at the front, or when the chunk system or a lane turn of the server thread changes land or players
 locked	weft/area/AreaMap	strays	under its own monitor while areas run
+main	weft/area/AreaRun	trial	at the front and after the barrier
+main	weft/area/TeamGain	*	at the front and after the barrier
 main	weft/area/AreaMap$Cell	*	at the front. The area of a cell does not change while areas run
 main	weft/world/SlowRound	made	areas and their tables are made by the server thread
 area	weft/world/SlowRound	credit	of the table of one area
@@ -229,6 +256,13 @@ safe	weft/area/Crew	held|current|started|threads	volatile, written by the main t
 main	weft/area/Crew	owner|lastId	before any work is published
 safe	weft/area/Work	id	written before the work is published in a volatile field
 area	weft/area/Counter	*	counts for one area
+main	weft/lane/Lane	everything|heard	only the server thread
+main	weft/lane/Api	turn|last|caller	only the server thread writes them
+tool	weft/lane/LaneStats	*	counters for /weft lane
+area	weft/lane/Phase	*	of one part of the tick of one area
+safe	weft/lane/PluginChannels	stock	whoever finds an old value looks closer
+main	weft/lane/PluginChannels	sending	only the server thread
+locked	weft/lane/PluginTurns	epoch	volatile, changed under the lock of the class
 turn	weft/area/Here	*	of its own thread. The main thread reads it while that thread stands at a call
 turn	weft/net/TrackerBatch$Open	*	of its own thread
 turn	weft/turn/Turn	*	of the thread that has the turn. In a lane turn the main thread has it, and the owner waits
@@ -243,7 +277,6 @@ main	weft/team/Kind	*	between two passes
 main	weft/team/Interests	types	between two passes
 safe	weft/team/Team$Pass	closed|inside	volatile
 turn	weft/team/Member$Ints	*	of its member
-main	ServerLevel	weft$teamRestsUntil	between two passes
 safe	weft/turn/WorkerPathTypes	caches	one for each thread. Others only take entries out of it, and an entry that is lost is made again
 main	weft/lane/Lane	REACHED	only the main thread reaches
 safe	weft/lane/Lane	REPORTED	a ConcurrentHashMap

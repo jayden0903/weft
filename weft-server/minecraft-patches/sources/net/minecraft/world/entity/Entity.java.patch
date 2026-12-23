@@ -9,14 +9,11 @@
          public RandomRandomSource() {
              this(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
          }
-@@ -172,6 +_,22 @@
+@@ -172,6 +_,19 @@
          // Paper - replace random
      }
      // Paper end - Share random for entities to make them more random
 +    // Weft start - random state
-+    /** SHARED_RANDOM is public and not final: a plugin can put in another generator, whose state nobody knows. */
-+    private static final RandomSource weft$OWN_RANDOM = SHARED_RANDOM;
-+
 +    /** The state of the generator that this entity draws from, or null if it is not the server's own. */
 +    @Nullable
 +    public final weft.entity.RandomState weft$randomState() {
@@ -41,7 +38,15 @@
      public boolean blocksBuilding;
      public ImmutableList<Entity> passengers = ImmutableList.of();
      protected int boardingCooldown;
-@@ -260,11 +_,40 @@
+@@ -256,15 +_,48 @@
+     public boolean noPhysics;
+     private boolean wasOnFire;
+     public final RandomSource random = SHARED_RANDOM; // Paper - Share random for entities to make them more random
++    // Weft start - random state - behind Paper's: plugins look for the first field of a type
++    /** SHARED_RANDOM is public and not final: a plugin can put in another generator, whose state nobody knows. */
++    private static final RandomSource weft$OWN_RANDOM = SHARED_RANDOM;
++    // Weft end - random state
+     public int tickCount;
      private int remainingFireTicks = -this.getFireImmuneTicks();
      public boolean wasTouchingWater;
      protected Object2DoubleMap<TagKey<Fluid>> fluidHeight = new Object2DoubleArrayMap<>(2);
@@ -94,7 +99,7 @@
      // CraftBukkit start
      public boolean forceDrops;
      public boolean persist = true;
-@@ -322,6 +_,66 @@
+@@ -322,6 +_,64 @@
      public boolean lastDamageCancelled; // SPIGOT-5339, SPIGOT-6252, SPIGOT-6777: Keep track if the event was canceled
      public boolean persistentInvisibility = false;
      public BlockPos lastLavaContact;
@@ -111,8 +116,6 @@
 +    public int weft$turnPlace = -1;
 +    /** When it came into its section and its lists, see {@code Team.orderKey}. */
 +    public long weft$order;
-+    /** The member of a team that may write it until its turn is over, or null. */
-+    @Nullable public volatile Object weft$holder;
 +    // Weft end - team
 +    @Nullable public weft.entity.Surroundings weft$surroundings; // Weft - surroundings
 +    // Weft start - crowd - where this entity is counted, only for the class of that name
@@ -213,6 +216,15 @@
              AABB boundingBox = this.getBoundingBox();
              AABB aabb = new AABB(boundingBox.minX, boundingBox.minY - 1.0E-6, boundingBox.minZ, boundingBox.maxX, boundingBox.minY, boundingBox.maxZ);
              Optional<BlockPos> optional = this.level.findSupportingBlock(this, aabb);
+@@ -1061,6 +_,8 @@
+ 
+     // Paper start - detailed watchdog information
+     public final Object posLock = new Object(); // Paper - log detailed entity tick information
++    /** The member of a team that may write it until its turn is over, or null. */
++    @Nullable public volatile Object weft$holder; // Weft - team - behind Paper's: plugins look for the first field of a type
+ 
+     private Vec3 moveVector;
+     private double moveStartX;
 @@ -1084,7 +_,87 @@
      }
      // Paper end - detailed watchdog information

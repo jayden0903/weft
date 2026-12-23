@@ -11,6 +11,7 @@ import weft.Switch;
 import weft.Verify;
 import weft.Weft;
 import weft.state.Shared;
+import weft.entity.RandomState;
 
 /**
  * The chunk columns with a section that counts as a village. A monster near a village looks at ten random places around it
@@ -94,16 +95,16 @@ public final class VillageColumns implements Delayed26WayDistancePropagator3D.Le
         if (!(mob.getRandom() instanceof final ThreadUnsafeRandom random)) {
             return null;
         }
-        final ThreadUnsafeRandom before = random.weft$copy();
+        final RandomState before = random.weft$state(); // that of the turn, if it has numbers of its own
         final boolean nothing = this.findsNothing(mob, radius, verticalRange);
-        final ThreadUnsafeRandom after = random.weft$copy();
-        random.weft$set(before);
+        final RandomState after = random.weft$state();
+        random.weft$restore(before);
         return nothing ? new Check(random, after) : null;
     }
 
-    public record Check(ThreadUnsafeRandom random, ThreadUnsafeRandom after) {
+    public record Check(ThreadUnsafeRandom random, RandomState after) {
         public void found(final Object place, final PathfinderMob mob) {
-            Verify.check("villagecolumns", place == null && this.random.weft$sameState(this.after), () -> mob + " found " + place);
+            Verify.check("villagecolumns", place == null && this.random.weft$state().isSame(this.after), () -> mob + " found " + place);
         }
     }
 }

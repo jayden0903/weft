@@ -390,8 +390,14 @@ public final class Lane {
      * <p>Main thread only. It must hold no lock that a turn could want.</p>
      */
     public static void reach(@Nullable final Area wanted) {
-        if (wanted != null && Areas.isAsking() && tell(Here.now(), wanted)) {
-            await(wanted.current());
+        if (wanted != null && Areas.isAsking()) {
+            final Here here = Here.now();
+            if (here.area != null && here.area.team != null && wanted.current() != here.area.current()) {
+                restTeam(here);
+            }
+            if (tell(here, wanted)) {
+                await(wanted.current());
+            }
         }
     }
 

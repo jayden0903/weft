@@ -7,7 +7,7 @@
 +    // Weft start - passive blocks - which of them the criteria for entered blocks ask for, see InsideBlocks
 +    public int weft$asked = -1;
 +    @Nullable
-+    public Set<CriterionTrigger.Listener<?>> weft$askedBy;
++    public Object weft$askedBy; // no Set: Citizens clears every field of that type in this class
 +    public int weft$askedByCount;
 +    // Weft end - passive blocks
  

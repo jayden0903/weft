@@ -113,7 +113,8 @@ public final class Areas {
         if (ENABLED) {
             for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
                 for (final Area area : level.weft$areas.all()) {
-                    lines.add(String.format(Locale.ROOT, "%s: %.2f ms, %d entities, %d players", area, area.cost / 1.0E6, area.entityCount(), area.players().size()));
+                    lines.add(String.format(Locale.ROOT, "%s: %.2f ms, %d entities, %d players%s", area, area.cost / 1.0E6, area.entityCount(), area.players().size(),
+                        weft.team.Team.isWorthwhile() ? ", gain of a team " + area.gain(Crew.parallelism()) : ""));
                     if (area.watch instanceof final Counter counter) {
                         lines.addAll(counter.describe());
                     }

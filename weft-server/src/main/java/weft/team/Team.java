@@ -69,7 +69,7 @@ public final class Team implements Watcher {
     /** One thread runs the turns, only to look at the plan. */
     static final boolean ALONE = CHECK && Crew.THREADS == 0 || !ORDER.isEmpty();
     /** Every area that is big enough gets a team, whatever it costs: for tests. */
-    public static final boolean ALWAYS = !ORDER.isEmpty() || Boolean.getBoolean("weft.team.always");
+    public static final boolean ALWAYS = ENABLED && (!ORDER.isEmpty() || Boolean.getBoolean("weft.team.always"));
     static final boolean IDS = ENABLED && Boolean.getBoolean("weft.team.ids");
     @Nullable
     private static final String WRITE_KNOWN = System.getProperty("weft.team.writeKnown");
@@ -488,7 +488,7 @@ public final class Team implements Watcher {
             contacts += member.contacts;
         }
         ++this.logged;
-        if (LOG != 0) {
+        if (LOG != 0 || weft.Weft.TIMINGS) {
             this.countPass(nanos);
         }
         if (!ALONE && !IDS && this.failure == null) {
@@ -504,6 +504,10 @@ public final class Team implements Watcher {
         }
     }
 
+    /** Of all passes since the start: on the clock, and what all threads planned and ran in that time. Main thread, for {@link weft.Timings}. */
+    public static long clockNanos;
+    public static long workNanos;
+
     private void countPass(final long nanos) {
         final long[] sums = new long[SUMS];
         sums[0] = 1L;
@@ -517,8 +521,10 @@ public final class Team implements Watcher {
         final long[] into = this.sumsOf[this.round.isOfPlayers() ? 1 : 0][Math.min(this.count, MOST_COUNTED)];
         for (int i = 0; i < SUMS; ++i) {
             into[i] += i < 3 ? sums[i] : sums[i] - this.sumsBefore[i];
-            this.sumsBefore[i] = sums[i];
         }
+        clockNanos += nanos;
+        workNanos += sums[3] - this.sumsBefore[3] + sums[4] - this.sumsBefore[4];
+        System.arraycopy(sums, 0, this.sumsBefore, 0, SUMS);
     }
 
     /** One thread runs a place whose plans are not good, or where hardly anything can run at the same time. */
