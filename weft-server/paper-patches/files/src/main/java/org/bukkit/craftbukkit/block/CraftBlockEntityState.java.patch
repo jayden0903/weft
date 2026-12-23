@@ -20,6 +20,28 @@
          this.load(this.tileEntity);
      }
  
+@@ -81,8 +_,21 @@
+             return null;
+         }
+ 
++        // Weft start - heavy - copy without NBT
++        final T copy = weft.text.BlockCopies.SWITCH.on() ? (T) weft.text.BlockCopies.of(tileEntity, this.getPosition(), this.getHandle(), this.getRegistryAccess()) : null;
++        if (copy != null && !weft.Weft.VERIFY) {
++            return copy;
++        }
++        // Weft end - heavy - copy without NBT
++
+         CompoundTag nbtTagCompound = tileEntity.saveWithFullMetadata(this.getRegistryAccess());
+         T snapshot = (T) BlockEntity.loadStatic(this.getPosition(), this.getHandle(), nbtTagCompound, this.getRegistryAccess());
++        // Weft start - heavy - copy without NBT
++        if (copy != null) {
++            weft.text.BlockCopies.check(tileEntity, copy, snapshot, this.getRegistryAccess());
++            return copy;
++        }
++        // Weft end - heavy - copy without NBT
+ 
+         return snapshot;
+     }
 @@ -111,16 +_,25 @@
  
      // gets the wrapped TileEntity

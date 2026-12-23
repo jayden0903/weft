@@ -1,0 +1,43 @@
+--- a/src/main/java/org/bukkit/craftbukkit/util/CraftChatMessage.java
++++ b/src/main/java/org/bukkit/craftbukkit/util/CraftChatMessage.java
+@@ -216,6 +_,18 @@
+     }
+ 
+     public static Component[] fromString(String message, boolean keepNewlines, boolean plain) {
++        // Weft start - heavy - without patterns
++        if (weft.text.SectionText.SWITCH.on()) {
++            final Component[] text = weft.text.SectionText.read(message, keepNewlines);
++            if (text != null) {
++                if (weft.Weft.VERIFY) {
++                    final Component[] paper = new StringMessage(message, keepNewlines, plain).getOutput();
++                    weft.Verify.check("textsection.read", weft.text.SectionText.same(paper, text), () -> message + ": " + java.util.Arrays.toString(paper) + " but " + java.util.Arrays.toString(text));
++                }
++                return text;
++            }
++        }
++        // Weft end - heavy - without patterns
+         return new StringMessage(message, keepNewlines, plain).getOutput();
+     }
+ 
+@@ -286,6 +_,21 @@
+     public static String fromComponent(Component component) {
+         if (component == null) return "";
+         if (component instanceof io.papermc.paper.adventure.AdventureComponent) component = ((io.papermc.paper.adventure.AdventureComponent) component).deepConverted();
++        // Weft start - heavy - without streams
++        if (weft.text.SectionText.SWITCH.on()) {
++            final String text = weft.text.SectionText.write(component);
++            if (weft.Weft.VERIFY) {
++                final Component checked = component;
++                final String paper = fromComponentWithStreams(component);
++                weft.Verify.check("textsection.write", paper.equals(text), () -> checked + ": " + paper + " but " + text);
++            }
++            return text;
++        }
++        return fromComponentWithStreams(component);
++    }
++
++    private static String fromComponentWithStreams(Component component) {
++        // Weft end - heavy - without streams
+         StringBuilder out = new StringBuilder();
+ 
+         boolean hadFormat = false;

@@ -127,9 +127,10 @@
      @Deprecated
      public void sendActionBar(BaseComponent[] message) {
 -        if (getHandle().connection == null) return;
-+        if (this.weft$free().connection == null) return; // Weft - lane
-         net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket packet = new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(message)));
+-        net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket packet = new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(message)));
 -        getHandle().connection.send(packet);
++        if (this.weft$free().connection == null) return; // Weft - lane
++        net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket packet = new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(weft.text.BungeeText.toServer(message)); // Weft - heavy - without JSON
 +        this.weft$free().connection.send(packet); // Weft - lane
      }
  
@@ -153,17 +154,20 @@
  
      @Override
      public void setSubtitle(BaseComponent[] subtitle) {
-         final ClientboundSetSubtitleTextPacket packet = new ClientboundSetSubtitleTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(subtitle)));
+-        final ClientboundSetSubtitleTextPacket packet = new ClientboundSetSubtitleTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(subtitle)));
 -        getHandle().connection.send(packet);
++        final ClientboundSetSubtitleTextPacket packet = new ClientboundSetSubtitleTextPacket(weft.text.BungeeText.toServer(subtitle)); // Weft - heavy - without JSON
 +        this.weft$free().connection.send(packet); // Weft - lane
      }
  
      @Override
-@@ -499,7 +_,7 @@
+@@ -498,8 +_,8 @@
+ 
      @Override
      public void showTitle(BaseComponent[] title) {
-         final ClientboundSetTitleTextPacket packet = new ClientboundSetTitleTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(title)));
+-        final ClientboundSetTitleTextPacket packet = new ClientboundSetTitleTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(title)));
 -        getHandle().connection.send(packet);
++        final ClientboundSetTitleTextPacket packet = new ClientboundSetTitleTextPacket(weft.text.BungeeText.toServer(title)); // Weft - heavy - without JSON
 +        this.weft$free().connection.send(packet); // Weft - lane
      }
  

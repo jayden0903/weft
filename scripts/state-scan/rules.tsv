@@ -337,3 +337,7 @@ safe	weft/skript/code/*Variables	localVariables|changeQueue|saveQueue	of Skript:
 locked	weft/skript/code/*VariablesMap	*	the global one under Skript's lock for global variables; the one of an event belongs to the thread that runs its triggers
 safe	weft/skript/code/*Yggdrasil	weft$serializable	see PerClass
 safe	weft/skript/code/*Arithmetics|weft/skript/code/*Comparators|weft/skript/code/*Converters	*	PerTypes: arrays that are replaced under a lock and written with a release; weft$byLeft is volatile
+
+# ---- texts, items and copies of blocks without JSON, NBT and streams: weft.text. Every area thread and plugin code may call these; they remember only styles, which never change
+safe	weft/text/BungeeText|weft/text/LegacyText	STYLES	styles have only final fields; two who fill the same place at the same time make equal ones
+turn	weft/text/LegacyText$Writer	*	of one call

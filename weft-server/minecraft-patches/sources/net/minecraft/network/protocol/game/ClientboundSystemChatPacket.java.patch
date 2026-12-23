@@ -1,0 +1,11 @@
+--- a/net/minecraft/network/protocol/game/ClientboundSystemChatPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundSystemChatPacket.java
+@@ -18,7 +_,7 @@
+     );
+     // Spigot start
+     public ClientboundSystemChatPacket(net.md_5.bungee.api.chat.BaseComponent[] content, boolean overlay) {
+-        this(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(content)), overlay);
++        this(weft.text.BungeeText.toServer(content), overlay); // Weft - heavy - without JSON
+     }
+     // Spigot end
+     // Paper start

@@ -1,0 +1,29 @@
+--- a/src/main/java/io/papermc/paper/adventure/providers/LegacyComponentSerializerProviderImpl.java
++++ b/src/main/java/io/papermc/paper/adventure/providers/LegacyComponentSerializerProviderImpl.java
+@@ -11,22 +_,22 @@
+ 
+     @Override
+     public @NotNull LegacyComponentSerializer legacyAmpersand() {
+-        return LegacyComponentSerializer.builder()
++        return weft.text.LegacyText.wrap(LegacyComponentSerializer.builder()
+             .flattener(PaperAdventure.FLATTENER)
+             .character(LegacyComponentSerializer.AMPERSAND_CHAR)
+             .hexColors()
+             .useUnusualXRepeatedCharacterHexFormat()
+-            .build();
++            .build(), LegacyComponentSerializer.AMPERSAND_CHAR); // Weft - heavy
+     }
+ 
+     @Override
+     public @NotNull LegacyComponentSerializer legacySection() {
+-        return LegacyComponentSerializer.builder()
++        return weft.text.LegacyText.wrap(LegacyComponentSerializer.builder()
+             .flattener(PaperAdventure.FLATTENER)
+             .character(LegacyComponentSerializer.SECTION_CHAR)
+             .hexColors()
+             .useUnusualXRepeatedCharacterHexFormat()
+-            .build();
++            .build(), LegacyComponentSerializer.SECTION_CHAR); // Weft - heavy
+     }
+ 
+     @Override

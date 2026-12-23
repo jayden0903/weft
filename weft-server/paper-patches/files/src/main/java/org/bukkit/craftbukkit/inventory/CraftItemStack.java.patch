@@ -198,6 +198,28 @@
          final CraftMetaItem oldMeta = (CraftMetaItem) CraftItemFactory.instance().getItemMeta(oldType);
          final ItemMeta newMeta;
          if (oldMeta == null) {
+@@ -429,6 +_,21 @@
+             return CraftItemFactory.instance().getItemMeta(CraftItemStack.getType(item));
+         }
+ 
++        // Weft start - heavy - compare both ways
++        if (weft.Weft.VERIFY && extraHandledDcts == null && CraftMetaItem.SWITCH.on() && !CraftMetaItem.PAPERS_WAY.get()) {
++            final CraftItemType<?> type = metaForType != null ? (CraftItemType<?>) metaForType : (CraftItemType<?>) CraftItemType.minecraftToBukkitNew(item.getItem());
++            CraftMetaItem.PAPERS_WAY.set(true);
++            final ItemMeta paper;
++            try {
++                paper = type.getItemMeta(item, null);
++            } finally {
++                CraftMetaItem.PAPERS_WAY.set(false);
++            }
++            final ItemMeta meta = type.getItemMeta(item, null);
++            CraftMetaItem.check((CraftMetaItem) meta, (CraftMetaItem) paper);
++            return meta;
++        }
++        // Weft end - heavy
+         if (metaForType != null) { return ((CraftItemType<?>) metaForType).getItemMeta(item, extraHandledDcts); } // Paper
+         return ((CraftItemType<?>) CraftItemType.minecraftToBukkitNew(item.getItem())).getItemMeta(item, extraHandledDcts); // Paper
+     }
 @@ -439,6 +_,7 @@
  
      @Override
@@ -220,11 +242,19 @@
          if (stack == null) {
              return false;
          }
-@@ -501,6 +_,7 @@
+@@ -501,6 +_,15 @@
  
      @Override
      public boolean hasItemMeta() {
 +        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
++        // Weft start - heavy - without building the meta if the components are enough
++        if (this.handle != null && CraftMetaItem.SWITCH.on() && CraftMetaItem.isSurelyNotEmpty(this.handle.getComponentsPatch())) {
++            if (weft.Weft.VERIFY) {
++                weft.Verify.check("itemmeta.has", !CraftItemFactory.instance().equals(this.getItemMeta(), null), () -> "nothing in " + this.handle.getComponentsPatch());
++            }
++            return true;
++        }
++        // Weft end - heavy
          return CraftItemStack.hasItemMeta(this.handle) && !CraftItemFactory.instance().equals(this.getItemMeta(), null);
      }
  

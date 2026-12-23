@@ -1,0 +1,11 @@
+--- a/net/minecraft/network/chat/MutableComponent.java
++++ b/net/minecraft/network/chat/MutableComponent.java
+@@ -17,7 +_,7 @@
+     @Nullable
+     private Language decomposedWith;
+ 
+-    MutableComponent(ComponentContents contents, List<Component> siblings, Style style) {
++    public MutableComponent(ComponentContents contents, List<Component> siblings, Style style) { // Weft - heavy - public
+         this.contents = contents;
+         this.siblings = siblings;
+         this.style = style;

@@ -1,0 +1,190 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
+@@ -400,6 +_,12 @@
+     }
+     protected final void updateFromPatch(DataComponentPatch tag, Set<DataComponentType<?>> extraHandledTags) {
+         // Paper end - properly support data components in BlockEntity
++        // Weft start - heavy - one pass over the components that are there
++        if (extraHandledTags == null && SWITCH.on() && !(weft.Weft.VERIFY && PAPERS_WAY.get())) {
++            this.readPatch(tag);
++            return;
++        }
++        // Weft end - heavy
+         CraftMetaItem.getOrEmpty(tag, CraftMetaItem.NAME).ifPresent((component) -> {
+             this.displayName = component;
+         });
+@@ -552,6 +_,156 @@
+         }
+     }
+ 
++    // Weft start - heavy - one pass over the components that are there
++    static final weft.Switch SWITCH = weft.Switch.of("itemmeta", true);
++    /** Verify mode: builds the metas of this thread as Paper does. */
++    static final ThreadLocal<Boolean> PAPERS_WAY = ThreadLocal.withInitial(() -> false);
++    private static final it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<DataComponentType<?>> KNOWN = new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>(64, 0.5F);
++
++    static {
++        final ItemMetaKeyType<?>[] types = {
++            NAME, ITEM_NAME, LORE, CUSTOM_MODEL_DATA, ENCHANTABLE, BLOCK_DATA, ENCHANTMENTS, ATTRIBUTES, REPAIR, HIDE_ADDITIONAL_TOOLTIP,
++            HIDE_TOOLTIP, TOOLTIP_STYLE, ITEM_MODEL, UNBREAKABLE, ENCHANTMENT_GLINT_OVERRIDE, GLIDER, DAMAGE_RESISTANT, MAX_STACK_SIZE, RARITY, USE_REMAINDER,
++            USE_COOLDOWN, FOOD, TOOL, EQUIPPABLE, JUKEBOX_PLAYABLE, DAMAGE, MAX_DAMAGE, CUSTOM_DATA, CAN_PLACE_ON, CAN_BREAK
++        };
++        KNOWN.defaultReturnValue(-1);
++        for (int i = 0; i < types.length; i++) {
++            KNOWN.put(types[i].TYPE, i);
++        }
++    }
++
++    /** What {@link #updateFromPatch} does without extra types. All types with a number are handled by every kind of meta. */
++    private void readPatch(final DataComponentPatch patch) {
++        for (final Map.Entry<DataComponentType<?>, Optional<?>> entry : patch.entrySet()) {
++            final DataComponentType<?> type = entry.getKey();
++            if (entry.getValue().isEmpty()) {
++                this.removedTags.add(type);
++                continue;
++            }
++            final Object value = entry.getValue().get();
++            final int number = KNOWN.getInt(type);
++            if (number >= 0) {
++                this.readComponent(number, value);
++            } else if (!getTopLevelHandledDcts(this.getClass()).contains(type)) {
++                this.unhandledTags.set((DataComponentType) type, value);
++            }
++        }
++    }
++
++    private void readComponent(final int number, final Object value) {
++        switch (number) {
++            case 0 -> this.displayName = (Component) value;
++            case 1 -> this.itemName = (Component) value;
++            case 2 -> this.lore = new ArrayList<>(((ItemLore) value).lines());
++            case 3 -> this.customModelData = new CraftCustomModelDataComponent((CustomModelData) value);
++            case 4 -> this.enchantableValue = ((Enchantable) value).value();
++            case 5 -> this.blockData = ((BlockItemStateProperties) value).properties();
++            case 6 -> {
++                this.enchantments = CraftMetaItem.buildEnchantments((ItemEnchantments) value);
++                if (!((ItemEnchantments) value).showInTooltip) {
++                    this.addItemFlags(ItemFlag.HIDE_ENCHANTS);
++                }
++            }
++            case 7 -> {
++                this.attributeModifiers = CraftMetaItem.buildModifiers((ItemAttributeModifiers) value);
++                if (!((ItemAttributeModifiers) value).showInTooltip()) {
++                    this.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
++                }
++            }
++            case 8 -> this.repairCost = (Integer) value;
++            case 9 -> this.addItemFlags(ItemFlag.HIDE_ADDITIONAL_TOOLTIP);
++            case 10 -> this.hideTooltip = true;
++            case 11 -> this.tooltipStyle = CraftNamespacedKey.fromMinecraft((ResourceLocation) value);
++            case 12 -> this.itemModel = CraftNamespacedKey.fromMinecraft((ResourceLocation) value);
++            case 13 -> {
++                this.unbreakable = true;
++                if (!((Unbreakable) value).showInTooltip()) {
++                    this.addItemFlags(ItemFlag.HIDE_UNBREAKABLE);
++                }
++            }
++            case 14 -> this.enchantmentGlintOverride = (Boolean) value;
++            case 15 -> this.glider = true;
++            case 16 -> this.damageResistant = ((DamageResistant) value).types();
++            case 17 -> this.maxStackSize = (Integer) value;
++            case 18 -> this.rarity = ItemRarity.valueOf(((Rarity) value).name());
++            case 19 -> this.useRemainder = CraftItemStack.asCraftMirror(((UseRemainder) value).convertInto());
++            case 20 -> this.useCooldown = new CraftUseCooldownComponent((UseCooldown) value);
++            case 21 -> this.food = new CraftFoodComponent((FoodProperties) value);
++            case 22 -> this.tool = new CraftToolComponent((Tool) value);
++            case 23 -> this.equippable = new CraftEquippableComponent((Equippable) value);
++            case 24 -> this.jukebox = new CraftJukeboxComponent((JukeboxPlayable) value);
++            case 25 -> this.damage = (Integer) value;
++            case 26 -> this.maxDamage = (Integer) value;
++            case 27 -> {
++                final CompoundTag custom = ((CustomData) value).copyTag();
++                if (custom.contains(CraftMetaItem.BUKKIT_CUSTOM_TAG.NBT)) {
++                    final CompoundTag plugins = custom.getCompound(CraftMetaItem.BUKKIT_CUSTOM_TAG.NBT); // part of the copy
++                    for (final String key : plugins.getAllKeys()) {
++                        this.persistentDataContainer.put(key, plugins.get(key));
++                    }
++                    custom.remove(CraftMetaItem.BUKKIT_CUSTOM_TAG.NBT);
++                }
++                this.customTag = custom.isEmpty() ? null : custom;
++            }
++            case 28 -> {
++                this.canPlaceOnPredicates = List.copyOf(((net.minecraft.world.item.AdventureModePredicate) value).predicates);
++                if (!((net.minecraft.world.item.AdventureModePredicate) value).showInTooltip()) {
++                    this.addItemFlags(ItemFlag.HIDE_PLACED_ON);
++                }
++            }
++            case 29 -> {
++                this.canBreakPredicates = List.copyOf(((net.minecraft.world.item.AdventureModePredicate) value).predicates);
++                if (!((net.minecraft.world.item.AdventureModePredicate) value).showInTooltip()) {
++                    this.addItemFlags(ItemFlag.HIDE_DESTROYS);
++                }
++            }
++            default -> throw new IllegalStateException();
++        }
++    }
++
++    /**
++     * Whether a meta made from these components can be said not to be empty without making it: there is one that never counts
++     * as empty, and only such whose reading cannot fail. false: unknown.
++     */
++    static boolean isSurelyNotEmpty(final DataComponentPatch patch) {
++        boolean sure = false;
++        for (final Map.Entry<DataComponentType<?>, Optional<?>> entry : patch.entrySet()) {
++            if (entry.getValue().isEmpty()) {
++                sure = true;
++                continue;
++            }
++            final Object value = entry.getValue().get();
++            switch (KNOWN.getInt(entry.getKey())) {
++                case 0, 1, 2, 3, 9, 10, 13, 14, 15, 17, 18, 25, 26 -> sure = true;
++                case 6 -> sure |= !((ItemEnchantments) value).isEmpty() || !((ItemEnchantments) value).showInTooltip;
++                case 8 -> sure |= (Integer) value > 0;
++                case 12 -> {
++                    if (((ResourceLocation) value).getPath().length() > 1000) {
++                        return false;
++                    }
++                    sure = true;
++                }
++                case 27 -> {
++                    final CompoundTag custom = ((CustomData) value).getUnsafe();
++                    sure |= custom.contains(CraftMetaItem.BUKKIT_CUSTOM_TAG.NBT)
++                        ? custom.size() > 1 || !custom.getCompound(CraftMetaItem.BUKKIT_CUSTOM_TAG.NBT).isEmpty() : !custom.isEmpty();
++                }
++                default -> {
++                    return false;
++                }
++            }
++        }
++        return sure;
++    }
++
++    /** Verify mode. */
++    static void check(final CraftMetaItem meta, final CraftMetaItem paper) {
++        weft.Verify.check("itemmeta.read", meta.getClass() == paper.getClass() && meta.equals(paper) && meta.hashCode() == paper.hashCode() && meta.hideFlag == paper.hideFlag
++            && meta.unhandledTags.build().equals(paper.unhandledTags.build()) && meta.removedTags.equals(paper.removedTags) && java.util.Objects.equals(meta.customTag, paper.customTag)
++            && meta.serialize().equals(paper.serialize()), () -> paper + " but " + meta);
++    }
++    // Weft end - heavy
++
+     static EnchantmentMap buildEnchantments(ItemEnchantments tag) { // Paper
+         EnchantmentMap enchantments = new EnchantmentMap(); // Paper
+ 
+@@ -1188,7 +_,7 @@
+     // Paper start
+     @Override
+     public void setDisplayNameComponent(net.md_5.bungee.api.chat.BaseComponent[] component) {
+-        this.displayName = CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(component));
++        this.displayName = weft.text.BungeeText.toServer(component);
+     }
+     // Paper end
+     @Override
+@@ -2372,7 +_,7 @@
+         for (Object object : addFrom) {
+             // Paper start - support components
+             if (object instanceof net.md_5.bungee.api.chat.BaseComponent[] baseComponentArr) {
+-                addTo.add(CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(baseComponentArr)));
++                addTo.add(weft.text.BungeeText.toServer(baseComponentArr));
+             } else
+             // Paper end
+             if (!(object instanceof String)) {

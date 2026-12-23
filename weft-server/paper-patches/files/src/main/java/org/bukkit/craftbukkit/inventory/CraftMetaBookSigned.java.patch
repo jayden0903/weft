@@ -1,0 +1,11 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftMetaBookSigned.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftMetaBookSigned.java
+@@ -384,7 +_,7 @@
+         private Component componentsToPage(BaseComponent[] components) {
+             // asserted: components != null
+             // Pages are in JSON format:
+-            return CraftChatMessage.fromJSON(ComponentSerializer.toString(components));
++            return weft.text.BungeeText.toServer(components);
+         }
+ 
+         @Override
