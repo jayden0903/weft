@@ -13,6 +13,7 @@ import weft.Switch;
 import weft.area.Areas;
 import weft.area.Here;
 import weft.lane.Lane;
+import weft.lane.PluginTurns;
 
 /**
  * The entity loop, and random numbers for each turn. With {@code -Dweft.entityRandom=true} every turn has numbers of its own, so they do not depend on what
@@ -53,10 +54,18 @@ public final class Turns {
             list.forEach(turn);
             return;
         }
-        final long seed = ownRandom ? level.random.nextLong() : 0L;
+        final long seed = !ownRandom ? 0L : here.area != null && here.area.ownsLists() ? here.area.entitySeed() : level.random.nextLong();
+        final boolean ownList = here.area != null && here.area.ownsLists();
+        final int tick = net.minecraft.server.MinecraftServer.currentTick;
         list.forEach(entity -> {
             if (here.area != null) {
                 Lane.between(here);
+            }
+            if (ownList) {
+                if (entity.weft$lastTurn == tick) {
+                    return; // it has come from another area, see AreaRun.arrived
+                }
+                entity.weft$lastTurn = tick;
             }
             final Turn current = here.turn;
             if (ownRandom) {
@@ -65,7 +74,7 @@ public final class Turns {
                 current.begin(entity);
             }
             try {
-                turn.accept(entity);
+                PluginTurns.run(here, entity, turn);
             } finally {
                 current.end();
             }

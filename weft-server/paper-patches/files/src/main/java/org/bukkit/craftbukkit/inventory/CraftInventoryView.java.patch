@@ -1,0 +1,26 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryView.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryView.java
+@@ -57,6 +_,7 @@
+ 
+     @Override
+     public void setItem(int slot, ItemStack item) {
++        weft.lane.Api.entity(this.player.getHandleRaw()); // Weft - lane
+         net.minecraft.world.item.ItemStack stack = CraftItemStack.asNMSCopy(item);
+         if (slot >= 0) {
+             this.container.getSlot(slot).set(stack);
+@@ -67,6 +_,7 @@
+ 
+     @Override
+     public ItemStack getItem(int slot) {
++        weft.lane.Api.entity(this.player.getHandleRaw()); // Weft - lane
+         if (slot < 0) {
+             return null;
+         }
+@@ -76,6 +_,7 @@
+     // Paper start
+     @Override
+     public net.kyori.adventure.text.Component title() {
++        weft.lane.Api.entity(this.player.getHandleRaw()); // Weft - lane
+         return io.papermc.paper.adventure.PaperAdventure.asAdventure(this.container.getTitle());
+     }
+     // Paper end

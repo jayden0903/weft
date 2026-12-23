@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftStrider.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftStrider.java
+@@ -67,6 +_,7 @@
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Strider getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (net.minecraft.world.entity.monster.Strider) this.entity;
+     }
+ 

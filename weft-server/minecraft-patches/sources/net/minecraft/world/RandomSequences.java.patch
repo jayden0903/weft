@@ -12,7 +12,7 @@
 +            randomSource = this.sequences.computeIfAbsent(location, this::createSequence).random();
 +        }
 +        final RandomSource marking = new RandomSequences.DirtyMarkingRandomSource(randomSource);
-+        return weft.state.Shared.isShared() ? new weft.state.LockedRandom(marking, this) : marking; // all areas draw from the same sequence
++        return weft.state.Shared.isShared() || weft.area.AreaRun.isBeside() ? weft.turn.Turns.random(new weft.state.LockedRandom(marking, this)) : marking; // all areas draw from the same sequence. Weft - lane - a turn has its own numbers: what a mob drops must not depend on which area was faster, and with one thread it has to be the same as with eight
 +        // Weft end - state
      }
  

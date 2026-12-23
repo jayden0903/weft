@@ -50,7 +50,7 @@
      @Override
      public ResourceKey<LevelStem> getTypeKey() {
          return this.levelStorageAccess.dimensionType;
-@@ -288,6 +_,131 @@
+@@ -288,6 +_,141 @@
          return player != null && player.level() == this ? player : null;
      }
      // Paper end - optimise getPlayerByUUID
@@ -75,7 +75,7 @@
 +        if (this.weft$tickTable != null) this.weft$tickTable.catchUp();
 +        this.weft$playersNow = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(this.players));
 +        if (this.weft$playerIndex != null) this.weft$playerIndex.front(this);
-+        if (this.weft$navIndex != null && this.weft$areaAt != null) this.weft$navIndex.distribute(this.weft$areaAt);
++        if (this.weft$navIndex != null && this.weft$areaAt != null && !this.weft$areas.isDivided()) this.weft$navIndex.distribute(this.weft$areaAt); // Weft - areas - else it stays distributed
 +        this.pathTypesByPosCache = null; // the areas have their own and do not tell this one what they change
 +    }
 +
@@ -84,10 +84,20 @@
 +        this.weft$playersNow = null;
 +        if (this.weft$playerIndex != null) this.weft$playerIndex.back();
 +        if (this.weft$tickTable != null) this.weft$tickTable.catchUp();
-+        for (final weft.state.AreaState area : this.weft$areaStates) {
++        if (!this.weft$areas.isDivided()) for (final weft.state.AreaState area : this.weft$areaStates) { // Weft - areas
 +            if (area.navigations != null) this.weft$navIndex.takeBack(area.navigations);
 +        }
 +    }
++
++    // Weft start - areas
++    public void weft$takeBackNavigations(final weft.state.AreaState area) {
++        this.weft$navIndex.takeBack(area.navigations);
++    }
++
++    public Set<Mob> weft$mobs() {
++        return this.navigatingMobs;
++    }
++    // Weft end - areas
 +
 +    /** Somebody joined or left {@link #players}. Under the lock of the entity lookup. */
 +    private void weft$playersChanged() {
@@ -235,9 +245,9 @@
 +            return;
 +        }
 +        if (added) {
-+            this.weft$tickTable.add(chunk);
-+        } else {
-+            this.weft$tickTable.remove(chunk);
++            chunk.weft$area.current().table().add(chunk); // Weft - areas
++        } else if (chunk.weft$table != null) {
++            chunk.weft$table.remove(chunk); // Weft - areas
 +        }
 +    }
 +    // Weft end - tick table
@@ -352,7 +362,7 @@
          }
  
          profilerFiller.push("entityManagement");
-@@ -830,6 +_,87 @@
+@@ -830,6 +_,145 @@
          profilerFiller.pop();
      }
  
@@ -396,6 +406,18 @@
 +    /** Scheduled ticks of blocks and fluids. Whoever runs the area. */
 +    public void weft$runScheduledTicks(final weft.area.Area area) {
 +        final long time = this.getGameTime();
++        if (area.ownsLists()) {
++            final weft.area.Here here = weft.area.Here.now();
++            area.blockTicks().tick(time, this.paperConfig().environment.maxBlockTicks, (pos, block) -> {
++                weft.lane.Lane.between(here);
++                this.tickBlock(pos, block);
++            });
++            area.fluidTicks().tick(time, this.paperConfig().environment.maxFluidTicks, (pos, fluid) -> {
++                weft.lane.Lane.between(here);
++                this.tickFluid(pos, fluid);
++            });
++            return;
++        }
 +        area.blockTicks().tick(time, this.paperConfig().environment.maxBlockTicks, this::tickBlock); // Paper - configurable max block ticks
 +        area.fluidTicks().tick(time, this.paperConfig().environment.maxFluidTicks, this::tickFluid); // Paper - configurable max fluid ticks
 +    }
@@ -405,13 +427,59 @@
 +    }
 +
 +    /** Pistons, note blocks, chests. Whoever runs the area. */
-+    public void weft$runBlockEvents(final weft.area.Area area) {
-+        this.runBlockEvents();
++    public void weft$runBlockEvents(final weft.area.Here here, final weft.area.Area area) {
++        if (area.ownsLists()) {
++            if (!area.blockEvents().isEmpty()) this.weft$runBlockEvents(here, area.blockEvents(), area.waitingEvents);
++        } else {
++            this.runBlockEvents();
++        }
 +    }
 +
 +    /** Whoever runs the area. */
 +    public void weft$tickBlockEntities(final weft.area.Area area) {
-+        this.tickBlockEntities();
++        if (area.ownsLists()) {
++            area.tickBlockEntities(weft.area.Here.now());
++        } else {
++            this.tickBlockEntities();
++        }
++    }
++
++    @Override
++    public void addBlockEntityTicker(final net.minecraft.world.level.block.entity.TickingBlockEntity ticker) {
++        weft.area.Gate.outside(weft.area.Cause.BLOCK_ENTITY, this, ticker.getPos());
++        if (this.weft$areas.isDivided()) {
++            this.weft$areas.startTicking(ticker);
++        } else {
++            super.addBlockEntityTicker(ticker);
++        }
++    }
++
++    @Override
++    public long nextSubTickCount() {
++        final weft.area.Here here = this.weft$areas.isDivided() ? weft.area.Here.orNull() : null;
++        if (here == null || here.area == null || here.area.level != this) {
++            return super.nextSubTickCount();
++        }
++        return here.area.nextSubTick();
++    }
++
++    @Override
++    public BlockPos getBlockRandomPos(final int x, final int y, final int z, final int yMask) {
++        final weft.area.Here here = this.weft$areas.isDivided() ? weft.area.Here.orNull() : null;
++        if (here == null || here.area == null || here.area.level != this) {
++            return super.getBlockRandomPos(x, y, z, yMask);
++        }
++        final int i = here.area.nextRandomPlace() >> 2;
++        return new BlockPos(x + (i & 15), y + (i >> 16 & yMask), z + (i >> 8 & 15));
++    }
++
++    /** All areas count on from here, and the level from the highest number of them. */
++    public long weft$subTicks() {
++        return this.subTickCount;
++    }
++
++    public void weft$subTicks(final long next) {
++        this.subTickCount = Math.max(this.subTickCount, next);
 +    }
 +
 +    /** From here on others may change this level again without being told off. */
@@ -538,6 +606,17 @@
          BlockPos heightmapPos = this.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, blockPos);
          BlockPos blockPos1 = heightmapPos.below();
          Biome biome = this.getBiome(heightmapPos).value();
+@@ -1044,6 +_,10 @@
+     }
+ 
+     public boolean isHandlingTick() {
++        // Weft start - areas - each is somewhere else in its tick
++        final weft.area.Here here = this.weft$areas.isDivided() ? weft.area.Here.orNull() : null;
++        if (here != null && here.area != null && here.area.level == this) return here.area.handlingTick;
++        // Weft end - areas
+         return this.handlingTick;
+     }
+ 
 @@ -1062,7 +_,7 @@
                      component = Component.translatable("sleep.players_sleeping", this.sleepStatus.amountSleeping(), this.sleepStatus.sleepersNeeded(_int));
                  }
@@ -547,11 +626,12 @@
                      serverPlayer.displayClientMessage(component, true);
                  }
              }
-@@ -1070,9 +_,16 @@
+@@ -1070,9 +_,17 @@
      }
  
      public void updateSleepingPlayerList() {
 -        if (!this.players.isEmpty() && this.sleepStatus.update(this.players)) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> { weft.lane.Lane.reach(this); this.updateSleepingPlayerList(); }); return; } // Weft - lane
 +        // Weft start - state - whoever counts last counts everybody who has gone to bed before
 +        final List<ServerPlayer> players = this.players();
 +        final boolean changed;
@@ -565,7 +645,7 @@
      }
  
      @Override
-@@ -1212,6 +_,8 @@
+@@ -1212,14 +_,17 @@
          this.emptyTime = 0;
      }
  
@@ -574,18 +654,21 @@
      private void tickFluid(BlockPos pos, Fluid fluid) {
          BlockState blockState = this.getBlockState(pos);
          FluidState fluidState = blockState.getFluidState();
-@@ -1219,7 +_,7 @@
+         if (fluidState.is(fluid)) {
              fluidState.tick(this, pos, blockState);
          }
++        if (weft.area.AreaRun.isBeside()) return; // Weft - areas - nor count: all areas would write the same field
          // Paper start - rewrite chunk system
 -        if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
 +        if ((++this.tickedBlocksOrFluids & 7L) != 0L != weft.world.ScheduledTicks.CADENCE.on()) { // Weft - mid-tick cadence
              ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
          }
          // Paper end - rewrite chunk system
-@@ -1232,7 +_,7 @@
+@@ -1231,8 +_,9 @@
+         if (blockState.is(block)) {
              blockState.tick(this, pos, this.random);
          }
++        if (weft.area.AreaRun.isBeside()) return; // Weft - areas - nor count: all areas would write the same field
          // Paper start - rewrite chunk system
 -        if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
 +        if ((++this.tickedBlocksOrFluids & 7L) != 0L != weft.world.ScheduledTicks.CADENCE.on()) { // Weft - mid-tick cadence
@@ -621,10 +704,12 @@
                  currentlyTickingEntity.lazySet(null);
              }
          }
-@@ -1288,6 +_,7 @@
+@@ -1287,7 +_,8 @@
+     private void tickPassenger(Entity ridingEntity, Entity passengerEntity, final boolean isActive) { // Paper - EAR 2
          if (passengerEntity.isRemoved() || passengerEntity.getVehicle() != ridingEntity) {
              passengerEntity.stopRiding();
-         } else if (passengerEntity instanceof Player || this.entityTickList.contains(passengerEntity)) {
+-        } else if (passengerEntity instanceof Player || this.entityTickList.contains(passengerEntity)) {
++        } else if (passengerEntity instanceof Player || (this.weft$areas.isDivided() ? passengerEntity.weft$area.current().entities() : this.entityTickList).contains(passengerEntity)) {
 +            this.weft$activation.decide(passengerEntity); // Weft - lazy activation
              passengerEntity.setOldPosAndRot();
              passengerEntity.tickCount++;
@@ -638,6 +723,14 @@
              if (predicate.test(serverPlayer)) {
                  list.add(serverPlayer);
                  if (list.size() >= maxResults) {
+@@ -1482,6 +_,7 @@
+         } else {
+             this.addEntity(entity, reason); // CraftBukkit
+         }
++        weft.area.AreaRun.changedLevel(entity, this); // Weft - areas
+     }
+ 
+     public void addNewPlayer(ServerPlayer player) {
 @@ -1506,6 +_,7 @@
      // CraftBukkit start
      private boolean addEntity(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason spawnReason) {
@@ -694,8 +787,8 @@
 -            for (Mob mob : this.navigatingMobs) {
 +            // Weft start - navigation index
 +            if (weft.ai.AiSwitches.NAV_INDEX.on()) {
-+                (weftArea != null && weft.state.Shared.isShared() ? weftArea.navigations : this.weft$navIndex).collect(pos, list); // Weft - state
-+                if (weft.Weft.VERIFY && !weft.state.Shared.isShared()) this.weft$navIndex.verify(pos, list, this.navigatingMobs);
++                (weftArea != null && (weft.state.Shared.isShared() || this.weft$areas.isDivided()) ? weftArea.navigations : this.weft$navIndex).collect(pos, list); // Weft - state // Weft - areas
++                if (weft.Weft.VERIFY && !weft.state.Shared.isShared() && !this.weft$areas.isDivided()) this.weft$navIndex.verify(pos, list, this.navigatingMobs);
 +            } else
 +            // Weft end - navigation index
 +            for (Mob mob : weft.state.Shared.isShared() ? this.weft$ownNavigatingMobs() : this.navigatingMobs) { // Weft - state
@@ -756,14 +849,48 @@
              if (serverPlayer.distanceToSqr(vec3) < 4096.0) {
                  Optional<Vec3> optional = Optional.ofNullable(serverExplosion.getHitPlayers().get(serverPlayer));
                  serverPlayer.connection.send(new ClientboundExplodePacket(vec3, optional, particleOptions, explosionSound));
-@@ -1869,6 +_,7 @@
+@@ -1869,14 +_,22 @@
  
      @Override
      public void blockEvent(BlockPos pos, Block block, int eventID, int eventParam) {
+-        this.blockEvents.add(new BlockEventData(pos, block, eventID, eventParam));
 +        weft.area.Gate.outside(weft.area.Cause.BLOCK_EVENT, this, pos); // Weft - areas
-         this.blockEvents.add(new BlockEventData(pos, block, eventID, eventParam));
++        (this.weft$areas.isDivided() ? this.weft$areas.owner(pos).blockEvents() : this.blockEvents).add(new BlockEventData(pos, block, eventID, eventParam)); // Weft - areas
      }
  
+     private void runBlockEvents() {
+-        this.blockEventsToReschedule.clear();
+-
+-        while (!this.blockEvents.isEmpty()) {
+-            BlockEventData blockEventData = this.blockEvents.removeFirst();
++        // Weft start - areas
++        this.weft$runBlockEvents(null, this.blockEvents, this.blockEventsToReschedule);
++    }
++
++    private void weft$runBlockEvents(@Nullable final weft.area.Here here, final ObjectLinkedOpenHashSet<BlockEventData> blockEvents, final List<BlockEventData> blockEventsToReschedule) {
++        blockEventsToReschedule.clear();
++
++        while (!blockEvents.isEmpty()) {
++            if (here != null) weft.lane.Lane.between(here);
++            BlockEventData blockEventData = blockEvents.removeFirst();
++            // Weft end - areas
+             if (this.shouldTickBlocksAt(blockEventData.pos())) {
+                 if (this.doBlockEvent(blockEventData)) {
+                     this.server
+@@ -1892,11 +_,11 @@
+                         );
+                 }
+             } else {
+-                this.blockEventsToReschedule.add(blockEventData);
++                blockEventsToReschedule.add(blockEventData); // Weft - areas
+             }
+         }
+ 
+-        this.blockEvents.addAll(this.blockEventsToReschedule);
++        blockEvents.addAll(blockEventsToReschedule); // Weft - areas
+     }
+ 
+     private boolean doBlockEvent(BlockEventData event) {
 @@ -1964,7 +_,7 @@
          double zOffset,
          double speed
@@ -842,7 +969,32 @@
      }
      // Paper end - optimize redstone (Alternate Current)
  
-@@ -2619,8 +_,14 @@
+@@ -2601,11 +_,24 @@
+         @Override
+         public void onTickingStart(Entity entity) {
+             if (entity instanceof net.minecraft.world.entity.Marker && !paperConfig().entities.markers.tick) return; // Paper - Configurable marker ticking
++            // Weft start - areas
++            if (weft.area.Areas.ENABLED) {
++                synchronized (ServerLevel.this.moonrise$getEntityLookup()) { ServerLevel.this.entityTickList.add(entity); } // all of them, for those who ask the level
++                if (ServerLevel.this.weft$areas.isDivided()) entity.weft$area.current().startTicking(entity);
++                return;
++            }
++            // Weft end - areas
+             ServerLevel.this.entityTickList.add(entity);
+         }
+ 
+         @Override
+         public void onTickingEnd(Entity entity) {
++            // Weft start - areas
++            if (weft.area.Areas.ENABLED) {
++                synchronized (ServerLevel.this.moonrise$getEntityLookup()) { ServerLevel.this.entityTickList.remove(entity); }
++                if (ServerLevel.this.weft$areas.isDivided()) entity.weft$area.current().entities().remove(entity);
++            } else
++            // Weft end - areas
+             ServerLevel.this.entityTickList.remove(entity);
+             // Paper start - Reset pearls when they stop being ticked
+             if (ServerLevel.this.paperConfig().fixes.disableUnloadedChunkEnderpearlExploit && ServerLevel.this.paperConfig().misc.legacyEnderPearlBehavior && entity instanceof net.minecraft.world.entity.projectile.ThrownEnderpearl pearl) {
+@@ -2619,8 +_,15 @@
          public void onTrackingStart(Entity entity) {
              org.spigotmc.AsyncCatcher.catchOp("entity register"); // Spigot
              // ServerLevel.this.getChunkSource().addEntity(entity); // Paper - ignore and warn about illegal addEntity calls instead of crashing server; moved down below valid=true
@@ -850,6 +1002,7 @@
 +            if (entity instanceof Player && ServerLevel.this.weft$playerIndex != null) ServerLevel.this.weft$playerIndex.tracked(1); // Weft - distance clock
              if (entity instanceof ServerPlayer serverPlayer) {
                  ServerLevel.this.players.add(serverPlayer);
++                ServerLevel.this.weft$areas.playerCame(); // Weft - areas
 +                ServerLevel.this.weft$playersChanged(); // Weft - state
 +            }
 +            } // Weft - state
@@ -892,7 +1045,7 @@
                      }
                  }
              }
-@@ -2689,8 +_,12 @@
+@@ -2689,8 +_,13 @@
              }
              // Spigot end
              ServerLevel.this.getChunkSource().removeEntity(entity);
@@ -900,6 +1053,7 @@
              if (entity instanceof ServerPlayer serverPlayer) {
 +                synchronized (ServerLevel.this.moonrise$getEntityLookup()) { // Weft - state
                  ServerLevel.this.players.remove(serverPlayer);
++                ServerLevel.this.weft$areas.playerLeft(serverPlayer); // Weft - areas
 +                ServerLevel.this.weft$playersChanged();
 +                } // Weft - state
                  ServerLevel.this.updateSleepingPlayerList();

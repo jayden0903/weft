@@ -1,0 +1,18 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryJukebox.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryJukebox.java
+@@ -13,6 +_,7 @@
+ 
+     @Override
+     public void setRecord(ItemStack item) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         if (item == null) {
+             this.inventory.removeItem(0, 0); // Second parameter is unused in TileEntityJukebox
+         } else {
+@@ -27,6 +_,7 @@
+ 
+     @Override
+     public Jukebox getHolder() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return (Jukebox) this.inventory.getOwner();
+     }
+ }

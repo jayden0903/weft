@@ -1,0 +1,22 @@
+--- a/src/main/java/io/papermc/paper/potion/PaperPotionBrewer.java
++++ b/src/main/java/io/papermc/paper/potion/PaperPotionBrewer.java
+@@ -41,16 +_,19 @@
+ 
+     @Override
+     public void addPotionMix(final PotionMix potionMix) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.minecraftServer.potionBrewing().addPotionMix(potionMix);
+     }
+ 
+     @Override
+     public void removePotionMix(final NamespacedKey key) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.minecraftServer.potionBrewing.removePotionMix(key);
+     }
+ 
+     @Override
+     public void resetPotionMixes() {
++        weft.lane.Api.everything(); // Weft - lane
+         this.minecraftServer.potionBrewing = this.minecraftServer.potionBrewing().reload(this.minecraftServer.getWorldData().enabledFeatures());
+     }
+ }

@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/block/DispenserBlock.java
++++ b/net/minecraft/world/level/block/DispenserBlock.java
+@@ -80,6 +_,7 @@
+     }
+ 
+     public void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
++        if (weft.lane.Steps.isStep(org.bukkit.event.block.BlockDispenseEvent.getHandlerList(), io.papermc.paper.event.block.BlockPreDispenseEvent.getHandlerList())) { weft.lane.Lane.call(() -> { if (level.getBlockState(pos).is(this)) this.dispenseFrom(level, state, pos); }); return; } // Weft - lane
+         DispenserBlockEntity dispenserBlockEntity = level.getBlockEntity(pos, BlockEntityType.DISPENSER).orElse(null);
+         if (dispenserBlockEntity == null) {
+             LOGGER.warn("Ignoring dispensing attempt for Dispenser without matching block entity at {}", pos);

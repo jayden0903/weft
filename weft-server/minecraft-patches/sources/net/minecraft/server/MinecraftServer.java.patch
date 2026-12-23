@@ -36,7 +36,7 @@
 +
      @Override
      public final void moonrise$executeMidTickTasks() {
-+        if (weft.area.Here.onAreaThread()) return; // Weft - areas - the main thread does it, beside them
++        if (weft.area.Here.onAreaThread() || weft.area.AreaRun.isBeside()) return; // Weft - areas - not while areas run, they read what it changes
 +        // Weft start - mid-tick precheck
 +        if (weft$MID_TICK.on() && !this.weft$hasMidTickWork()) {
 +            return;
@@ -66,7 +66,7 @@
                  throw new IllegalStateException("Failed to initialize server");
              }
 +            weft.net.JoinWarmup.run(this); // Weft - join warm-up
-+            if (weft.engine.WeftEngine.SWITCH.enabled()) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
++            if (weft.engine.WeftEngine.SWITCH.enabled() || weft.area.Areas.ENABLED) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
  
              this.nextTickTimeNanos = Util.getNanos();
              this.statusIcon = this.loadStatusIcon().orElse(null);
@@ -178,7 +178,7 @@
          io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.CALLBACK_MANAGER.handleQueue(this.tickCount); // Paper
          profilerFiller.push("commandFunctions");
          this.getFunctions().tick();
-@@ -1703,12 +_,16 @@
+@@ -1703,12 +_,14 @@
              }
          }
  
@@ -187,12 +187,13 @@
 +        weft.area.Areas.begin(false); // Weft - areas - the front is over
 +        try { // Weft - areas
          this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
++        if (weft.area.Areas.divides()) weft.area.AreaRun.tick(this, hasTimeLeft); else // Weft - areas
          for (ServerLevel serverLevel : this.getAllLevels()) {
-             serverLevel.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
-             serverLevel.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
-             serverLevel.updateLagCompensationTick(); // Paper - lag compensation
+-            serverLevel.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
+-            serverLevel.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
+-            serverLevel.updateLagCompensationTick(); // Paper - lag compensation
 -            net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = serverLevel.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // Paper - Perf: Optimize Hoppers
-+            serverLevel.weft$skipHopperEvents = net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = serverLevel.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // Paper - Perf: Optimize Hoppers
++            this.weft$beforeLevel(serverLevel); // Weft - areas - what was here is a method now
              profilerFiller.push(() -> serverLevel + " " + serverLevel.dimension().location());
              /* Drop global time updates
              if (this.tickCount % 20 == 0) {
@@ -228,12 +229,13 @@
          if (SharedConstants.IS_RUNNING_IN_IDE && this.tickRateManager.runsNormally()) {
              GameTestTicker.SINGLETON.tick();
          }
-@@ -1750,10 +_,13 @@
+@@ -1750,13 +_,28 @@
  
          profilerFiller.popPush("send chunks");
  
 +        final long weftSend = weft.Timings.start(); // Weft - timings
          for (ServerPlayer serverPlayer : this.playerList.getPlayers()) {
++            if (serverPlayer.connection.connection.weft$tickedAt == currentTick) continue; // Weft - areas - his area has done it
              serverPlayer.connection.chunkSender.sendNextChunks(serverPlayer);
              serverPlayer.connection.resumeFlushing();
          }
@@ -242,6 +244,20 @@
  
          profilerFiller.pop();
      }
++
++    // Weft start - areas
++    /** What a level has to know before its tick. */
++    public void weft$beforeLevel(final ServerLevel serverLevel) {
++        serverLevel.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
++        serverLevel.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
++        serverLevel.updateLagCompensationTick(); // Paper - lag compensation
++        serverLevel.weft$skipHopperEvents = net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = serverLevel.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // Paper - Perf: Optimize Hoppers
++        if (serverLevel.weft$areas.isDivided() && !weft.area.Areas.divides(serverLevel)) serverLevel.weft$areas.front(); // it was switched off
++    }
++    // Weft end - areas
+ 
+     public void tickConnection() {
+         this.getConnection().tick();
 @@ -1816,6 +_,7 @@
          Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
          newLevels.put(level.dimension(), level);

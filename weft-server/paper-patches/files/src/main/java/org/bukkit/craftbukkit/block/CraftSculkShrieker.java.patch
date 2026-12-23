@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftSculkShrieker.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftSculkShrieker.java
+@@ -30,6 +_,7 @@
+ 
+     @Override
+     public void tryShriek(Player player) {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         this.requirePlaced();
+ 
+         ServerPlayer entityPlayer = (player == null) ? null : ((CraftPlayer) player).getHandle();

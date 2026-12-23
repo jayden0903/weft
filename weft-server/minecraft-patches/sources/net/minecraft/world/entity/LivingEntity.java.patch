@@ -232,10 +232,11 @@
          this.lastHurtByMob = livingEntity;
          this.lastHurtByMobTimestamp = this.tickCount;
      }
-@@ -689,6 +_,7 @@
+@@ -689,6 +_,8 @@
      }
  
      public void setLastHurtMob(Entity entity) {
++        if (weft.lane.Lane.isForeign(this)) { weft.lane.Lane.foreign(this, () -> this.setLastHurtMob(entity)); return; } // Weft - lane
 +        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
          if (entity instanceof LivingEntity) {
              this.lastHurtMob = (LivingEntity)entity;
@@ -292,7 +293,12 @@
          return this.activeEffects.get(effect);
      }
  
-@@ -1117,12 +_,14 @@
+@@ -1113,16 +_,19 @@
+         return this.addEffect(effectInstance, entity, cause, true);
+     }
+     public boolean addEffect(MobEffectInstance effectInstance, @Nullable Entity entity, EntityPotionEffectEvent.Cause cause, boolean fireEvent) {
++        if (weft.lane.Lane.isForeign(this)) return weft.lane.Lane.foreign(this, () -> this.addEffect(effectInstance, entity, cause, fireEvent)); // Weft - lane
+         // Paper end - Don't fire sync event during generation
          // org.spigotmc.AsyncCatcher.catchOp("effect add"); // Spigot // Paper - move to API
          if (this.isTickingEffects) {
              this.effectsToProcess.add(new ProcessableEffect(effectInstance, cause));
@@ -397,6 +403,14 @@
      protected void playHurtSound(DamageSource source) {
          this.makeSound(this.getHurtSound(source));
      }
+@@ -1688,6 +_,7 @@
+     }
+ 
+     public void die(DamageSource damageSource) {
++        if (!this.isRemoved() && !this.dead && weft.lane.Steps.isStep(org.bukkit.event.entity.EntityDeathEvent.getHandlerList())) { weft.lane.Lane.call(() -> this.die(damageSource)); return; } // Weft - lane
+         if (!this.isRemoved() && !this.dead) {
+             Entity entity = damageSource.getEntity();
+             LivingEntity killCredit = this.getKillCredit();
 @@ -1926,8 +_,8 @@
              Vec3 deltaMovement = this.getDeltaMovement();
  

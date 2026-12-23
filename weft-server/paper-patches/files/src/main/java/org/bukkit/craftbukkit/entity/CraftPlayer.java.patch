@@ -15,6 +15,649 @@
      private final Set<UUID> unlistedEntities = new HashSet<>(); // Paper - Add Listing API for Player
      private static final WeakHashMap<Plugin, WeakReference<Plugin>> pluginWeakReferences = new WeakHashMap<>();
      private int hash = 0;
+@@ -230,7 +_,7 @@
+     }
+ 
+     public GameProfile getProfile() {
+-        return this.getHandle().getGameProfile();
++        return this.weft$free().getGameProfile(); // Weft - lane
+     }
+ 
+     @Override
+@@ -269,15 +_,15 @@
+     // Paper start
+     @Override
+     public boolean isConnected() {
+-        return !this.getHandle().hasDisconnected();
++        return !this.weft$free().hasDisconnected(); // Weft - lane
+     }
+     // Paper end
+ 
+     @Override
+     public InetSocketAddress getAddress() {
+-        if (this.getHandle().connection == null) return null;
++        if (this.weft$free().connection == null) return null; // Weft - lane
+ 
+-        SocketAddress addr = this.getHandle().connection.getRemoteAddress();
++        SocketAddress addr = this.weft$free().connection.getRemoteAddress(); // Weft - lane
+         if (addr instanceof InetSocketAddress) {
+             return (InetSocketAddress) addr;
+         } else {
+@@ -288,9 +_,9 @@
+     // Paper start - Add API to get player's proxy address
+     @Override
+     public @Nullable InetSocketAddress getHAProxyAddress() {
+-        if (this.getHandle().connection == null) return null;
++        if (this.weft$free().connection == null) return null; // Weft - lane
+ 
+-        return this.getHandle().connection.connection.haProxyAddress instanceof final InetSocketAddress inetSocketAddress ? inetSocketAddress : null;
++        return this.weft$free().connection.connection.haProxyAddress instanceof final InetSocketAddress inetSocketAddress ? inetSocketAddress : null; // Weft - lane
+     }
+     // Paper end - Add API to get player's proxy address
+ 
+@@ -330,7 +_,7 @@
+ 
+     @Override
+     public boolean isTransferred() {
+-        return this.getHandle().transferCookieConnection.isTransferred();
++        return this.weft$free().transferCookieConnection.isTransferred(); // Weft - lane
+     }
+ 
+     @Override
+@@ -341,7 +_,7 @@
+         ResourceLocation nms = CraftNamespacedKey.toMinecraft(key);
+         this.requestedCookies.add(new CookieFuture(nms, future));
+ 
+-        this.getHandle().transferCookieConnection.sendPacket(new ClientboundCookieRequestPacket(nms));
++        this.weft$free().transferCookieConnection.sendPacket(new ClientboundCookieRequestPacket(nms)); // Weft - lane
+ 
+         return future;
+     }
+@@ -351,9 +_,9 @@
+         Preconditions.checkArgument(key != null, "Cookie key cannot be null");
+         Preconditions.checkArgument(value != null, "Cookie value cannot be null");
+         Preconditions.checkArgument(value.length <= 5120, "Cookie value too large, must be smaller than 5120 bytes");
+-        Preconditions.checkState(this.getHandle().transferCookieConnection.getProtocol() == ConnectionProtocol.CONFIGURATION || this.getHandle().transferCookieConnection.getProtocol() == ConnectionProtocol.PLAY, "Can only store cookie in CONFIGURATION or PLAY protocol.");
++        Preconditions.checkState(this.weft$free().transferCookieConnection.getProtocol() == ConnectionProtocol.CONFIGURATION || this.weft$free().transferCookieConnection.getProtocol() == ConnectionProtocol.PLAY, "Can only store cookie in CONFIGURATION or PLAY protocol."); // Weft - lane
+ 
+-        this.getHandle().transferCookieConnection.sendPacket(new ClientboundStoreCookiePacket(CraftNamespacedKey.toMinecraft(key), value));
++        this.weft$free().transferCookieConnection.sendPacket(new ClientboundStoreCookiePacket(CraftNamespacedKey.toMinecraft(key), value)); // Weft - lane
+     }
+ 
+     @Override
+@@ -367,14 +_,14 @@
+     // Paper start - Implement NetworkClient
+     @Override
+     public int getProtocolVersion() {
+-        if (getHandle().connection == null) return -1;
+-        return getHandle().connection.connection.protocolVersion;
++        if (this.weft$free().connection == null) return -1; // Weft - lane
++        return this.weft$free().connection.connection.protocolVersion; // Weft - lane
+     }
+ 
+     @Override
+     public InetSocketAddress getVirtualHost() {
+-        if (getHandle().connection == null) return null;
+-        return getHandle().connection.connection.virtualHost;
++        if (this.weft$free().connection == null) return null; // Weft - lane
++        return this.weft$free().connection.connection.virtualHost; // Weft - lane
+     }
+     // Paper end
+ 
+@@ -396,10 +_,10 @@
+     public void sendRawMessage(UUID sender, String message) {
+         Preconditions.checkArgument(message != null, "message cannot be null");
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         for (Component component : CraftChatMessage.fromString(message)) {
+-            this.getHandle().sendSystemMessage(component);
++            this.weft$free().sendSystemMessage(component); // Weft - lane
+         }
+     }
+ 
+@@ -435,16 +_,16 @@
+     @Override
+     @Deprecated
+     public void sendActionBar(BaseComponent[] message) {
+-        if (getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+         net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket packet = new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(message)));
+-        getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+     @Deprecated
+     public void sendActionBar(String message) {
+-        if (getHandle().connection == null || message == null || message.isEmpty()) return;
+-        getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(CraftChatMessage.fromStringOrNull(message)));
++        if (this.weft$free().connection == null || message == null || message.isEmpty()) return; // Weft - lane
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(CraftChatMessage.fromStringOrNull(message))); // Weft - lane
+     }
+ 
+     @Override
+@@ -482,13 +_,13 @@
+ 
+     @Override
+     public void setTitleTimes(int fadeInTicks, int stayTicks, int fadeOutTicks) {
+-        getHandle().connection.send(new ClientboundSetTitlesAnimationPacket(fadeInTicks, stayTicks, fadeOutTicks));
++        this.weft$free().connection.send(new ClientboundSetTitlesAnimationPacket(fadeInTicks, stayTicks, fadeOutTicks)); // Weft - lane
+     }
+ 
+     @Override
+     public void setSubtitle(BaseComponent[] subtitle) {
+         final ClientboundSetSubtitleTextPacket packet = new ClientboundSetSubtitleTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(subtitle)));
+-        getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -499,7 +_,7 @@
+     @Override
+     public void showTitle(BaseComponent[] title) {
+         final ClientboundSetTitleTextPacket packet = new ClientboundSetTitleTextPacket(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(net.md_5.bungee.chat.ComponentSerializer.toString(title)));
+-        getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -541,14 +_,14 @@
+ 
+     @Override
+     public void hideTitle() {
+-        getHandle().connection.send(new ClientboundClearTitlesPacket(false));
++        this.weft$free().connection.send(new ClientboundClearTitlesPacket(false)); // Weft - lane
+     }
+     // Paper end
+ 
+     @Override
+     public String getDisplayName() {
+         if (true) return io.papermc.paper.adventure.DisplayNames.getLegacy(this); // Paper
+-        return this.getHandle().displayName;
++        return this.weft$free().displayName; // Weft - lane
+     }
+ 
+     @Override
+@@ -560,17 +_,17 @@
+     // Paper start
+     @Override
+     public void playerListName(net.kyori.adventure.text.Component name) {
+-        getHandle().listName = name == null ? null : io.papermc.paper.adventure.PaperAdventure.asVanilla(name);
+-        if (getHandle().connection == null) return; // Updates are possible before the player has fully joined
++        this.weft$free().listName = name == null ? null : io.papermc.paper.adventure.PaperAdventure.asVanilla(name); // Weft - lane
++        if (this.weft$free().connection == null) return; // Updates are possible before the player has fully joined // Weft - lane
+         for (ServerPlayer player : server.getHandle().players) {
+             if (player.getBukkitEntity().canSee(this)) {
+-                player.connection.send(new ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, getHandle()));
++                player.connection.send(new ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, this.weft$free())); // Weft - lane
+             }
+         }
+     }
+     @Override
+     public net.kyori.adventure.text.Component playerListName() {
+-        return getHandle().listName == null ? net.kyori.adventure.text.Component.text(getName()) : io.papermc.paper.adventure.PaperAdventure.asAdventure(getHandle().listName);
++        return this.weft$free().listName == null ? net.kyori.adventure.text.Component.text(getName()) : io.papermc.paper.adventure.PaperAdventure.asAdventure(this.weft$free().listName); // Weft - lane
+     }
+     @Override
+     public net.kyori.adventure.text.Component playerListHeader() {
+@@ -583,7 +_,7 @@
+     // Paper end
+     @Override
+     public String getPlayerListName() {
+-        return this.getHandle().listName == null ? this.getName() : CraftChatMessage.fromComponent(this.getHandle().listName);
++        return this.weft$free().listName == null ? this.getName() : CraftChatMessage.fromComponent(this.weft$free().listName); // Weft - lane
+     }
+ 
+     @Override
+@@ -602,7 +_,7 @@
+ 
+     @Override
+     public int getPlayerListOrder() {
+-        return this.getHandle().listOrder;
++        return this.weft$free().listOrder; // Weft - lane
+     }
+ 
+     @Override
+@@ -653,10 +_,10 @@
+     }
+ 
+     private void updatePlayerListHeaderFooter() {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         ClientboundTabListPacket packet = new ClientboundTabListPacket(io.papermc.paper.adventure.PaperAdventure.asVanillaNullToEmpty(this.playerListHeader), io.papermc.paper.adventure.PaperAdventure.asVanillaNullToEmpty(this.playerListFooter)); // Paper - adventure
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -697,11 +_,11 @@
+     @Override
+     public <T> T getClientOption(com.destroystokyo.paper.ClientOption<T> type) {
+         if (com.destroystokyo.paper.ClientOption.SKIN_PARTS == type) {
+-            return type.getType().cast(new com.destroystokyo.paper.PaperSkinParts(this.getHandle().getEntityData().get(net.minecraft.world.entity.player.Player.DATA_PLAYER_MODE_CUSTOMISATION)));
++            return type.getType().cast(new com.destroystokyo.paper.PaperSkinParts(this.weft$free().getEntityData().get(net.minecraft.world.entity.player.Player.DATA_PLAYER_MODE_CUSTOMISATION))); // Weft - lane
+         } else if (com.destroystokyo.paper.ClientOption.CHAT_COLORS_ENABLED == type) {
+-            return type.getType().cast(this.getHandle().canChatInColor());
++            return type.getType().cast(this.weft$free().canChatInColor()); // Weft - lane
+         } else if (com.destroystokyo.paper.ClientOption.CHAT_VISIBILITY == type) {
+-            return type.getType().cast(com.destroystokyo.paper.ClientOption.ChatVisibility.valueOf(this.getHandle().getChatVisibility().name()));
++            return type.getType().cast(com.destroystokyo.paper.ClientOption.ChatVisibility.valueOf(this.weft$free().getChatVisibility().name())); // Weft - lane
+         } else if (com.destroystokyo.paper.ClientOption.LOCALE == type) {
+             return type.getType().cast(this.getLocale());
+         } else if (com.destroystokyo.paper.ClientOption.MAIN_HAND == type) {
+@@ -709,11 +_,11 @@
+         } else if (com.destroystokyo.paper.ClientOption.VIEW_DISTANCE == type) {
+             return type.getType().cast(this.getClientViewDistance());
+         } else if (com.destroystokyo.paper.ClientOption.TEXT_FILTERING_ENABLED == type) {
+-            return type.getType().cast(this.getHandle().isTextFilteringEnabled());
++            return type.getType().cast(this.weft$free().isTextFilteringEnabled()); // Weft - lane
+         } else if (com.destroystokyo.paper.ClientOption.ALLOW_SERVER_LISTINGS == type) {
+-            return type.getType().cast(this.getHandle().allowsListing());
++            return type.getType().cast(this.weft$free().allowsListing()); // Weft - lane
+         } else if (com.destroystokyo.paper.ClientOption.PARTICLE_VISIBILITY == type) {
+-            return type.getType().cast(com.destroystokyo.paper.ClientOption.ParticleVisibility.valueOf(this.getHandle().particleStatus.name()));
++            return type.getType().cast(com.destroystokyo.paper.ClientOption.ParticleVisibility.valueOf(this.weft$free().particleStatus.name())); // Weft - lane
+         }
+         throw new RuntimeException("Unknown settings type");
+     }
+@@ -731,7 +_,7 @@
+     // Paper start - custom chat completions API
+     @Override
+     public void addAdditionalChatCompletions(@NotNull Collection<String> completions) {
+-        this.getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundCustomChatCompletionsPacket(
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundCustomChatCompletionsPacket( // Weft - lane
+             net.minecraft.network.protocol.game.ClientboundCustomChatCompletionsPacket.Action.ADD,
+             new ArrayList<>(completions)
+         ));
+@@ -739,7 +_,7 @@
+ 
+     @Override
+     public void removeAdditionalChatCompletions(@NotNull Collection<String> completions) {
+-        this.getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundCustomChatCompletionsPacket(
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundCustomChatCompletionsPacket( // Weft - lane
+             net.minecraft.network.protocol.game.ClientboundCustomChatCompletionsPacket.Action.REMOVE,
+             new ArrayList<>(completions)
+         ));
+@@ -800,7 +_,7 @@
+         Preconditions.checkArgument(instrument != null, "Instrument cannot be null");
+         Preconditions.checkArgument(note != null, "Note cannot be null");
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         Sound instrumentSound = instrument.getSound();
+         if (instrumentSound == null) return;
+@@ -809,7 +_,7 @@
+         final net.minecraft.world.level.block.state.properties.NoteBlockInstrument noteBlockInstrument = CraftBlockData.toNMS(instrument, net.minecraft.world.level.block.state.properties.NoteBlockInstrument.class);
+         final float pitch = noteBlockInstrument.isTunable() ? note.getPitch() : 1.0f;
+         // Paper end
+-        this.getHandle().connection.send(new ClientboundSoundPacket(CraftSound.bukkitToMinecraftHolder(instrumentSound), net.minecraft.sounds.SoundSource.RECORDS, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(), 3.0f, pitch, this.getHandle().getRandom().nextLong()));
++        this.weft$free().connection.send(new ClientboundSoundPacket(CraftSound.bukkitToMinecraftHolder(instrumentSound), net.minecraft.sounds.SoundSource.RECORDS, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(), 3.0f, pitch, this.weft$free().getRandom().nextLong())); // Weft - lane
+     }
+ 
+     @Override
+@@ -824,24 +_,24 @@
+ 
+     @Override
+     public void playSound(Location loc, Sound sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+-        this.playSound(loc, sound, category, volume, pitch, this.getHandle().random.nextLong());
++        this.playSound(loc, sound, category, volume, pitch, this.weft$free().random.nextLong()); // Weft - lane
+     }
+ 
+     @Override
+     public void playSound(Location loc, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+-        this.playSound(loc, sound, category, volume, pitch, this.getHandle().random.nextLong());
++        this.playSound(loc, sound, category, volume, pitch, this.weft$free().random.nextLong()); // Weft - lane
+     }
+ 
+     @Override
+     public void playSound(Location loc, Sound sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+-        if (loc == null || sound == null || category == null || this.getHandle().connection == null) return;
++        if (loc == null || sound == null || category == null || this.weft$free().connection == null) return; // Weft - lane
+ 
+         this.playSound0(loc, CraftSound.bukkitToMinecraftHolder(sound), net.minecraft.sounds.SoundSource.valueOf(category.name()), volume, pitch, seed);
+     }
+ 
+     @Override
+     public void playSound(Location loc, String sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+-        if (loc == null || sound == null || category == null || this.getHandle().connection == null) return;
++        if (loc == null || sound == null || category == null || this.weft$free().connection == null) return; // Weft - lane
+ 
+         this.playSound0(loc, Holder.direct(SoundEvent.createVariableRangeEvent(ResourceLocation.parse(sound))), net.minecraft.sounds.SoundSource.valueOf(category.name()), volume, pitch, seed);
+     }
+@@ -849,10 +_,10 @@
+     private void playSound0(Location loc, Holder<SoundEvent> soundEffectHolder, net.minecraft.sounds.SoundSource categoryNMS, float volume, float pitch, long seed) {
+         Preconditions.checkArgument(loc != null, "Location cannot be null");
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         ClientboundSoundPacket packet = new ClientboundSoundPacket(soundEffectHolder, categoryNMS, loc.getX(), loc.getY(), loc.getZ(), volume, pitch, seed);
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -867,24 +_,24 @@
+ 
+     @Override
+     public void playSound(org.bukkit.entity.Entity entity, Sound sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+-        this.playSound(entity, sound, category, volume, pitch, this.getHandle().random.nextLong());
++        this.playSound(entity, sound, category, volume, pitch, this.weft$free().random.nextLong()); // Weft - lane
+     }
+ 
+     @Override
+     public void playSound(org.bukkit.entity.Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+-        this.playSound(entity, sound, category, volume, pitch, this.getHandle().random.nextLong());
++        this.playSound(entity, sound, category, volume, pitch, this.weft$free().random.nextLong()); // Weft - lane
+     }
+ 
+     @Override
+     public void playSound(org.bukkit.entity.Entity entity, Sound sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+-        if (!(entity instanceof CraftEntity craftEntity) || sound == null || category == null || this.getHandle().connection == null) return;
++        if (!(entity instanceof CraftEntity craftEntity) || sound == null || category == null || this.weft$free().connection == null) return; // Weft - lane
+ 
+         this.playSound0(entity, CraftSound.bukkitToMinecraftHolder(sound), net.minecraft.sounds.SoundSource.valueOf(category.name()), volume, pitch, seed);
+     }
+ 
+     @Override
+     public void playSound(org.bukkit.entity.Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+-        if (!(entity instanceof CraftEntity craftEntity) || sound == null || category == null || this.getHandle().connection == null) return;
++        if (!(entity instanceof CraftEntity craftEntity) || sound == null || category == null || this.weft$free().connection == null) return; // Weft - lane
+ 
+         this.playSound0(entity, Holder.direct(SoundEvent.createVariableRangeEvent(ResourceLocation.parse(sound))), net.minecraft.sounds.SoundSource.valueOf(category.name()), volume, pitch, seed);
+     }
+@@ -894,11 +_,11 @@
+         Preconditions.checkArgument(soundEffectHolder != null, "Holder of SoundEffect cannot be null");
+         Preconditions.checkArgument(categoryNMS != null, "SoundCategory cannot be null");
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+         if (!(entity instanceof CraftEntity craftEntity)) return;
+ 
+         ClientboundSoundEntityPacket packet = new ClientboundSoundEntityPacket(soundEffectHolder, categoryNMS, craftEntity.getHandle(), volume, pitch, seed);
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -918,23 +_,23 @@
+ 
+     @Override
+     public void stopSound(String sound, org.bukkit.SoundCategory category) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+-        this.getHandle().connection.send(new ClientboundStopSoundPacket(ResourceLocation.parse(sound), category == null ? net.minecraft.sounds.SoundSource.MASTER : net.minecraft.sounds.SoundSource.valueOf(category.name())));
++        this.weft$free().connection.send(new ClientboundStopSoundPacket(ResourceLocation.parse(sound), category == null ? net.minecraft.sounds.SoundSource.MASTER : net.minecraft.sounds.SoundSource.valueOf(category.name()))); // Weft - lane
+     }
+ 
+     @Override
+     public void stopSound(org.bukkit.SoundCategory category) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+-        this.getHandle().connection.send(new ClientboundStopSoundPacket(null, net.minecraft.sounds.SoundSource.valueOf(category.name())));
++        this.weft$free().connection.send(new ClientboundStopSoundPacket(null, net.minecraft.sounds.SoundSource.valueOf(category.name()))); // Weft - lane
+     }
+ 
+     @Override
+     public void stopAllSounds() {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+-        this.getHandle().connection.send(new ClientboundStopSoundPacket(null, null));
++        this.weft$free().connection.send(new ClientboundStopSoundPacket(null, null)); // Weft - lane
+     }
+ 
+     @Override
+@@ -942,11 +_,11 @@
+         Preconditions.checkArgument(effect != null, "Effect cannot be null");
+         Preconditions.checkArgument(loc != null, "Location cannot be null");
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         int packetData = effect.getId();
+         ClientboundLevelEventPacket packet = new ClientboundLevelEventPacket(packetData, CraftLocation.toBlockPosition(loc), data, false);
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -974,24 +_,24 @@
+ 
+     @Override
+     public void sendBlockChange(Location loc, Material material, byte data) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         ClientboundBlockUpdatePacket packet = new ClientboundBlockUpdatePacket(CraftLocation.toBlockPosition(loc), CraftMagicNumbers.getBlock(material, data));
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+     public void sendBlockChange(Location loc, BlockData block) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         ClientboundBlockUpdatePacket packet = new ClientboundBlockUpdatePacket(CraftLocation.toBlockPosition(loc), ((CraftBlockData) block).getState());
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     // Paper start
+     @Override
+     public void sendMultiBlockChange(final Map<? extends io.papermc.paper.math.Position, BlockData> blockChanges) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         Map<SectionPos, it.unimi.dsi.fastutil.shorts.Short2ObjectMap<net.minecraft.world.level.block.state.BlockState>> sectionMap = new HashMap<>();
+ 
+@@ -1009,7 +_,7 @@
+             it.unimi.dsi.fastutil.shorts.Short2ObjectMap<net.minecraft.world.level.block.state.BlockState> blockData = entry.getValue();
+ 
+             net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket packet = new net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket(sectionPos, blockData);
+-            this.getHandle().connection.send(packet);
++            this.weft$free().connection.send(packet); // Weft - lane
+         }
+     }
+     // Paper end
+@@ -1018,7 +_,7 @@
+     public void sendBlockChanges(Collection<BlockState> blocks) {
+         Preconditions.checkArgument(blocks != null, "blocks must not be null");
+ 
+-        if (this.getHandle().connection == null || blocks.isEmpty()) {
++        if (this.weft$free().connection == null || blocks.isEmpty()) { // Weft - lane
+             return;
+         }
+ 
+@@ -1041,7 +_,7 @@
+         for (Map.Entry<SectionPos, ChunkSectionChanges> entry : changes.entrySet()) {
+             ChunkSectionChanges chunkChanges = entry.getValue();
+             ClientboundSectionBlocksUpdatePacket packet = new ClientboundSectionBlocksUpdatePacket(entry.getKey(), chunkChanges.positions(), chunkChanges.blockData().toArray(net.minecraft.world.level.block.state.BlockState[]::new));
+-            this.getHandle().connection.send(packet);
++            this.weft$free().connection.send(packet); // Weft - lane
+         }
+     }
+ 
+@@ -1073,7 +_,7 @@
+         Preconditions.checkArgument(loc != null, "loc must not be null");
+         Preconditions.checkArgument(progress >= 0.0 && progress <= 1.0, "progress must be between 0.0 and 1.0 (inclusive)");
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         int stage = (int) (9 * progress); // There are 0 - 9 damage states
+         if (progress == 0.0F) {
+@@ -1081,13 +_,13 @@
+         }
+ 
+         ClientboundBlockDestructionPacket packet = new ClientboundBlockDestructionPacket(sourceId, CraftLocation.toBlockPosition(loc), stage);
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     // Paper start
+     @Override
+     public void sendSignChange(Location loc, @Nullable List<? extends net.kyori.adventure.text.Component> lines, DyeColor dyeColor, boolean hasGlowingText) {
+-        if (getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+         if (lines == null) {
+@@ -1122,7 +_,7 @@
+         }
+         Preconditions.checkArgument(lines.length >= 4, "Must have at least 4 lines (%s)", lines.length);
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         Component[] components = CraftSign.sanitizeLines(lines);
+         // Paper start - adventure
+@@ -1140,7 +_,7 @@
+         }
+         sign.setText(text, true);
+ 
+-        this.getHandle().connection.send(new ClientboundBlockEntityDataPacket(sign.getBlockPos(), sign.getType(), sign.getUpdateTag(this.getHandle().registryAccess())));
++        this.weft$free().connection.send(new ClientboundBlockEntityDataPacket(sign.getBlockPos(), sign.getType(), sign.getUpdateTag(this.weft$free().registryAccess()))); // Weft - lane
+     }
+ 
+     @Override
+@@ -1148,10 +_,10 @@
+         Preconditions.checkArgument(location != null, "Location can not be null");
+         Preconditions.checkArgument(tileState != null, "TileState can not be null");
+ 
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         CraftBlockEntityState<?> craftState = ((CraftBlockEntityState<?>) tileState);
+-        this.getHandle().connection.send(craftState.getUpdatePacket(location));
++        this.weft$free().connection.send(craftState.getUpdatePacket(location)); // Weft - lane
+     }
+ 
+     @Override
+@@ -1165,7 +_,7 @@
+         Preconditions.checkArgument(items != null, "items cannot be null");
+         Preconditions.checkArgument(!items.isEmpty(), "items cannot be empty");
+ 
+-        if (this.getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+ 
+@@ -1177,7 +_,7 @@
+             equipment.add(new Pair<>(CraftEquipmentSlot.getNMS(slot), CraftItemStack.asNMSCopy(entry.getValue())));
+         }
+ 
+-        this.getHandle().connection.send(new ClientboundSetEquipmentPacket(entity.getEntityId(), equipment));
++        this.weft$free().connection.send(new ClientboundSetEquipmentPacket(entity.getEntityId(), equipment)); // Weft - lane
+     }
+ 
+     @Override
+@@ -1185,11 +_,11 @@
+         Preconditions.checkArgument(entity != null, "Entity cannot be null");
+         Preconditions.checkArgument(effect != null, "Effect cannot be null");
+ 
+-        if (this.getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+ 
+-        this.getHandle().connection.send(new ClientboundUpdateMobEffectPacket(entity.getEntityId(), CraftPotionUtil.fromBukkit(effect), true));
++        this.weft$free().connection.send(new ClientboundUpdateMobEffectPacket(entity.getEntityId(), CraftPotionUtil.fromBukkit(effect), true)); // Weft - lane
+     }
+ 
+     @Override
+@@ -1197,11 +_,11 @@
+         Preconditions.checkArgument(entity != null, "Entity cannot be null");
+         Preconditions.checkArgument(type != null, "Type cannot be null");
+ 
+-        if (this.getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+ 
+-        this.getHandle().connection.send(new ClientboundRemoveMobEffectPacket(entity.getEntityId(), CraftPotionEffectType.bukkitToMinecraftHolder(type)));
++        this.weft$free().connection.send(new ClientboundRemoveMobEffectPacket(entity.getEntityId(), CraftPotionEffectType.bukkitToMinecraftHolder(type))); // Weft - lane
+     }
+ 
+     @Override
+@@ -1282,7 +_,7 @@
+ 
+     @Override
+     public void sendMap(MapView map) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         RenderData data = ((CraftMapView) map).render(this);
+         Collection<MapDecoration> icons = new ArrayList<MapDecoration>();
+@@ -1293,7 +_,7 @@
+         }
+ 
+         ClientboundMapItemDataPacket packet = new ClientboundMapItemDataPacket(new MapId(map.getId()), map.getScale().getValue(), map.isLocked(), icons, new MapItemSavedData.MapPatch(0, 0, 128, 128, data.buffer));
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -1303,7 +_,7 @@
+     }
+     public void sendHurtAnimation(float yaw, org.bukkit.entity.Entity target) {
+         // Paper end - Add target entity to sendHurtAnimation
+-        if (this.getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+ 
+@@ -1312,18 +_,18 @@
+          * This makes no sense. We'll add 90 to it so that 0 = front, clockwise from there.
+          */
+         float actualYaw = yaw + 90;
+-        this.getHandle().connection.send(new ClientboundHurtAnimationPacket(target.getEntityId(), actualYaw)); // Paper - Add target entity to sendHurtAnimation
++        this.weft$free().connection.send(new ClientboundHurtAnimationPacket(target.getEntityId(), actualYaw)); // Paper - Add target entity to sendHurtAnimation // Weft - lane
+     }
+ 
+     @Override
+     public void sendLinks(ServerLinks links) {
+-        if (this.getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+         Preconditions.checkArgument(links != null, "links cannot be null");
+ 
+         net.minecraft.server.ServerLinks nms = ((CraftServerLinks) links).getServerLinks();
+-        this.getHandle().connection.send(new ClientboundServerLinksPacket(nms.untrust()));
++        this.weft$free().connection.send(new ClientboundServerLinksPacket(nms.untrust())); // Weft - lane
+     }
+ 
+     @Override
+@@ -1342,10 +_,10 @@
+     }
+ 
+     private void sendCustomChatCompletionPacket(Collection<String> completions, ClientboundCustomChatCompletionsPacket.Action action) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         ClientboundCustomChatCompletionsPacket packet = new ClientboundCustomChatCompletionsPacket(action, new ArrayList<>(completions));
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     // Paper start
+@@ -1407,6 +_,8 @@
+ 
+     @Override
+     public boolean teleport(Location location, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause, io.papermc.paper.entity.TeleportFlag... flags) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
++        weft.lane.Api.at(location.getWorld() == null ? null : ((CraftWorld) location.getWorld()).getHandle(), location); // Weft - lane
+         Set<io.papermc.paper.entity.TeleportFlag.Relative> relativeArguments;
+         Set<io.papermc.paper.entity.TeleportFlag> allFlags;
+         if (flags.length == 0) {
 @@ -1600,7 +_,7 @@
  
      @Override
@@ -24,6 +667,21 @@
      }
  
      @Override
+@@ -1996,12 +_,12 @@
+         Preconditions.checkArgument(progress >= 0.0 && progress <= 1.0, "Experience progress must be between 0.0 and 1.0 (%s)", progress);
+         Preconditions.checkArgument(level >= 0, "Experience level must not be negative (%s)", level);
+ 
+-        if (this.getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+ 
+         ClientboundSetExperiencePacket packet = new ClientboundSetExperiencePacket(progress, this.getTotalExperience(), level);
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Nullable
 @@ -2056,6 +_,7 @@
          invertedPlugins = new HashSet<>();
          invertedPlugins.add(CraftPlayer.getPluginWeakReference(plugin));
@@ -74,3 +732,443 @@
      }
  
      public boolean canSeePlayer(UUID uuid) {
+@@ -2319,6 +_,7 @@
+ 
+     @Override
+     public ServerPlayer getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (ServerPlayer) this.entity;
+     }
+ 
+@@ -2448,7 +_,7 @@
+     @Override
+     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
+         StandardMessenger.validatePluginMessage(this.server.getMessenger(), source, channel, message);
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         if (this.channels.contains(channel)) {
+             ResourceLocation id = ResourceLocation.parse(StandardMessenger.validateAndCorrectChannel(channel));
+@@ -2458,7 +_,7 @@
+ 
+     private void sendCustomPayload(ResourceLocation id, byte[] message) {
+         ClientboundCustomPayloadPacket packet = new ClientboundCustomPayloadPacket(new DiscardedPayload(id, message));
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -2532,18 +_,18 @@
+         } else {
+             hash = "";
+         }
+-        this.getHandle().connection.send(new ClientboundResourcePackPopPacket(Optional.empty()));
+-        this.getHandle().connection.send(new ClientboundResourcePackPushPacket(uuid, url, hash, force, Optional.ofNullable(prompt).map(io.papermc.paper.adventure.PaperAdventure::asVanilla)));
++        this.weft$free().connection.send(new ClientboundResourcePackPopPacket(Optional.empty())); // Weft - lane
++        this.weft$free().connection.send(new ClientboundResourcePackPushPacket(uuid, url, hash, force, Optional.ofNullable(prompt).map(io.papermc.paper.adventure.PaperAdventure::asVanilla))); // Weft - lane
+     }
+ 
+     @SuppressWarnings({"unchecked", "rawtypes"})
+     void sendBundle(final List<? extends net.minecraft.network.protocol.Packet<? extends net.minecraft.network.protocol.common.ClientCommonPacketListener>> packet) {
+-        this.getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundBundlePacket((List) packet));
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundBundlePacket((List) packet)); // Weft - lane
+     }
+ 
+     @Override
+     public void sendResourcePacks(final net.kyori.adventure.resource.ResourcePackRequest request) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+         final List<ClientboundResourcePackPushPacket> packs = new java.util.ArrayList<>(request.packs().size());
+         if (request.replace()) {
+             this.clearResourcePacks();
+@@ -2553,7 +_,7 @@
+             final net.kyori.adventure.resource.ResourcePackInfo pack = iter.next();
+             packs.add(new ClientboundResourcePackPushPacket(pack.id(), pack.uri().toASCIIString(), pack.hash(), request.required(), iter.hasNext() ? Optional.empty() : Optional.ofNullable(prompt)));
+             if (request.callback() != net.kyori.adventure.resource.ResourcePackCallback.noOp()) {
+-                this.getHandle().connection.packCallbacks.put(pack.id(), request.callback()); // just override if there is a previously existing callback
++                this.weft$free().connection.packCallbacks.put(pack.id(), request.callback()); // just override if there is a previously existing callback // Weft - lane
+             }
+         }
+         this.sendBundle(packs);
+@@ -2562,14 +_,14 @@
+ 
+     @Override
+     public void removeResourcePacks(final UUID id, final UUID ... others) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+         this.sendBundle(net.kyori.adventure.util.MonkeyBars.nonEmptyArrayToList(pack -> new ClientboundResourcePackPopPacket(Optional.of(pack)), id, others));
+     }
+ 
+     @Override
+     public void clearResourcePacks() {
+-        if (this.getHandle().connection == null) return;
+-        this.getHandle().connection.send(new ClientboundResourcePackPopPacket(Optional.empty()));
++        if (this.weft$free().connection == null) return; // Weft - lane
++        this.weft$free().connection.send(new ClientboundResourcePackPopPacket(Optional.empty())); // Weft - lane
+     }
+     // Paper end - adventure
+ 
+@@ -2583,23 +_,23 @@
+     @Override
+     public void removeResourcePack(UUID id) {
+         Preconditions.checkArgument(id != null, "Resource pack id cannot be null");
+-        if (this.getHandle().connection == null) return;
+-        this.getHandle().connection.send(new ClientboundResourcePackPopPacket(Optional.of(id)));
++        if (this.weft$free().connection == null) return; // Weft - lane
++        this.weft$free().connection.send(new ClientboundResourcePackPopPacket(Optional.of(id))); // Weft - lane
+     }
+ 
+     @Override
+     public void removeResourcePacks() {
+-        if (this.getHandle().connection == null) return;
+-        this.getHandle().connection.send(new ClientboundResourcePackPopPacket(Optional.empty()));
++        if (this.weft$free().connection == null) return; // Weft - lane
++        this.weft$free().connection.send(new ClientboundResourcePackPopPacket(Optional.empty())); // Weft - lane
+     }
+ 
+     private void handlePushResourcePack(ClientboundResourcePackPushPacket resourcePackPushPacket, boolean resetBeforePush) {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         if (resetBeforePush) {
+             this.removeResourcePacks();
+         }
+-        this.getHandle().connection.send(resourcePackPushPacket);
++        this.weft$free().connection.send(resourcePackPushPacket); // Weft - lane
+     }
+ 
+     public void addChannel(String channel) {
+@@ -2623,7 +_,7 @@
+     }
+ 
+     public void sendSupportedChannels() {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+         Set<String> listening = this.server.getMessenger().getIncomingChannels();
+ 
+         if (!listening.isEmpty()) {
+@@ -2900,23 +_,23 @@
+     @Override
+     public void sendTitle(String title, String subtitle, int fadeIn, int stay, int fadeOut) {
+         ClientboundSetTitlesAnimationPacket times = new ClientboundSetTitlesAnimationPacket(fadeIn, stay, fadeOut);
+-        this.getHandle().connection.send(times);
++        this.weft$free().connection.send(times); // Weft - lane
+ 
+         if (title != null) {
+             ClientboundSetTitleTextPacket packetTitle = new ClientboundSetTitleTextPacket(CraftChatMessage.fromString(title)[0]);
+-            this.getHandle().connection.send(packetTitle);
++            this.weft$free().connection.send(packetTitle); // Weft - lane
+         }
+ 
+         if (subtitle != null) {
+             ClientboundSetSubtitleTextPacket packetSubtitle = new ClientboundSetSubtitleTextPacket(CraftChatMessage.fromString(subtitle)[0]);
+-            this.getHandle().connection.send(packetSubtitle);
++            this.weft$free().connection.send(packetSubtitle); // Weft - lane
+         }
+     }
+ 
+     @Override
+     public void resetTitle() {
+         ClientboundClearTitlesPacket packetReset = new ClientboundClearTitlesPacket(true);
+-        this.getHandle().connection.send(packetReset);
++        this.weft$free().connection.send(packetReset); // Weft - lane
+     }
+ 
+     @Override
+@@ -2987,7 +_,7 @@
+     @Override
+     public <T> void spawnParticle(Particle particle, double x, double y, double z, int count, double offsetX, double offsetY, double offsetZ, double extra, T data, boolean force) {
+         ClientboundLevelParticlesPacket packetplayoutworldparticles = new ClientboundLevelParticlesPacket(CraftParticle.createParticleParam(particle, data), force, false, x, y, z, (float) offsetX, (float) offsetY, (float) offsetZ, (float) extra, count); // Paper - fix x/y/z precision loss
+-        this.getHandle().connection.send(packetplayoutworldparticles);
++        this.weft$free().connection.send(packetplayoutworldparticles); // Weft - lane
+     }
+ 
+     @Override
+@@ -3003,24 +_,24 @@
+ 
+     @Override
+     public int getClientViewDistance() {
+-        return (this.getHandle().requestedViewDistance() == 0) ? Bukkit.getViewDistance() : this.getHandle().requestedViewDistance();
++        return (this.weft$free().requestedViewDistance() == 0) ? Bukkit.getViewDistance() : this.weft$free().requestedViewDistance(); // Weft - lane
+     }
+ 
+     // Paper start
+     @Override
+     public java.util.Locale locale() {
+-        return getHandle().adventure$locale;
++        return this.weft$free().adventure$locale; // Weft - lane
+     }
+     // Paper end
+     @Override
+     public int getPing() {
+-        return this.getHandle().connection.latency();
++        return this.weft$free().connection.latency(); // Weft - lane
+     }
+ 
+     @Override
+     public String getLocale() {
+         // Paper start - Locale change event
+-        final String locale = this.getHandle().language;
++        final String locale = this.weft$free().language; // Weft - lane
+         return locale != null ? locale : "en_us";
+         // Paper end
+     }
+@@ -3050,7 +_,7 @@
+ 
+         ItemStack hand = this.getInventory().getItemInMainHand();
+         this.getInventory().setItemInMainHand(book);
+-        this.getHandle().openItemGui(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(book), net.minecraft.world.InteractionHand.MAIN_HAND);
++        this.weft$free().openItemGui(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(book), net.minecraft.world.InteractionHand.MAIN_HAND); // Weft - lane
+         this.getInventory().setItemInMainHand(hand);
+     }
+ 
+@@ -3066,9 +_,9 @@
+ 
+     @Override
+     public void showDemoScreen() {
+-        if (this.getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+-        this.getHandle().connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.DEMO_EVENT, ClientboundGameEventPacket.DEMO_PARAM_INTRO));
++        this.weft$free().connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.DEMO_EVENT, ClientboundGameEventPacket.DEMO_PARAM_INTRO)); // Weft - lane
+     }
+ 
+     @Override
+@@ -3079,25 +_,25 @@
+     // Paper start
+     @Override
+     public net.kyori.adventure.text.Component displayName() {
+-        return this.getHandle().adventure$displayName;
++        return this.weft$free().adventure$displayName; // Weft - lane
+     }
+ 
+     @Override
+     public void displayName(final net.kyori.adventure.text.Component displayName) {
+-        this.getHandle().adventure$displayName = displayName != null ? displayName : net.kyori.adventure.text.Component.text(this.getName());
+-        this.getHandle().displayName = null;
++        this.weft$free().adventure$displayName = displayName != null ? displayName : net.kyori.adventure.text.Component.text(this.getName()); // Weft - lane
++        this.weft$free().displayName = null; // Weft - lane
+     }
+ 
+     @Override
+     public void deleteMessage(net.kyori.adventure.chat.SignedMessage.Signature signature) {
+-        if (getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+         net.minecraft.network.chat.MessageSignature sig = new net.minecraft.network.chat.MessageSignature(signature.bytes());
+ 
+-        this.getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundDeleteChatPacket(new net.minecraft.network.chat.MessageSignature.Packed(sig)));
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundDeleteChatPacket(new net.minecraft.network.chat.MessageSignature.Packed(sig))); // Weft - lane
+     }
+ 
+     private net.minecraft.network.chat.ChatType.Bound toHandle(net.kyori.adventure.chat.ChatType.Bound boundChatType) {
+-        net.minecraft.core.Registry<net.minecraft.network.chat.ChatType> chatTypeRegistry = this.getHandle().level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.CHAT_TYPE);
++        net.minecraft.core.Registry<net.minecraft.network.chat.ChatType> chatTypeRegistry = this.weft$free().level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.CHAT_TYPE); // Weft - lane
+ 
+         return new net.minecraft.network.chat.ChatType.Bound(
+             chatTypeRegistry.getOrThrow(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.CHAT_TYPE, io.papermc.paper.adventure.PaperAdventure.asVanilla(boundChatType.type().key()))),
+@@ -3108,18 +_,18 @@
+ 
+     @Override
+     public void sendMessage(net.kyori.adventure.text.Component message, net.kyori.adventure.chat.ChatType.Bound boundChatType) {
+-        if (getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         net.minecraft.network.chat.Component component = io.papermc.paper.adventure.PaperAdventure.asVanilla(message);
+-        this.getHandle().sendChatMessage(new net.minecraft.network.chat.OutgoingChatMessage.Disguised(component), this.getHandle().isTextFilteringEnabled(), this.toHandle(boundChatType));
++        this.weft$free().sendChatMessage(new net.minecraft.network.chat.OutgoingChatMessage.Disguised(component), this.weft$free().isTextFilteringEnabled(), this.toHandle(boundChatType)); // Weft - lane
+     }
+ 
+     @Override
+     public void sendMessage(net.kyori.adventure.chat.SignedMessage signedMessage, net.kyori.adventure.chat.ChatType.Bound boundChatType) {
+-        if (getHandle().connection == null) return;
++        if (this.weft$free().connection == null) return; // Weft - lane
+ 
+         if (signedMessage instanceof PlayerChatMessage.AdventureView view) {
+-            this.getHandle().sendChatMessage(net.minecraft.network.chat.OutgoingChatMessage.create(view.playerChatMessage()), this.getHandle().isTextFilteringEnabled(), this.toHandle(boundChatType));
++            this.weft$free().sendChatMessage(net.minecraft.network.chat.OutgoingChatMessage.create(view.playerChatMessage()), this.weft$free().isTextFilteringEnabled(), this.toHandle(boundChatType)); // Weft - lane
+             return;
+         }
+         net.kyori.adventure.text.Component message = signedMessage.unsignedContent() == null ? net.kyori.adventure.text.Component.text(signedMessage.message()) : signedMessage.unsignedContent();
+@@ -3136,21 +_,21 @@
+ //            net.minecraft.network.chat.FilterMask.PASS_THROUGH
+ //        );
+ //
+-//        this.getHandle().sendChatMessage(net.minecraft.network.chat.OutgoingChatMessage.create(playerChatMessage), this.getHandle().isTextFilteringEnabled(), this.toHandle(boundChatType));
++//        this.weft$free().sendChatMessage(net.minecraft.network.chat.OutgoingChatMessage.create(playerChatMessage), this.weft$free().isTextFilteringEnabled(), this.toHandle(boundChatType)); // Weft - lane
+     }
+ 
+     @Deprecated(forRemoval = true)
+     @Override
+     public void sendMessage(final net.kyori.adventure.identity.Identity identity, final net.kyori.adventure.text.Component message, final net.kyori.adventure.audience.MessageType type) {
+-        if (getHandle().connection == null) return;
+-        final net.minecraft.core.Registry<net.minecraft.network.chat.ChatType> chatTypeRegistry = this.getHandle().level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.CHAT_TYPE);
+-        this.getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundSystemChatPacket(message, false));
++        if (this.weft$free().connection == null) return; // Weft - lane
++        final net.minecraft.core.Registry<net.minecraft.network.chat.ChatType> chatTypeRegistry = this.weft$free().level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.CHAT_TYPE); // Weft - lane
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundSystemChatPacket(message, false)); // Weft - lane
+     }
+ 
+     @Override
+     public void sendActionBar(final net.kyori.adventure.text.Component message) {
+         final net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket packet = new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(io.papermc.paper.adventure.PaperAdventure.asVanillaNullToEmpty(message));
+-        this.getHandle().connection.send(packet);
++        this.weft$free().connection.send(packet); // Weft - lane
+     }
+ 
+     @Override
+@@ -3173,7 +_,7 @@
+     }
+ 
+     private void adventure$sendPlayerListHeaderAndFooter() {
+-        final ServerGamePacketListenerImpl connection = this.getHandle().connection;
++        final ServerGamePacketListenerImpl connection = this.weft$free().connection; // Weft - lane
+         if (connection == null) return;
+         final ClientboundTabListPacket packet = new ClientboundTabListPacket(
+             io.papermc.paper.adventure.PaperAdventure.asVanillaNullToEmpty(this.playerListHeader),
+@@ -3184,7 +_,7 @@
+ 
+     @Override
+     public void showTitle(final net.kyori.adventure.title.Title title) {
+-        final ServerGamePacketListenerImpl connection = this.getHandle().connection;
++        final ServerGamePacketListenerImpl connection = this.weft$free().connection; // Weft - lane
+         final net.kyori.adventure.title.Title.Times times = title.times();
+         if (times != null) {
+             connection.send(new ClientboundSetTitlesAnimationPacket(ticks(times.fadeIn()), ticks(times.stay()), ticks(times.fadeOut())));
+@@ -3201,13 +_,13 @@
+         java.util.Objects.requireNonNull(value, "value");
+         if (part == net.kyori.adventure.title.TitlePart.TITLE) {
+             final ClientboundSetTitleTextPacket tp = new ClientboundSetTitleTextPacket(io.papermc.paper.adventure.PaperAdventure.asVanilla((net.kyori.adventure.text.Component)value));
+-            this.getHandle().connection.send(tp);
++            this.weft$free().connection.send(tp); // Weft - lane
+         } else if (part == net.kyori.adventure.title.TitlePart.SUBTITLE) {
+             final ClientboundSetSubtitleTextPacket sp = new ClientboundSetSubtitleTextPacket(io.papermc.paper.adventure.PaperAdventure.asVanilla((net.kyori.adventure.text.Component)value));
+-            this.getHandle().connection.send(sp);
++            this.weft$free().connection.send(sp); // Weft - lane
+         } else if (part == net.kyori.adventure.title.TitlePart.TIMES) {
+             final net.kyori.adventure.title.Title.Times times = (net.kyori.adventure.title.Title.Times) value;
+-            this.getHandle().connection.send(new ClientboundSetTitlesAnimationPacket(ticks(times.fadeIn()), ticks(times.stay()), ticks(times.fadeOut())));
++            this.weft$free().connection.send(new ClientboundSetTitlesAnimationPacket(ticks(times.fadeIn()), ticks(times.stay()), ticks(times.fadeOut()))); // Weft - lane
+         } else {
+             throw new IllegalArgumentException("Unknown TitlePart");
+         }
+@@ -3222,7 +_,7 @@
+ 
+     @Override
+     public void clearTitle() {
+-        this.getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundClearTitlesPacket(false));
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundClearTitlesPacket(false)); // Weft - lane
+     }
+ 
+     // resetTitle implemented above
+@@ -3259,31 +_,31 @@
+ 
+     @Override
+     public void playSound(final net.kyori.adventure.sound.Sound sound) {
+-        final net.minecraft.world.phys.Vec3 pos = this.getHandle().position();
++        final net.minecraft.world.phys.Vec3 pos = this.weft$free().position(); // Weft - lane
+         this.playSound(sound, pos.x, pos.y, pos.z);
+     }
+ 
+     @Override
+     public void playSound(final net.kyori.adventure.sound.Sound sound, final double x, final double y, final double z) {
+-        this.getHandle().connection.send(io.papermc.paper.adventure.PaperAdventure.asSoundPacket(sound, x, y, z, sound.seed().orElseGet(this.getHandle().getRandom()::nextLong), null));
++        this.weft$free().connection.send(io.papermc.paper.adventure.PaperAdventure.asSoundPacket(sound, x, y, z, sound.seed().orElseGet(this.weft$free().getRandom()::nextLong), null)); // Weft - lane
+     }
+ 
+     @Override
+     public void playSound(final net.kyori.adventure.sound.Sound sound, final net.kyori.adventure.sound.Sound.Emitter emitter) {
+         final Entity entity;
+         if (emitter == net.kyori.adventure.sound.Sound.Emitter.self()) {
+-            entity = this.getHandle();
++            entity = this.weft$free(); // Weft - lane
+         } else if (emitter instanceof CraftEntity craftEntity) {
+             entity = craftEntity.getHandle();
+         } else {
+             throw new IllegalArgumentException("Sound emitter must be an Entity or self(), but was: " + emitter);
+         }
+-        this.getHandle().connection.send(io.papermc.paper.adventure.PaperAdventure.asSoundPacket(sound, entity, sound.seed().orElseGet(this.getHandle().getRandom()::nextLong), null));
++        this.weft$free().connection.send(io.papermc.paper.adventure.PaperAdventure.asSoundPacket(sound, entity, sound.seed().orElseGet(this.weft$free().getRandom()::nextLong), null)); // Weft - lane
+     }
+ 
+     @Override
+     public void stopSound(final net.kyori.adventure.sound.SoundStop stop) {
+-        this.getHandle().connection.send(new ClientboundStopSoundPacket(
++        this.weft$free().connection.send(new ClientboundStopSoundPacket( // Weft - lane
+             io.papermc.paper.adventure.PaperAdventure.asVanillaNullable(stop.sound()),
+             io.papermc.paper.adventure.PaperAdventure.asVanillaNullable(stop.source())
+         ));
+@@ -3291,13 +_,13 @@
+ 
+     @Override
+     public void openBook(final net.kyori.adventure.inventory.Book book) {
+-        final java.util.Locale locale = this.getHandle().adventure$locale;
++        final java.util.Locale locale = this.weft$free().adventure$locale; // Weft - lane
+         final net.minecraft.world.item.ItemStack item = io.papermc.paper.adventure.PaperAdventure.asItemStack(book, locale);
+-        final ServerPlayer player = this.getHandle();
++        final ServerPlayer player = this.weft$free(); // Weft - lane
+         final ServerGamePacketListenerImpl connection = player.connection;
+         final net.minecraft.world.entity.player.Inventory inventory = player.getInventory();
+         final int slot = inventory.items.size() + inventory.selected;
+-        final int stateId = getHandle().containerMenu.getStateId();
++        final int stateId = this.weft$free().containerMenu.getStateId(); // Weft - lane
+         connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(0, stateId, slot, item));
+         connection.send(new net.minecraft.network.protocol.game.ClientboundOpenBookPacket(net.minecraft.world.InteractionHand.MAIN_HAND));
+         connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(0, stateId, slot, inventory.getSelected()));
+@@ -3421,7 +_,7 @@
+     // Paper start - brand support
+     @Override
+     public String getClientBrandName() {
+-        return getHandle().clientBrandName;
++        return this.weft$free().clientBrandName; // Weft - lane
+     }
+     // Paper end
+ 
+@@ -3483,19 +_,19 @@
+     @Override
+     public Set<java.lang.Long> getSentChunkKeys() {
+         org.spigotmc.AsyncCatcher.catchOp("accessing sent chunks");
+-        return FeatureHooks.getSentChunkKeys(this.getHandle());
++        return FeatureHooks.getSentChunkKeys(this.weft$free()); // Weft - lane
+     }
+ 
+     @Override
+     public Set<org.bukkit.Chunk> getSentChunks() {
+         org.spigotmc.AsyncCatcher.catchOp("accessing sent chunks");
+-        return FeatureHooks.getSentChunks(this.getHandle());
++        return FeatureHooks.getSentChunks(this.weft$free()); // Weft - lane
+     }
+ 
+     @Override
+     public boolean isChunkSent(final long chunkKey) {
+         org.spigotmc.AsyncCatcher.catchOp("accessing sent chunks");
+-        return FeatureHooks.isChunkSent(this.getHandle(), chunkKey);
++        return FeatureHooks.isChunkSent(this.weft$free(), chunkKey); // Weft - lane
+     }
+     // Paper end
+ 
+@@ -3538,11 +_,11 @@
+     // Paper start - entity effect API
+     @Override
+     public void sendEntityEffect(final EntityEffect effect, final org.bukkit.entity.Entity target) {
+-        if (this.getHandle().connection == null) {
++        if (this.weft$free().connection == null) { // Weft - lane
+             return;
+         }
+         Preconditions.checkArgument(effect.isApplicableTo(target), "Entity effect cannot apply to the target");
+-        this.getHandle().connection.send(new net.minecraft.network.protocol.game.ClientboundEntityEventPacket(((CraftEntity) target).getHandle(), effect.getData()));
++        this.weft$free().connection.send(new net.minecraft.network.protocol.game.ClientboundEntityEventPacket(((CraftEntity) target).getHandle(), effect.getData())); // Weft - lane
+     }
+     // Paper end - entity effect API
+ 
+@@ -3602,4 +_,11 @@
+     public void setDeathScreenScore(final int score) {
+         getHandle().setScore(score);
+     }
++
++    // Weft start - lane - for what never changes, and for packets, which may be sent from anywhere
++    @Override
++    protected ServerPlayer weft$free() {
++        return (ServerPlayer) this.entity;
++    }
++    // Weft end - lane
+ }

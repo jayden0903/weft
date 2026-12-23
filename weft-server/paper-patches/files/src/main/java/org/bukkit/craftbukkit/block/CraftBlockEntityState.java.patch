@@ -12,3 +12,39 @@
              this.snapshot = this.tileEntity;
          } else {
              this.snapshot = this.createSnapshot(tileEntity);
+@@ -68,6 +_,7 @@
+     }
+ 
+     public void refreshSnapshot() {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         this.load(this.tileEntity);
+     }
+ 
+@@ -111,16 +_,25 @@
+ 
+     // gets the wrapped TileEntity
+     public T getTileEntity() {
+-        return this.tileEntity;
+-    }
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
++        return this.tileEntity;
++    }
++
++    // Weft start - lane - for the gates themselves
++    public final T weft$tileEntity() {
++        return this.tileEntity;
++    }
++    // Weft end - lane
+ 
+     // gets the cloned TileEntity which is used to store the captured data
+     protected T getSnapshot() {
++        weft.lane.Api.live(this); // Weft - lane
+         return this.snapshot;
+     }
+ 
+     // gets the current TileEntity from the world at this position
+     protected BlockEntity getTileEntityFromWorld() {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         this.requirePlaced();
+ 
+         return this.getWorldHandle().getBlockEntity(this.getPosition());

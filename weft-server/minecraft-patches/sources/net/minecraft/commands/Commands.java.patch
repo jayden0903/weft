@@ -1,0 +1,10 @@
+--- a/net/minecraft/commands/Commands.java
++++ b/net/minecraft/commands/Commands.java
+@@ -347,6 +_,7 @@
+         this.performCommand(parseResults, command, label, false);
+     }
+     public void performCommand(ParseResults<CommandSourceStack> parseResults, String command, String label, boolean throwCommandError) {
++        if (weft.lane.Lane.everywhere(() -> this.performCommand(parseResults, command, label, throwCommandError))) return; // Weft - lane
+         // Paper end
+         CommandSourceStack commandSourceStack = parseResults.getContext().getSource();
+         Profiler.get().push(() -> "/" + command);

@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/ai/goal/GoalSelector.java
 +++ b/net/minecraft/world/entity/ai/goal/GoalSelector.java
-@@ -23,27 +_,54 @@
+@@ -23,27 +_,55 @@
          }
      };
      private final Map<Goal.Flag, WrappedGoal> lockedFlags = new EnumMap<>(Goal.Flag.class);
@@ -16,6 +16,7 @@
 +    // Weft end - goal draws
  
      public void addGoal(int priority, Goal goal) {
++        weft.lane.PluginTurns.added(goal); // Weft - lane
 +        weft.area.Gate.outside(weft.area.Cause.GOALS); // Weft - areas
          this.availableGoals.add(new WrappedGoal(priority, goal));
      }

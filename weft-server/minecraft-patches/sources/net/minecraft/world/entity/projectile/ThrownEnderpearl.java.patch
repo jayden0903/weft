@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/projectile/ThrownEnderpearl.java
++++ b/net/minecraft/world/entity/projectile/ThrownEnderpearl.java
+@@ -101,6 +_,7 @@
+ 
+     @Override
+     protected void onHit(HitResult result) {
++        if (weft.lane.Lane.isForeign(this.getOwner())) { weft.lane.Lane.foreign(this.getOwner(), () -> this.onHit(result)); return; } // Weft - lane
+         super.onHit(result);
+ 
+         for (int i = 0; i < 32; i++) {

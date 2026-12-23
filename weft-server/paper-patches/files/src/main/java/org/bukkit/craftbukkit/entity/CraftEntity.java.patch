@@ -1,0 +1,217 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+@@ -118,11 +_,13 @@
+ 
+     @Override
+     public Location getLocation() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return CraftLocation.toBukkit(this.entity.position(), this.getWorld(), this.entity.getBukkitYaw(), this.entity.getXRot());
+     }
+ 
+     @Override
+     public Location getLocation(Location loc) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         if (loc != null) {
+             loc.setWorld(this.getWorld());
+             loc.setX(this.entity.getX());
+@@ -137,11 +_,13 @@
+ 
+     @Override
+     public Vector getVelocity() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return CraftVector.toBukkit(this.entity.getDeltaMovement());
+     }
+ 
+     @Override
+     public void setVelocity(Vector velocity) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Preconditions.checkArgument(velocity != null, "velocity");
+         velocity.checkFinite();
+         // Paper start - Warn server owners when plugins try to set super high velocities
+@@ -196,6 +_,7 @@
+ 
+     @Override
+     public boolean isOnGround() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         if (this.entity instanceof AbstractArrow abstractArrow) {
+             return abstractArrow.isInGround();
+         }
+@@ -204,6 +_,7 @@
+ 
+     @Override
+     public boolean isInWater() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.isInWater();
+     }
+ 
+@@ -214,6 +_,7 @@
+ 
+     @Override
+     public void setRotation(float yaw, float pitch) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         NumberConversions.checkFinite(pitch, "pitch not finite");
+         NumberConversions.checkFinite(yaw, "yaw not finite");
+ 
+@@ -240,6 +_,7 @@
+ 
+     @Override
+     public boolean teleport(Location location, TeleportCause cause, io.papermc.paper.entity.TeleportFlag... flags) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         // Paper end
+         Preconditions.checkArgument(location != null, "location cannot be null");
+         location.checkFinite();
+@@ -272,6 +_,7 @@
+         }
+         location = event.getTo();
+         // Paper end
++        weft.lane.Api.at(location.getWorld() == null ? null : ((CraftWorld) location.getWorld()).getHandle(), location); // Weft - lane - where it goes
+ 
+         // If this entity is riding another entity, we must dismount before teleporting.
+         if (dismount) this.entity.stopRiding(); // Paper - Teleport passenger API
+@@ -326,6 +_,7 @@
+ 
+     @Override
+     public List<org.bukkit.entity.Entity> getNearbyEntities(double x, double y, double z) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Preconditions.checkState(!this.entity.generation, "Cannot get nearby entities during world generation");
+         org.spigotmc.AsyncCatcher.catchOp("getNearbyEntities"); // Spigot
+ 
+@@ -345,16 +_,19 @@
+ 
+     @Override
+     public int getFireTicks() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.getRemainingFireTicks();
+     }
+ 
+     @Override
+     public int getMaxFireTicks() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.getFireImmuneTicks();
+     }
+ 
+     @Override
+     public void setFireTicks(int ticks) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         this.entity.setRemainingFireTicks(ticks);
+     }
+ 
+@@ -393,27 +_,32 @@
+     // Paper start - Freeze Tick Lock API
+     @Override
+     public boolean isFreezeTickingLocked() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.freezeLocked;
+     }
+ 
+     @Override
+     public void lockFreezeTicks(boolean locked) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         this.entity.freezeLocked = locked;
+     }
+     // Paper end - Freeze Tick Lock API
+     @Override
+     public void remove() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         this.entity.pluginRemoved = true;
+         this.entity.discard(this.getHandle().generation ? null : EntityRemoveEvent.Cause.PLUGIN);
+     }
+ 
+     @Override
+     public boolean isDead() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return !this.entity.isAlive();
+     }
+ 
+     @Override
+     public boolean isValid() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.isAlive() && this.entity.valid;
+     }
+ 
+@@ -424,11 +_,13 @@
+ 
+     @Override
+     public boolean isPersistent() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.persist;
+     }
+ 
+     @Override
+     public void setPersistent(boolean persistent) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         this.entity.persist = persistent;
+     }
+ 
+@@ -530,6 +_,7 @@
+     }
+ 
+     public Entity getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity;
+     }
+ 
+@@ -546,6 +_,7 @@
+ 
+     @Override
+     public void playEffect(EntityEffect effect) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Preconditions.checkArgument(effect != null, "Entity effect cannot be null");
+         Preconditions.checkState(!this.entity.generation, "Cannot play effect during world generation");
+         Preconditions.checkArgument(effect.isApplicableTo(this), "Entity effect cannot apply to this entity");
+@@ -719,6 +_,7 @@
+ 
+     @Override
+     public Set<Player> getTrackedBy() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Preconditions.checkState(!this.entity.generation, "Cannot get tracking players during world generation");
+         ImmutableSet.Builder<Player> players = ImmutableSet.builder();
+ 
+@@ -1215,6 +_,7 @@
+     // Paper start - tracked players API
+     @Override
+     public Set<org.bukkit.entity.Player> getTrackedPlayers() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         ServerLevel world = (net.minecraft.server.level.ServerLevel)this.entity.level();
+         ChunkMap.TrackedEntity tracker = world == null ? null : world.getChunkSource().chunkMap.entityMap.get(this.entity.getId());
+         if (tracker == null) {
+@@ -1231,6 +_,7 @@
+ 
+     @Override
+     public boolean spawnAt(Location location, CreatureSpawnEvent.SpawnReason reason) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Preconditions.checkNotNull(location, "location cannot be null");
+         Preconditions.checkNotNull(reason, "reason cannot be null");
+         this.entity.setLevel(((CraftWorld) location.getWorld()).getHandle());
+@@ -1253,26 +_,31 @@
+     // Paper start - entity body yaw API
+     @Override
+     public double getX() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.getX();
+     }
+ 
+     @Override
+     public double getY() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.getY();
+     }
+ 
+     @Override
+     public double getZ() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.getZ();
+     }
+ 
+     @Override
+     public float getPitch() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.getXRot();
+     }
+ 
+     @Override
+     public float getYaw() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return this.entity.getBukkitYaw();
+     }
+     // Paper end - entity body yaw API

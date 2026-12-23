@@ -8,7 +8,7 @@
  
      public EntityLookup(final Level world, final LevelCallback<Entity> worldCallback) {
          this.world = world;
-@@ -179,6 +_,13 @@
+@@ -179,12 +_,28 @@
          }
      }
  
@@ -22,6 +22,21 @@
      public int getEntityCount() {
          synchronized (this.accessibleEntities) {
              return this.accessibleEntities.size();
+         }
+     }
+ 
++    // Weft start - areas
++    /** Also those in chunks that are not FULL, which nobody can find yet. */
++    public void weft$forAll(final java.util.function.Consumer<Entity> consumer) {
++        for (final Iterator<Entity> iterator = this.entityById.valueIterator(); iterator.hasNext();) {
++            consumer.accept(iterator.next());
++        }
++    }
++    // Weft end - areas
++
+     public Entity[] getAllCopy() {
+         synchronized (this.accessibleEntities) {
+             return Arrays.copyOf(this.accessibleEntities.getRawData(), this.accessibleEntities.size(), Entity[].class);
 @@ -229,6 +_,7 @@
  
      public void entityStatusChange(final Entity entity, final ChunkEntitySlices slices, final Visibility oldVisibility, final Visibility newVisibility, final boolean moved,

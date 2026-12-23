@@ -1,0 +1,59 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftAnvilView.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftAnvilView.java
+@@ -17,47 +_,56 @@
+     @Nullable
+     @Override
+     public String getRenameText() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.itemName;
+     }
+ 
+     @Override
+     public int getRepairItemCountCost() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.repairItemCountCost;
+     }
+ 
+     @Override
+     public int getRepairCost() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.getCost();
+     }
+ 
+     @Override
+     public int getMaximumRepairCost() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.maximumRepairCost;
+     }
+ 
+     @Override
+     public void setRepairItemCountCost(final int cost) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.repairItemCountCost = cost;
+     }
+ 
+     @Override
+     public void setRepairCost(final int cost) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.cost.set(cost);
+     }
+ 
+     @Override
+     public void setMaximumRepairCost(final int cost) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.maximumRepairCost = cost;
+     }
+ 
+     // Paper start
+     @Override
+     public boolean bypassesEnchantmentLevelRestriction() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.bypassEnchantmentLevelRestriction;
+     }
+ 
+     @Override
+     public void bypassEnchantmentLevelRestriction(final boolean bypassEnchantmentLevelRestriction) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.bypassEnchantmentLevelRestriction = bypassEnchantmentLevelRestriction;
+     }
+     // Paper end

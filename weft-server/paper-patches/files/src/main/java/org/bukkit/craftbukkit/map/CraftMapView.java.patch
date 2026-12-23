@@ -1,0 +1,64 @@
+--- a/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java
++++ b/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java
+@@ -47,6 +_,7 @@
+ 
+     @Override
+     public void setScale(Scale scale) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.worldMap.scale = scale.getValue();
+     }
+ 
+@@ -67,6 +_,7 @@
+ 
+     @Override
+     public void setWorld(World world) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.worldMap.dimension = ((CraftWorld) world).getHandle().dimension();
+         this.worldMap.uniqueId = world.getUID();
+     }
+@@ -83,11 +_,13 @@
+ 
+     @Override
+     public void setCenterX(int x) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.worldMap.centerX = x;
+     }
+ 
+     @Override
+     public void setCenterZ(int z) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.worldMap.centerZ = z;
+     }
+ 
+@@ -131,6 +_,7 @@
+     }
+ 
+     public RenderData render(CraftPlayer player) {
++        if (!this.renderers.isEmpty() && weft.lane.Lane.isCall()) return weft.lane.Lane.ask(() -> this.render(player)); // Weft - lane
+         boolean context = this.isContextual();
+         RenderData render = this.renderCache.get(context ? player : null);
+ 
+@@ -182,6 +_,7 @@
+ 
+     @Override
+     public void setTrackingPosition(boolean trackingPosition) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.worldMap.trackingPosition = trackingPosition;
+     }
+ 
+@@ -192,6 +_,7 @@
+ 
+     @Override
+     public void setUnlimitedTracking(boolean unlimited) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.worldMap.unlimitedTracking = unlimited;
+     }
+ 
+@@ -202,6 +_,7 @@
+ 
+     @Override
+     public void setLocked(boolean locked) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.worldMap.locked = locked;
+     }
+ }

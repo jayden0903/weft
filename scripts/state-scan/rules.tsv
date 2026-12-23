@@ -42,6 +42,7 @@ main	ServerLevel	lastSpawnChunkRadius|noSave|emptyTime|handlingTick|hasPhysicsEv
 safe	ServerLevel	tickedBlocksOrFluids	only decides when the server thread looks for chunk tasks in the middle of a loop, a lost count does not matter
 safe	ServerLevel	isUpdatingNavigations	only for a warning, and not set while areas run
 main	Level	skyDarken|oRainLevel|rainLevel|oThunderLevel|thunderLevel|pvpMode|ticksPerSpawnCategory|weft$skipHopperEvents|entityLookup|weft$despawnRanges	written at the front or by a plugin, areas only read it
+main	ServerChunkCache	weft$areasTick|weft$passed|weft$randomTicking|weft$categories|weft$state|weft$askSpawnListeners	written at the front, areas only read it
 main	ServerChunkCache	lastInhabitedUpdate|spawnEnemies|spawnFriendlies|chunkMap	written at the front
 safe	ServerChunkCache	lastChunkPos|lastChunkStatus|lastChunk	nothing reads or writes them, the chunk system has replaced this cache
 locked	MinecraftServer	processQueue	a ConcurrentLinkedQueue
@@ -204,9 +205,24 @@ locked	weft/state/SharedMap|weft/state/RecordSet	*	one writer at a time under a 
 # ---- engine and tools
 main	weft/engine/HopperPrecheck	*	one loop at a time, off while several areas tick
 safe	weft/engine/*	*	the thread pool: the owner writes, workers read what is volatile. Only the server thread may start a loop, for others parallelFor says no
-safe	weft/area/Area	state|wanted|runner	volatile. Whoever runs the area writes state and runner, the main thread wanted, and each looks at the other's after its own write
+safe	weft/area/Area	state|wanted|runner|sleeps	volatile. Whoever runs the area writes state and runner, the main thread wanted, and each looks at the other's after its own write
 main	weft/area/Area	successor|cost	written at the front and at the end of a step, before the area is given to a thread or after it came back
-main	weft/area/AreaMap	lastId	at the front
+main	weft/area/Area	cells|players|place|landChanged|mayHaveParts|partsSince|seed|connections	at the front. The list of the players is replaced, also when one leaves in a lane turn
+area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server thread at the front or while it is at rest
+main	weft/area/AreaMap	cells	a map for one writer and many readers. The server thread adds and removes land when the chunk system runs, while no area runs or all of the level rest
+main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged	at the front, or when the chunk system or a lane turn of the server thread changes land or players
+locked	weft/area/AreaMap	strays	under its own monitor while areas run
+main	weft/area/AreaMap$Cell	*	at the front. The area of a cell does not change while areas run
+main	weft/world/SlowRound	made	areas and their tables are made by the server thread
+area	weft/world/SlowRound	credit	of the table of one area
+main	weft/area/AreaRun	ARRIVALS|beside	written by the server thread; beside only while no area runs
+locked	weft/area/AreaRun$AreaWork	thrown|where	under the monitor of the work, read after the barrier
+area	weft/area/Budgets	*	the part of one area, given at the front
+area	weft/area/Tickers	*	the block entities of one area
+safe	weft/lane/Lane	mainSleeps	volatile, first announced and then looked again
+main	weft/lane/Lane	main|floor|inLane|streak|lastAnswer	only the server thread
+safe	weft/lane/Lane$Loan	*	handed over through a volatile field: one thread waits while the other has it
+safe	weft/area/Areas	REPORTED	a set for several threads
 main	weft/area/Areas	running|reported|asking	while the main thread is alone. Whoever gets an area sees it
 safe	weft/area/AreaThread	parked	volatile, first announced and then looked again
 safe	weft/area/Crew	held|current|started|threads	volatile, written by the main thread only
@@ -214,6 +230,7 @@ main	weft/area/Crew	owner|lastId	before any work is published
 safe	weft/area/Work	id	written before the work is published in a volatile field
 area	weft/area/Counter	*	counts for one area
 turn	weft/area/Here	*	of its own thread. The main thread reads it while that thread stands at a call
+turn	weft/net/TrackerBatch$Open	*	of its own thread
 turn	weft/turn/Turn	*	of the thread that has the turn. In a lane turn the main thread has it, and the owner waits
 main	weft/turn/Turns	own	while the main thread is alone
 safe	weft/turn/WorkerPathTypes	caches	one for each thread. Others only take entries out of it, and an entry that is lost is made again

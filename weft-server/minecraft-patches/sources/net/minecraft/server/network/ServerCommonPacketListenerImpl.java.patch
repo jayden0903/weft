@@ -14,6 +14,15 @@
      public void suspendFlushing() {
          this.suspendFlushingOnServerThread = true;
      }
+@@ -296,7 +_,7 @@
+             this.close();
+         }
+ 
+-        boolean flag = !this.suspendFlushingOnServerThread || !this.server.isSameThread();
++        boolean flag = !this.suspendFlushingOnServerThread || !weft.area.Here.owns(this.player); // Weft - areas
+ 
+         try {
+             this.connection.send(packet, listener, flag);
 @@ -334,6 +_,7 @@
          if (this.processedDisconnect) {
              return;

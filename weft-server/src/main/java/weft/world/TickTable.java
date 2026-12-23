@@ -24,6 +24,8 @@ import weft.Switch;
 import weft.Timings;
 import weft.Weft;
 import weft.area.Crew;
+import weft.area.Here;
+import weft.lane.Lane;
 import weft.ai.StateFacts;
 import weft.spawn.SpawnLayers;
 import weft.spawn.SpawnLoop;
@@ -52,6 +54,11 @@ import weft.state.Shared;
  * <p>Any tick thread may report changes. What is written into the rows and pages is written with the lock of the level's tables, because a player
  * is near chunks of several areas, and rows do not move while more than one thread ticks, see {@link #catchUp}. So a row can be read without the
  * lock by whoever its chunk belongs to. The loop itself, {@link #run} with its fields, is only for one thread at a time.</p>
+ *
+ * <p><b>One per area.</b> While the land of a level is divided ({@link weft.area.AreaMap}), each area has a table with its own chunks and its own players, and
+ * nobody else touches it: then all loops can run at the same time. That is enough, because what a player loads around himself is larger than the squares here, so
+ * no chunk of another area is in them (while he has just come and it is still loading, chunks beyond it wait until it is there). {@link #move} hands
+ * a row over with what is known about the chunk.</p>
  */
 public final class TickTable {
 
@@ -80,6 +87,8 @@ public final class TickTable {
     private final ServerLevel level;
     private final RandomTicks randomTicks;
     private final int sections; // of a chunk
+    private final boolean ofArea;
+    private final Object lock;
 
     // the rows
     private int size;
@@ -123,6 +132,7 @@ public final class TickTable {
     private boolean reachKnown; // somebody looks after changes of the biomes
     private final List<Runnable> afterwards = new ArrayList<>(); // with the lock
     private boolean takingIn;
+    private boolean moving; // the next chunk comes from another table
 
     private long inhabited; // the sum of the ticks of all loops
     private int nextCheck;
@@ -136,6 +146,10 @@ public final class TickTable {
     private int nextStale;
     private int nextSearch; // the tick, if there was nothing to do
     private boolean searched; // since the last loop
+    // null for the whole level
+    @Nullable private final SlowRound checks;
+    @Nullable private final SlowRound startChecks;
+    @Nullable private final SlowRound searches;
     private int round; // of the checks
     private final LongOpenHashSet forgottenElsewhere = new LongOpenHashSet(); // chunks around which another thread changed something, guarded by itself
 
@@ -168,11 +182,32 @@ public final class TickTable {
 
     /** What one player has marked. Belongs to the player's entry in {@link NearbyPlayers}, so it lives as long as he is in the level. */
     public static final class Around {
+        /** Where the marks are. */
+        @Nullable
+        TickTable table;
         final Disc ticks = new Disc();
         final Disc spawns = new Disc();
         int chunkX, chunkZ;
         int radius = -1;
         int full;
+
+        /** The player leaves the level, or goes to another area. */
+        public void leave() {
+            if (this.table != null) {
+                this.table.remove(this);
+            }
+        }
+
+        @Nullable
+        public TickTable table() {
+            return this.table;
+        }
+    }
+
+    /** The players that count here, with their squares. */
+    @FunctionalInterface
+    public interface Players {
+        void forEach(AroundVisitor visitor);
     }
 
     /** The chunks of a square whose middle is closer to a point than some range: an interval in each row. */
@@ -184,13 +219,40 @@ public final class TickTable {
         int[] to = new int[0]; // inclusive, smaller than from if there is none
     }
 
+    /** For the whole level. */
     public TickTable(final ServerLevel level, final RandomTicks randomTicks) {
+        this(level, randomTicks, false);
+    }
+
+    /** @param ofArea whether it is for an area: then only the thread that runs it comes here, and the server thread while the area is at rest */
+    public TickTable(final ServerLevel level, final RandomTicks randomTicks, final boolean ofArea) {
+        this.ofArea = ofArea;
+        this.lock = ofArea ? new Object() : null;
+        this.checks = ofArea ? new SlowRound() : null;
+        this.startChecks = ofArea ? new SlowRound() : null;
+        this.searches = ofArea ? new SlowRound() : null;
         this.level = level;
         this.randomTicks = randomTicks;
         this.sections = level.getSectionsCount();
         this.tickingBlocks = new short[LENGTH * this.sections];
         this.plan = new TickPlan(this, randomTicks);
-        this.verifier = Weft.VERIFY ? new TickTableCheck(this, level, randomTicks) : null;
+        this.verifier = Weft.VERIFY && !ofArea ? new TickTableCheck(this, level, randomTicks) : null;
+    }
+
+    public boolean isOfArea() {
+        return this.ofArea;
+    }
+
+    /** The table that has or would have a row for this chunk. Null if there are no tables. */
+    @Nullable
+    static TickTable of(final LevelChunk chunk) {
+        final TickTable table = chunk.weft$table;
+        return table != null ? table : chunk.weft$area != null ? chunk.weft$area.current().table() : chunk.level.weft$tickTable;
+    }
+
+    /** {@link #inhabited} for any thread. */
+    public static long inhabitedIn(@Nullable final TickTable table, final LevelChunk chunk) {
+        return table == null ? 0L : table.inhabited(chunk);
     }
 
     // ---- one tick
@@ -200,15 +262,17 @@ public final class TickTable {
      *
      * @param paper whether Paper would tick the chunk, only asked in the verify mode
      */
-    public void begin(final NearbyPlayers nearbyPlayers, final Predicate<LevelChunk> paper) {
+    public void begin(final Players players, final Predicate<LevelChunk> paper) {
         this.takeIn(); // also what the chunk system has done since the front: whoever gets here runs the loop of the whole level
-        nearbyPlayers.weft$forEachAround((player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius) -> // with the lock
-            this.update(around.ticks, true, player, player.isSpectator() ? 0.0 : BLOCK_TICK_RANGE, nearX, nearZ, nearRadius));
+        players.forEach((player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius) -> { // with the lock of the level if it is for the level
+            this.claim(around);
+            this.update(around.ticks, true, player, player.isSpectator() ? 0.0 : BLOCK_TICK_RANGE, nearX, nearZ, nearRadius);
+        });
         this.running = true;
-        if (ChunkPreview.isUsable(this.level, this)) {
+        if (!this.ofArea && ChunkPreview.isUsable(this.level, this)) {
             Crew.hold(); // they are awake when the loop starts
         }
-        if (Weft.VERIFY) {
+        if (this.verifier != null) {
             this.verifier.checkRows(paper);
         }
     }
@@ -216,7 +280,7 @@ public final class TickTable {
     public void end() {
         this.running = false;
         this.planned = false;
-        if (ChunkPreview.FEATURE.enabled()) { // also if there was an exception, or if begin was called and run was not
+        if (!this.ofArea && ChunkPreview.FEATURE.enabled()) { // also if there was an exception, or if begin was called and run was not
             this.previewed = false;
             if (this.preview != null) {
                 this.preview.close();
@@ -233,13 +297,13 @@ public final class TickTable {
      * never moves while others may write their own. To be called at the front of the tick when nothing else runs. {@link #begin} does it too.
      */
     public void catchUp() {
-        if (!Shared.isShared()) {
+        if (this.ofArea || !Shared.isShared()) {
             this.takeIn();
         }
     }
 
     private void takeIn() {
-        if (this.afterwards.isEmpty() && !Shared.isShared()) {
+        if (this.afterwards.isEmpty() && (this.ofArea || !Shared.isShared())) {
             return;
         }
         synchronized (this.lock()) {
@@ -253,13 +317,18 @@ public final class TickTable {
         }
     }
 
+    /** Nobody waits for a row. Whoever runs the area. */
+    public boolean isUpToDate() {
+        return this.afterwards.isEmpty();
+    }
+
     /** Whether the rows have to stay where they are. With the lock. */
     private boolean isFixed() {
-        return (this.running || Shared.isShared()) && !this.takingIn;
+        return (this.running || !this.ofArea && Shared.isShared()) && !this.takingIn;
     }
 
     private Object lock() {
-        return this.level.moonrise$getEntityLookup();
+        return this.ofArea ? this.lock : this.level.moonrise$getEntityLookup();
     }
 
     /** Everything that Paper's chunk loop does in one tick. {@code spawning} is null if there is nothing to spawn. */
@@ -279,7 +348,7 @@ public final class TickTable {
         }
         this.passing = inhabited;
         int from = 0;
-        if (ChunkPreview.isUsable(this.level, this)) {
+        if (!this.ofArea && ChunkPreview.isUsable(this.level, this)) {
             if (this.preview == null) {
                 this.preview = new ChunkPreview(this.level, this, this.randomTicks);
             }
@@ -302,7 +371,7 @@ public final class TickTable {
     public void leaveOut() {
         if (this.used) {
             this.used = false;
-            if (Weft.VERIFY) {
+            if (this.verifier != null) {
                 this.verifier.leaveOut();
             }
             this.forgetLive();
@@ -320,6 +389,7 @@ public final class TickTable {
             if (row == this.size) {
                 break;
             }
+            this.between();
             final LevelChunk chunk = this.chunks[row];
             this.spawn(row, chunk, spawning, starts);
             this.countIfUnknown(row);
@@ -350,6 +420,7 @@ public final class TickTable {
             if (row == this.size) {
                 break;
             }
+            this.between();
             final LevelChunk chunk = this.chunks[row];
             this.spawn(row, chunk, spawning, starts);
             this.plan.tick(row, chunk);
@@ -364,13 +435,20 @@ public final class TickTable {
         return this.size;
     }
 
+    /** The main thread can do something in this area before the next chunk. */
+    private void between() {
+        if (this.ofArea) {
+            Lane.between(Here.now());
+        }
+    }
+
     /** The rows from .. to - 1 are done without a look at their chunks, now it is the turn of {@code to}. They have their inhabited time then. */
     void arrive(final int from, final int to, @Nullable final SpawnLoop spawning) {
-        if (Weft.VERIFY) {
+        if (this.verifier != null) {
             this.verifier.checkQuiet(from, to, spawning);
         }
         this.row = to;
-        if (Weft.VERIFY) {
+        if (this.verifier != null) {
             this.verifier.checkInhabited(from, to, this.passing);
         }
     }
@@ -502,17 +580,18 @@ public final class TickTable {
 
     /** Sections report their changes. Only a plugin that replaces a section of a loaded chunk gets past that. */
     private void checkSome() {
-        final int count = Math.min(this.size, this.size / CHECKED + 1);
-        for (int i = 0; i < count; ++i) {
+        final int count = this.checks == null ? Math.min(this.size, this.size / CHECKED + 1) : this.checks.take(this.level, this.level.weft$areas.rows() / CHECKED + 1, this.size);
+        final int starts = this.startChecks == null ? Math.min(STARTS_CHECKED, count) : this.startChecks.take(this.level, STARTS_CHECKED, this.size);
+        for (int i = 0; i < Math.max(count, starts); ++i) {
             this.nextCheck = this.nextCheck + 1 < this.size ? this.nextCheck + 1 : 0;
             final LevelChunk chunk = this.chunks[this.nextCheck];
-            if (Weft.VERIFY && this.live == LiveTicks.SWITCH.on()) { // else updateLive() is about to count all rows anew
+            if (this.verifier != null && this.live == LiveTicks.SWITCH.on()) { // else updateLive() is about to count all rows anew
                 this.verifier.checkReports(chunk);
             }
             chunk.weft$countRandomTicks();
             this.round += this.nextCheck == 0 ? 1 : 0;
             this.stale[this.nextCheck] |= this.round % LIVE_CHECKED == 0;
-            if (i < STARTS_CHECKED && chunk.weft$starts != null) {
+            if (i < starts && chunk.weft$starts != null) {
                 chunk.weft$startsChanged();
             }
         }
@@ -534,7 +613,7 @@ public final class TickTable {
                 this.chunks[row].weft$countRandomTicks();
             }
         }
-        if (!this.searched) { // there was no pause
+        if (!this.searched && (this.searches == null || this.searches.take(this.level, 1, this.size) != 0)) { // there was no pause
             this.findLive();
         }
         this.searched = false;
@@ -563,8 +642,9 @@ public final class TickTable {
     /** The live blocks of a chunk are others now. */
     void liveChanged(final LevelChunk chunk) {
         chunk.weft$liveChanged = MinecraftServer.currentTick;
-        if (chunk.weft$row >= 0) {
-            this.stale[chunk.weft$row] = true;
+        final TickTable table = chunk.weft$table; // between two ticks a neighbour can belong to an area that joins this one at the next front
+        if (table != null && chunk.weft$row >= 0) {
+            table.stale[chunk.weft$row] = true;
         }
         chunk.weft$tickingBlocksChanged();
     }
@@ -793,6 +873,7 @@ public final class TickTable {
             if (row == this.chunks.length) {
                 this.resize(2 * row);
             }
+            chunk.weft$table = this;
             chunk.weft$row = row;
             this.chunks[row] = chunk;
             this.chunkX[row] = chunk.locX;
@@ -801,7 +882,9 @@ public final class TickTable {
             this.reach[row] = SpawnReach.UNKNOWN;
             this.blockRisk[row] = UNKNOWN;
             this.stale[row] = true;
-            LiveTicks.forget(chunk); // the chunks around may be others than before
+            if (!this.moving) {
+                LiveTicks.forget(chunk); // the chunks around may be others than before
+            }
             this.setStarts(row, this.startsOf(row));
             this.reachUnknown = true;
             if (chunk.weft$changedElsewhere) { // while it was not in the table
@@ -827,6 +910,7 @@ public final class TickTable {
                 this.settle(chunk);
             }
             chunk.weft$row = -1;
+            chunk.weft$table = null;
             final Page page = this.page(chunk.locX, chunk.locZ);
             page.row[cell(chunk.locX, chunk.locZ)] = 0;
             this.release(page, chunk.locX, chunk.locZ);
@@ -854,6 +938,27 @@ public final class TickTable {
             this.chunks[last] = null;
             if (last == 0) {
                 this.resize(LENGTH);
+            }
+        }
+    }
+
+    /** Gives the row of a chunk to another table, which has its land from now on. Server thread, while no loop runs. */
+    public static void move(final LevelChunk chunk, final TickTable to) {
+        final TickTable from = chunk.weft$table;
+        if (from == null || from == to) {
+            return;
+        }
+        final int row = chunk.weft$row;
+        final boolean counted = from.blockRisk[row] != UNKNOWN;
+        final boolean stale = from.stale[row];
+        from.remove(chunk);
+        to.moving = true;
+        to.add(chunk);
+        to.moving = false;
+        if (chunk.weft$table == to) { // not put off
+            to.stale[chunk.weft$row] = stale;
+            if (counted) {
+                to.blocksCounted(chunk);
             }
         }
     }
@@ -950,10 +1055,11 @@ public final class TickTable {
     // ---- the players
 
     /** Before the spawning of a tick, and whenever other code may have run. {@code ServerPlayer.weft$fullCategories} must be up to date. */
-    public void updateSpawns(final NearbyPlayers nearbyPlayers) {
+    public void updateSpawns(final Players players) {
         synchronized (this.lock()) {
-            nearbyPlayers.weft$forEachAround((player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius) -> {
+            players.forEach((player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius) -> {
                 // as in ChunkMap.anyPlayerCloseEnoughForSpawningInternal
+                this.claim(around);
                 final PlayerNaturallySpawnCreaturesEvent event = player.playerNaturallySpawnedEvent;
                 final double range = player.isSpectator() || event == null || event.isCancelled() ? 0.0
                     : (double)((event.getSpawnRadius() << 4) * (event.getSpawnRadius() << 4));
@@ -963,8 +1069,17 @@ public final class TickTable {
         }
     }
 
+    /** The marks of a player are in the table of his area. */
+    private void claim(final Around around) {
+        if (around.table != this) {
+            around.leave();
+            around.table = this;
+        }
+    }
+
     /** The player leaves the level. */
     public void remove(final Around around) {
+        around.table = null;
         synchronized (this.lock()) {
             this.updateFull(around, 0, 0, -1, 0);
             this.unmark(around.spawns, false);

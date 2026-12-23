@@ -42,24 +42,27 @@
  
      public void setListenerForServerboundHandshake(PacketListener packetListener) {
          if (this.packetListener != null) {
-@@ -427,6 +_,7 @@
+@@ -427,6 +_,8 @@
      }
  
      public void send(Packet<?> packet, @Nullable PacketSendListener listener, boolean flush) {
-+        if (this.weft$batch != null && io.papermc.paper.util.MCUtil.isMainThread()) this.weft$batch.submit(false); // Weft - one task per player for tracker packets - keep the order
++        if (weft.lane.PluginChannels.hand(this, packet, listener, flush)) return; // Weft - lane
++        if (this.weft$batch != null && this.weft$isMine()) this.weft$batch.submit(false); // Weft - one task per player for tracker packets - keep the order
          // Paper start - Optimize network: Handle oversized packets better
          final boolean connected = this.isConnected();
          if (!connected && !this.preparing) {
-@@ -434,7 +_,7 @@
+@@ -434,8 +_,8 @@
          }
  
          packet.onPacketDispatch(this.getPlayer());
 -        if (connected && (InnerUtil.canSendImmediate(this, packet)
+-            || (io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
 +        if (connected && (weft.net.LazySend.SWITCH.on() && this.weft$isReadyOnMain(packet) || InnerUtil.canSendImmediate(this, packet) // Weft - the cheaper test first, all of them only read
-             || (io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
++            || (this.weft$isMine() && packet.isReady() && this.pendingActions.isEmpty() // Weft - areas
              && (packet.getExtraPackets() == null || packet.getExtraPackets().isEmpty())))) {
              this.sendPacket(packet, listener, flush);
-@@ -462,6 +_,39 @@
+         } else {
+@@ -462,6 +_,54 @@
          }
      }
  
@@ -67,6 +70,16 @@
 +    /** Main thread only. Set while packets of the entity tracker are collected. */
 +    @Nullable
 +    public weft.net.TrackerBatch weft$batch;
++
++    /** The last tick in which the area of the player ticked it. */
++    public int weft$tickedAt = -1; // Weft - areas
++
++    /** Main thread, after the areas: what {@link #tick} has left. */
++    public void weft$afterArea() {
++        if (!this.isConnected() && !this.disconnectionHandled) {
++            this.handleDisconnection();
++        }
++    }
 +
 +    /** What the server gave the encoder for the play phase, to notice another one. Written before the encoder gets it. */
 +    @Nullable
@@ -80,7 +93,7 @@
 +    /** Main thread: runs the task on the event loop, after the packets that have been sent before. */
 +    public void weft$submit(Runnable task, int packets, boolean wake) {
 +        this.sentPackets += packets;
-+        this.weft$lazySend.execute(this.channel, null, wake, task);
++        this.weft$lazySend.execute(this.channel, null, wake || !this.weft$isMine(), task); // Weft - areas
 +    }
 +
 +    /** On the event loop. */
@@ -89,9 +102,14 @@
 +    }
 +    // Weft end - one task per player for tracker packets
 +
++    /** Paper asks whether this is the server thread. Now only the thread that runs the player's area may do what that does. */
++    private boolean weft$isMine() {
++        return weft.area.Here.owns(this.getPlayer());
++    }
++
 +    // Weft start - the cheaper test first
 +    private boolean weft$isReadyOnMain(final Packet<?> packet) {
-+        return io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
++        return this.weft$isMine() && packet.isReady() && this.pendingActions.isEmpty()
 +            && (packet.getExtraPackets() == null || packet.getExtraPackets().isEmpty());
 +    }
 +    // Weft end - the cheaper test first
@@ -99,14 +117,15 @@
      public void runOnceConnected(Consumer<Connection> action) {
          if (this.isConnected()) {
              this.flushQueue();
-@@ -475,6 +_,11 @@
+@@ -475,6 +_,12 @@
          this.sentPackets++;
          if (this.channel.eventLoop().inEventLoop()) {
              this.doSendPacket(packet, sendListener, flush);
 +        // Weft start - send without waking up the event loop
 +        } else if (!flush && weft.net.LazySend.SWITCH.on() || weft.Weft.VERIFY) {
 +            final Runnable task = () -> this.doSendPacket(packet, sendListener, flush);
-+            this.weft$lazySend.execute(this.channel, packet, flush, weft.Weft.VERIFY ? this.weft$lazySend.verifyOrder(task) : task);
++            final boolean weftMine = this.weft$isMine(); // Weft - areas
++            this.weft$lazySend.execute(this.channel, packet, flush || !weftMine, weft.Weft.VERIFY && weftMine ? this.weft$lazySend.verifyOrder(task) : task);
 +        // Weft end - send without waking up the event loop
          } else {
              this.channel.eventLoop().execute(() -> this.doSendPacket(packet, sendListener, flush));
@@ -125,17 +144,34 @@
          if (sendListener != null) {
              channelFuture.addListener(future -> {
                  if (future.isSuccess()) {
+@@ -518,6 +_,7 @@
+     }
+ 
+     public void flushChannel() {
++        if (weft.lane.PluginChannels.hand(this, null, null, true)) return; // Weft - lane
+         if (this.isConnected()) {
+             this.flush();
+         } else {
 @@ -528,6 +_,10 @@
      private void flush() {
          if (this.channel.eventLoop().inEventLoop()) {
              this.channel.flush();
 +        // Weft start - send without waking up the event loop
-+        } else if (weft.Weft.VERIFY && io.papermc.paper.util.MCUtil.isMainThread()) {
++        } else if (weft.Weft.VERIFY && this.weft$isMine()) {
 +            this.channel.eventLoop().execute(this.weft$lazySend.verifyFlush(() -> this.channel.flush()));
 +        // Weft end - send without waking up the event loop
          } else {
              this.channel.eventLoop().execute(() -> this.channel.flush());
          }
+@@ -538,7 +_,7 @@
+         if (!this.isConnected()) {
+             return true;
+         }
+-        if (io.papermc.paper.util.MCUtil.isMainThread()) {
++        if (this.weft$isMine()) { // Weft - areas
+             return this.processQueue();
+         } else if (this.isPending) {
+             // Should only happen during login/status stages
 @@ -600,7 +_,7 @@
              // Paper start - Buffer joins to world
              if (!(this.packetListener instanceof net.minecraft.server.network.ServerLoginPacketListenerImpl loginPacketListener)
@@ -145,3 +181,12 @@
              // Paper start - detailed watchdog information
              net.minecraft.network.protocol.PacketUtils.packetProcessing.push(this.packetListener);
              try {
+@@ -611,7 +_,7 @@
+             } // Paper end - Buffer joins to world
+         }
+ 
+-        if (!this.isConnected() && !this.disconnectionHandled) {
++        if (!this.isConnected() && !this.disconnectionHandled && !weft.area.AreaRun.isBeside()) { // Weft - areas - the main thread does it afterwards
+             this.handleDisconnection();
+         }
+ 

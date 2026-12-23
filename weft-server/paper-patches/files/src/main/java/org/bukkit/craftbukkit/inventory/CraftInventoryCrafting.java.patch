@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryCrafting.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryCrafting.java
+@@ -23,6 +_,7 @@
+     }
+ 
+     public CraftingContainer getMatrixInventory() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return (CraftingContainer) this.inventory;
+     }
+ 

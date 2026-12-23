@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCreaking.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCreaking.java
+@@ -19,6 +_,7 @@
+ 
+     @Override
+     public Creaking getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (Creaking) this.entity;
+     }
+ 

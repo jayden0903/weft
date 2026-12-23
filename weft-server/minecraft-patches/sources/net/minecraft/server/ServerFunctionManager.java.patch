@@ -1,0 +1,10 @@
+--- a/net/minecraft/server/ServerFunctionManager.java
++++ b/net/minecraft/server/ServerFunctionManager.java
+@@ -60,6 +_,7 @@
+     }
+ 
+     public void execute(CommandFunction<CommandSourceStack> function, CommandSourceStack source) {
++        if (weft.lane.Lane.everywhere(() -> this.execute(function, source))) return; // Weft - lane
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push(() -> "function " + function.id());
+ 

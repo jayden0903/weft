@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.level.ChunkPos;
+import weft.area.Area;
 import weft.state.AreaState;
 import weft.state.Shared;
 import weft.state.TurnState;
@@ -114,10 +115,34 @@ public final class NavIndex {
         area.foreign.clear();
     }
 
+    /** Server thread, while no area runs: the mob belongs to the area of this index now. */
+    public void take(final Mob mob) {
+        final NavIndex from = mob.weft$navIndex;
+        if (from == null || from == this) {
+            return;
+        }
+        if (!mob.weft$classInfo.serverClass() && from.foreign.remove(mob)) {
+            this.foreign.add(mob);
+        }
+        for (int i = from.size - 1; i >= 0 && mob.weft$hotNavigations > 0; --i) {
+            final PathNavigation navigation = from.hot[i];
+            if (navigation.weft$mob() == mob) {
+                from.remove(navigation);
+                this.add(navigation);
+            }
+        }
+        mob.weft$navIndex = this;
+    }
+
     /** Where a navigation of this mob, which is in the level, has to be. All of one mob are in the same. */
     private static NavIndex of(final Mob mob, final NavIndex last) {
         if (mob.weft$hotNavigations > 0) {
             return last;
+        }
+        final Area own = mob.weft$area;
+        if (own != null && own.ownsLists()) {
+            final NavIndex index = own.current().areaState() == null ? null : own.current().areaState().navigations;
+            return index == null || index.home != last.home ? last.home : index;
         }
         if (Shared.isShared()) {
             final AreaState area = TurnState.now().area;

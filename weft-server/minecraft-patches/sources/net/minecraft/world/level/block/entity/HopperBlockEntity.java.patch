@@ -29,7 +29,7 @@
              if (!result && blockEntity.level.spigotConfig.hopperCheck > 1) {
                  blockEntity.setCooldown(blockEntity.level.spigotConfig.hopperCheck);
              }
-@@ -214,11 +_,10 @@
+@@ -214,11 +_,11 @@
  
      // Paper start - Perf: Optimize Hoppers
      public static boolean skipHopperEvents;
@@ -38,6 +38,7 @@
  
      private static boolean hopperPush(final Level level, final Container destination, final Direction direction, final HopperBlockEntity hopper) {
 -        skipPushModeEventFire = skipHopperEvents;
++        if (weft.lane.Steps.isStep(org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList())) return weft.lane.Steps.move(hopper, destination, () -> hopperPush(level, destination, direction, hopper)); // Weft - lane
 +        final weft.state.TurnState turn = weft.state.TurnState.now(); // Weft - state
 +        turn.skipPush = level.weft$skipHopperEvents; // Weft - state
          boolean foundItem = false;
@@ -52,7 +53,14 @@
                      movedItem = callPushMoveEvent(destination, movedItem, hopper);
                      if (movedItem == null) { // cancelled
                          origItemStack.setCount(originalItemCount);
-@@ -269,7 +_,7 @@
+@@ -263,13 +_,14 @@
+     }
+ 
+     private static boolean hopperPull(final Level level, final Hopper hopper, final Container container, ItemStack origItemStack, final int i) {
++        if (weft.lane.Steps.isStep(org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList())) return weft.lane.Steps.move(container, i, origItemStack, hopper, () -> hopperPull(level, hopper, container, container.getItem(i), i)); // Weft - lane
+         ItemStack movedItem = origItemStack;
+         final int originalItemCount = origItemStack.getCount();
+         final int movedItemCount = Math.min(level.spigotConfig.hopperAmount, originalItemCount);
          container.setChanged(); // original logic always marks source inv as changed even if no move happens.
          movedItem.setCount(movedItemCount);
  
@@ -109,6 +117,14 @@
  
              for (int i : getSlots(sourceContainer, direction)) {
                  if (tryTakeInItemFromSlot(hopper, sourceContainer, i, direction, level)) { // Spigot
+@@ -613,6 +_,7 @@
+     }
+ 
+     public static boolean addItem(Container container, ItemEntity item) {
++        if (weft.lane.Steps.isStep(org.bukkit.event.inventory.InventoryPickupItemEvent.getHandlerList())) return weft.lane.Steps.move(container, container, () -> item.isAlive() && addItem(container, item)); // Weft - lane
+         boolean flag = false;
+         // CraftBukkit start
+         if (org.bukkit.event.inventory.InventoryPickupItemEvent.getHandlerList().getRegisteredListeners().length > 0) { // Paper - optimize hoppers
 @@ -678,9 +_,10 @@
                      stack = stack.split(destination.getMaxStackSize());
                  }

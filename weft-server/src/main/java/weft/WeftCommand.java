@@ -17,7 +17,7 @@ import weft.engine.WeftEngine;
 /** {@code /weft}: what the optimizations are doing right now. */
 public final class WeftCommand extends Command {
 
-    private static final List<String> TOPICS = List.of("timings", "flags", "verify", "engine", "areas");
+    private static final List<String> TOPICS = List.of("timings", "flags", "verify", "engine", "areas", "lane");
 
     public WeftCommand(final String name) {
         super(name);
@@ -63,6 +63,12 @@ public final class WeftCommand extends Command {
             case "engine" -> {
                 title(sender, "Parallel loops");
                 lines(sender, WeftEngine.describe());
+            }
+            case "lane" -> {
+                title(sender, "What plugins cost the other cores, since the last look");
+                for (final String line : weft.lane.LaneStats.describe()) {
+                    sender.sendMessage(Component.text(line, NamedTextColor.GRAY));
+                }
             }
             case "areas" -> {
                 title(sender, "Areas that tick on their own");

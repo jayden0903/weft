@@ -16,8 +16,8 @@ import weft.turn.Turns;
  *
  * <ul>
  * <li>{@code -Dweft.areas=true}: the levels tick through {@link AreaRun}, and the {@link Gate gates} in the server code ask to whom something
- * belongs. For now every level is one area and the main thread ticks them one after the other, in Paper's order and with Paper's
- * random numbers. Off is Paper's loop</li>
+ * belongs. Off is Paper's loop</li>
+ * <li>{@code -Dweft.areas.divide=false}: every level is one area and the main thread ticks them one after the other, in Paper's order and with Paper's random numbers</li>
  * <li>{@code -Dweft.areas.verify=true} checks the invariants that are too dear for every day: locks of the server at a call, whether the thread
  * may touch what it touches</li>
  * <li>{@code -Dweft.areas.ask=true} the gates ask although one thread runs everything, to see what they cost. The two others include it</li>
@@ -41,6 +41,9 @@ public final class Areas {
      * asks anything. Written by the main thread while no area runs, so it needs no fence: whoever gets an area sees it.
      */
     private static boolean running;
+    /** Off: every level is one area, which the main thread runs in Paper's order. */
+    private static final Switch DIVIDE = Switch.of("areas.divide", true);
+    private static final java.util.Set<String> REPORTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static boolean reported;
     /** Whether the gates ask, see {@link #isAsking}. Written like {@link #running}. */
     private static boolean asking;
@@ -67,13 +70,34 @@ public final class Areas {
      *                 weft.state.Shared#begin} for the levels in which they do, before the first of them gets an area, and {@code Shared.end} when all are done
      */
     public static void begin(final boolean parallel) {
+        begin(parallel, false);
+    }
+
+    /** @param divided whether some level is more than one area: then every turn and every step has random numbers of its own */
+    static void begin(final boolean parallel, final boolean divided) {
         final boolean on = ENABLED && SWITCH.on();
         asking = on && (parallel || ASK);
-        Turns.useOwnRandom(Turns.ENTITY_RANDOM.on()); // A: or if some level is more than one area
+        Turns.useOwnRandom(divided || Turns.ENTITY_RANDOM.on());
         running = on;
         if (on && !reported) {
             reported = true;
             LOGGER.info("[weft-areas] The levels tick as areas, the gates {}{}{}", asking ? "ask" : "sleep", VERIFY ? ", with checks" : "", COUNT ? ", counting" : "");
+        }
+    }
+
+    /** Whether levels are cut into areas: {@link AreaRun#tick} instead of Paper's loop over the levels. Asked at the front of a tick. */
+    public static boolean divides() {
+        return ENABLED && SWITCH.on() && DIVIDE.on() && weft.state.Shared.SWITCH.enabled();
+    }
+
+    public static boolean divides(final ServerLevel level) {
+        return divides() && !level.isDebug();
+    }
+
+    /** Something is wrong. Each text once. */
+    static void report(final String what) {
+        if (REPORTED.size() < 200 && REPORTED.add(what)) {
+            LOGGER.error("[weft-areas] {}", what, new Throwable());
         }
     }
 
@@ -98,6 +122,7 @@ public final class Areas {
     public static void end() {
         if (ENABLED) {
             Lane.over();
+            weft.lane.PluginChannels.sendAll();
             running = false;
             asking = false;
         }

@@ -2,6 +2,7 @@ package weft.spawn;
 
 import ca.spottedleaf.moonrise.common.list.ReferenceList;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.annotation.Nullable;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -12,6 +13,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.Palette;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import weft.Switch;
+import weft.world.TickTable;
 
 /**
  * Which mob categories the biomes and structures around a chunk have mobs for. Most spawn attempts are for categories like the
@@ -56,9 +58,17 @@ public final class SpawnReach {
     private int nextCheck;
     private SpawnLayers lookedAt;
 
-    SpawnReach(final ServerLevel level, final SpawnTables tables) {
+    /** Null for the whole level. Else that of an area, with limits of its own for each tick. Then {@link #update} is called only for the one of the level. */
+    @Nullable
+    private final TickTable ofArea;
+    @Nullable
+    private final weft.world.SlowRound checks;
+
+    SpawnReach(final ServerLevel level, final SpawnTables tables, @Nullable final TickTable ofArea) {
         this.level = level;
         this.tables = tables;
+        this.ofArea = ofArea;
+        this.checks = ofArea == null ? null : new weft.world.SlowRound();
     }
 
     /** Once per tick, before the first {@link #around}. The tables must be up to date. */
@@ -81,9 +91,10 @@ public final class SpawnReach {
 
     private void checkSome() {
         final ReferenceList<ServerChunkCache.ChunkAndHolder> chunks = this.level.moonrise$getPlayerTickingChunks();
-        for (int i = Math.min(CHECKS_PER_TICK, chunks.size()); i > 0; --i) {
-            this.nextCheck = this.nextCheck + 1 < chunks.size() ? this.nextCheck + 1 : 0;
-            final LevelChunk chunk = chunks.getUnchecked(this.nextCheck).chunk();
+        final int size = this.ofArea == null ? chunks.size() : this.ofArea.size();
+        for (int i = this.checks == null ? Math.min(CHECKS_PER_TICK, size) : this.checks.take(this.level, CHECKS_PER_TICK, size); i > 0; --i) {
+            this.nextCheck = this.nextCheck + 1 < size ? this.nextCheck + 1 : 0;
+            final LevelChunk chunk = this.ofArea == null ? chunks.getUnchecked(this.nextCheck).chunk() : this.ofArea.chunk(this.nextCheck);
             if (chunk.weft$spawnsVersion == this.tables.version() && chunk.weft$spawnsHere != UNKNOWN
                 && (chunk.weft$spawnsHere != this.look(chunk) || !chunk.weft$layersHere.equals(this.lookedAt))) {
                 this.lookAgain(chunk);
@@ -101,7 +112,7 @@ public final class SpawnReach {
     /** Whenever other code may have run. */
     void update() {
         final int changes = CHANGES.get();
-        if (this.seenChanges == changes) {
+        if (this.seenChanges == changes || this.ofArea != null) {
             return;
         }
         this.seenChanges = changes;
@@ -134,8 +145,8 @@ public final class SpawnReach {
                 final LevelChunk neighbour = level.weft$chunk(x, z);
                 if (neighbour != null) {
                     neighbour.weft$spawnsAround = UNKNOWN;
-                    if (neighbour.weft$row >= 0) {
-                        level.weft$tickTable.reachChanged(neighbour);
+                    if (neighbour.weft$table != null) {
+                        neighbour.weft$table.reachChanged(neighbour);
                     }
                 }
             }

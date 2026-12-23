@@ -1,0 +1,56 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+@@ -228,7 +_,7 @@
+ 
+     @Override
+     public String getName() {
+-        return this.getHandle().getScoreboardName();
++        return this.weft$free().getScoreboardName(); // Weft - lane
+     }
+ 
+     @Override
+@@ -238,21 +_,25 @@
+ 
+     @Override
+     public boolean isPermissionSet(String name) {
++        if (this.perm.getClass() != PermissibleBase.class && weft.lane.Lane.isCall()) return weft.lane.Lane.ask(() -> this.isPermissionSet(name)); // Weft - lane
+         return this.perm.isPermissionSet(name);
+     }
+ 
+     @Override
+     public boolean isPermissionSet(Permission perm) {
++        if (this.perm.getClass() != PermissibleBase.class && weft.lane.Lane.isCall()) return weft.lane.Lane.ask(() -> this.isPermissionSet(perm)); // Weft - lane
+         return this.perm.isPermissionSet(perm);
+     }
+ 
+     @Override
+     public boolean hasPermission(String name) {
++        if (this.perm.getClass() != PermissibleBase.class && weft.lane.Lane.isCall()) return weft.lane.Lane.ask(() -> this.hasPermission(name)); // Weft - lane
+         return this.perm.hasPermission(name);
+     }
+ 
+     @Override
+     public boolean hasPermission(Permission perm) {
++        if (this.perm.getClass() != PermissibleBase.class && weft.lane.Lane.isCall()) return weft.lane.Lane.ask(() -> this.hasPermission(perm)); // Weft - lane
+         return this.perm.hasPermission(perm);
+     }
+ 
+@@ -311,6 +_,7 @@
+ 
+     @Override
+     public Player getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (Player) this.entity;
+     }
+ 
+@@ -958,4 +_,10 @@
+     public org.bukkit.entity.Entity copy(Location location) {
+         throw new UnsupportedOperationException("Cannot copy human entities");
+     }
++
++    // Weft start - lane - for what never changes, and for packets, which may be sent from anywhere
++    protected net.minecraft.world.entity.player.Player weft$free() {
++        return (net.minecraft.world.entity.player.Player) this.entity;
++    }
++    // Weft end - lane
+ }

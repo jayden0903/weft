@@ -116,7 +116,7 @@
              return; // May be called during teleportation before the player is actually placed
          }
  
-+        if (this.world.weft$tickTable != null) this.world.weft$tickTable.remove(players[NearbyMapType.SPAWN_RANGE.ordinal()].weft$around); // Weft - tick table
++        if (this.world.weft$tickTable != null) players[NearbyMapType.SPAWN_RANGE.ordinal()].weft$around.leave(); // Weft - tick table
          for (final TrackedPlayer tracker : players) {
              tracker.remove();
          }
@@ -145,7 +145,7 @@
  
          final ChunkPos chunk = player.chunkPosition();
  
-@@ -124,33 +_,65 @@
+@@ -124,33 +_,78 @@
          players[NearbyMapType.TICK_VIEW_DISTANCE.ordinal()].update(chunk.x, chunk.z, PlatformHooks.get().getTickViewDistance(player));
          players[NearbyMapType.VIEW_DISTANCE.ordinal()].update(chunk.x, chunk.z, PlatformHooks.get().getViewDistance(player));
          players[NearbyMapType.SPAWN_RANGE.ordinal()].update(chunk.x, chunk.z, ChunkTickConstants.PLAYER_SPAWN_TRACK_RANGE); // Moonrise - chunk tick iteration
@@ -174,6 +174,19 @@
 +            visitor.accept(near.getParameter(), near.weft$around, near.getLastChunkX(), near.getLastChunkZ(), near.getLastDistance(), count.getLastChunkX(), count.getLastChunkZ(), count.getLastDistance());
 +        }
 +        } // Weft - state
++    }
++
++    /** The same for one player, by the thread that runs his area. */
++    public void weft$visitAround(final ServerPlayer player, final weft.world.TickTable.AroundVisitor visitor) {
++        final TrackedPlayer[] trackers;
++        synchronized (this.weft$lock()) {
++            trackers = this.players.get(player);
++        }
++        if (trackers != null) {
++            final TrackedPlayer near = trackers[NearbyMapType.SPAWN_RANGE.ordinal()];
++            final TrackedPlayer count = trackers[NearbyMapType.TICK_VIEW_DISTANCE.ordinal()];
++            visitor.accept(near.getParameter(), near.weft$around, near.getLastChunkX(), near.getLastChunkZ(), near.getLastDistance(), count.getLastChunkX(), count.getLastChunkZ(), count.getLastDistance());
++        }
 +    }
 +    // Weft end - tick table
  

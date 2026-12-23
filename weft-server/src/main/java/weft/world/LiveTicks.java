@@ -124,11 +124,11 @@ public final class LiveTicks {
         if (!around && ticked == ticks && !(ticks && isAnotherKind(before, after))) {
             return;
         }
-        final TickTable table = chunk.level.weft$tickTable;
+        final TickTable table = TickTable.of(chunk);
         if (table == null) {
             return;
         }
-        if (!TickThread.isTickThread() || Here.onAreaThread()) { // the table is nobody's
+        if (!TickThread.isTickThread() || Here.onAreaThread() && !table.isOfArea()) { // the table is nobody's
             table.forgetLiveElsewhere(chunk.locX, chunk.locZ);
             return;
         }
@@ -144,7 +144,7 @@ public final class LiveTicks {
         if (around) {
             for (int i = 0; i < chunk.getSections().length; ++i) {
                 if (chunk.getSections()[i] == section) {
-                    wakeAround(chunk, x, (i << 4) + y, z);
+                    wakeAround(table, chunk, x, (i << 4) + y, z);
                     return;
                 }
             }
@@ -152,7 +152,7 @@ public final class LiveTicks {
     }
 
     /** All ticking blocks in reach of this one are live now. The coordinates count from the bottom corner of the chunk. */
-    private static void wakeAround(final LevelChunk chunk, final int x, final int y, final int z) {
+    private static void wakeAround(final TickTable table, final LevelChunk chunk, final int x, final int y, final int z) {
         for (int chunkZ = z - REACH >> 4; chunkZ <= z + REACH >> 4; ++chunkZ) {
             for (int chunkX = x - REACH >> 4; chunkX <= x + REACH >> 4; ++chunkX) {
                 final LevelChunk near = (chunkX | chunkZ) == 0 ? chunk : chunk.level.weft$chunk(chunk.locX + chunkX, chunk.locZ + chunkZ);
@@ -165,7 +165,7 @@ public final class LiveTicks {
                     changed |= wakeAround(sections[i], x - (chunkX << 4), y - (i << 4), z - (chunkZ << 4));
                 }
                 if (changed) {
-                    chunk.level.weft$tickTable.liveChanged(near);
+                    table.liveChanged(near);
                 }
             }
         }
@@ -243,11 +243,11 @@ public final class LiveTicks {
 
     /** The sections of a chunk have been replaced or counted anew. Any thread. */
     public static void forgetAround(final LevelChunk chunk) {
-        final TickTable table = chunk.level.weft$tickTable;
+        final TickTable table = TickTable.of(chunk);
         if (table == null) {
             return;
         }
-        if (TickThread.isTickThread() && !Here.onAreaThread()) {
+        if (TickThread.isTickThread() && (table.isOfArea() || !Here.onAreaThread())) {
             table.forgetLiveAround(chunk.locX, chunk.locZ);
         } else {
             table.forgetLiveElsewhere(chunk.locX, chunk.locZ);

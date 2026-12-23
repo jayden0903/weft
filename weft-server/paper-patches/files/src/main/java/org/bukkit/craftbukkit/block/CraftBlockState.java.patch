@@ -1,0 +1,18 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlockState.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlockState.java
+@@ -209,6 +_,7 @@
+ 
+     @Override
+     public boolean update(boolean force, boolean applyPhysics) {
++        weft.lane.Api.at(this.getWorldHandle(), this.position); // Weft - lane
+         if (!this.isPlaced()) {
+             return true;
+         }
+@@ -350,6 +_,7 @@
+ 
+     @Override
+     public java.util.Collection<org.bukkit.inventory.ItemStack> getDrops(org.bukkit.inventory.ItemStack item, org.bukkit.entity.Entity entity) {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         this.requirePlaced();
+         net.minecraft.world.item.ItemStack nms = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(item);
+ 

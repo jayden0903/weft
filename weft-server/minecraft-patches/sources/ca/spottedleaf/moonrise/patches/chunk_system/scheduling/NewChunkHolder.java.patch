@@ -203,3 +203,27 @@
              }
              this.scheduler.chunkHolderManager.addChangedStatuses(changedLoadStatus);
  
+@@ -1676,6 +_,23 @@
+     public static final record SaveStat(boolean savedChunk, boolean savedEntityChunk, boolean savedPoiChunk) {}
+ 
+     private static final MoonriseRegionFileIO.RegionFileType[] REGION_FILE_TYPES = MoonriseRegionFileIO.RegionFileType.values();
++
++    // Weft start - areas
++    /** The area of the chunk saves it at the end of its next tick. False if there is no such area or nothing to save, then {@link #save} is quick. */
++    boolean weft$saveLater() {
++        if (!(this.getCurrentChunk() instanceof final LevelChunk chunk)) {
++            return false;
++        }
++        final PoiChunk poi = this.getPoiChunk();
++        final ChunkEntitySlices entities = this.getEntityChunk();
++        final boolean hasEntities = entities != null && !entities.isTransient() && (!this.lastEntitySaveNull || entities.weft$size() != 0);
++        return (chunk.isUnsaved() || poi != null && poi.isDirty() || hasEntities) && weft.area.AreaRun.saveLater(chunk.weft$area, () -> {
++            if (this.getCurrentChunk() == chunk && weft.area.Here.ownsChunk(chunk)) { // else it was unloaded meanwhile, and saved then
++                this.save(false);
++            }
++        });
++    }
++    // Weft end - areas
+ 
+     public SaveStat save(final boolean shutdown) {
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");

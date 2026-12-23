@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderman.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderman.java
+@@ -64,6 +_,7 @@
+ 
+     @Override
+     public EnderMan getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (EnderMan) this.entity;
+     }
+ 

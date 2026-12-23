@@ -1,9 +1,13 @@
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -117,6 +_,13 @@
+@@ -115,9 +_,16 @@
+     public static final int TICKS_PER_DAY = 24000;
+     public static final int MAX_ENTITY_SPAWN_Y = 20000000;
      public static final int MIN_ENTITY_SPAWN_Y = -20000000;
-     public final List<TickingBlockEntity> blockEntityTickers = Lists.newArrayList(); // Paper - public
+-    public final List<TickingBlockEntity> blockEntityTickers = Lists.newArrayList(); // Paper - public
++    public final List<TickingBlockEntity> blockEntityTickers = weft.area.Areas.ENABLED ? new weft.area.TickerList(this) : Lists.newArrayList(); // Paper - public // Weft - areas - shows those of all areas
      protected final NeighborUpdater neighborUpdater;
+-    private final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
 +    // Weft start - state
 +    @Nullable protected final weft.state.Updates.All weft$updates;
 +
@@ -11,9 +15,10 @@
 +        return weft.state.Shared.isShared() && this.weft$updates != null ? this.weft$updates.now().neighbors : this.neighborUpdater;
 +    }
 +    // Weft end - state
-     private final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
++    protected final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
      private boolean tickingBlockEntities;
      public final Thread thread;
+     private final boolean isDebug;
 @@ -128,7 +_,7 @@
      public float rainLevel;
      protected float oThunderLevel;
@@ -23,6 +28,15 @@
      @Deprecated
      private final RandomSource threadSafeRandom = RandomSource.createThreadSafe();
      private final Holder<DimensionType> dimensionTypeRegistration;
+@@ -139,7 +_,7 @@
+     private final ResourceKey<Level> dimension;
+     private final RegistryAccess registryAccess;
+     private final DamageSources damageSources;
+-    private long subTickCount;
++    protected long subTickCount; // Weft - areas - was private
+ 
+     // CraftBukkit start Added the following
+     private final CraftWorld world;
 @@ -153,6 +_,97 @@
      public Map<BlockPos, org.bukkit.craftbukkit.block.CraftBlockState> capturedBlockStates = new java.util.LinkedHashMap<>(); // Paper
      public Map<BlockPos, BlockEntity> capturedTileEntities = new java.util.LinkedHashMap<>(); // Paper - Retain block place order when capturing blockstates
@@ -366,7 +380,7 @@
              entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
              // Paper end - Prevent block entity and entity crashes
          }
-+        if (!weft.area.Here.onAreaThread()) // Weft - areas
++        if (!weft.area.AreaRun.isBeside()) // Weft - areas - nor count: all areas would write the same field
 +        if ((++this.weft$guardedEntities & 7) == 0 || !weft$MID_TICK_INTERVAL.on()) // Weft - mid-tick interval
          this.moonrise$midTickTasks(); // Paper - rewrite chunk system
      }

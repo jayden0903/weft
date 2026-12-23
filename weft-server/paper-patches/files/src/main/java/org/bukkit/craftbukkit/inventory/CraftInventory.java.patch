@@ -1,0 +1,115 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventory.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventory.java
+@@ -39,6 +_,7 @@
+     }
+ 
+     public Container getInventory() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return this.inventory;
+     }
+ 
+@@ -176,6 +_,7 @@
+ 
+     @Override
+     public HashMap<Integer, ItemStack> all(Material material) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         Preconditions.checkArgument(material != null, "Material cannot be null");
+         material = CraftLegacy.fromLegacy(material);
+         HashMap<Integer, ItemStack> slots = new HashMap<>();
+@@ -192,6 +_,7 @@
+ 
+     @Override
+     public HashMap<Integer, ItemStack> all(ItemStack item) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         HashMap<Integer, ItemStack> slots = new HashMap<>();
+         if (item != null) {
+             ItemStack[] inventory = this.getStorageContents();
+@@ -206,6 +_,7 @@
+ 
+     @Override
+     public int first(Material material) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         Preconditions.checkArgument(material != null, "Material cannot be null");
+         material = CraftLegacy.fromLegacy(material);
+         ItemStack[] inventory = this.getStorageContents();
+@@ -229,6 +_,7 @@
+     }
+ 
+     private int first(ItemStack item, boolean withAmount, ItemStack[] inventory) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         // Paper end
+         if (item == null) {
+             return -1;
+@@ -246,6 +_,7 @@
+ 
+     @Override
+     public int firstEmpty() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         ItemStack[] inventory = this.getStorageContents();
+         for (int i = 0; i < inventory.length; i++) {
+             if (inventory[i] == null) {
+@@ -257,10 +_,12 @@
+ 
+     @Override
+     public boolean isEmpty() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return this.inventory.isEmpty();
+     }
+ 
+     private int firstPartial(ItemStack item) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         ItemStack[] inventory = this.getStorageContents();
+         ItemStack filteredItem = CraftItemStack.asCraftCopy(item);
+         if (item == null) {
+@@ -442,6 +_,7 @@
+     // Paper start
+     @Override
+     public int close() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         int count = this.inventory.getViewers().size();
+         com.google.common.collect.Lists.newArrayList(this.inventory.getViewers()).forEach(HumanEntity::closeInventory);
+         return count;
+@@ -463,6 +_,7 @@
+ 
+     @Override
+     public List<HumanEntity> getViewers() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return this.inventory.getViewers();
+     }
+ 
+@@ -540,23 +_,27 @@
+ 
+     @Override
+     public InventoryHolder getHolder() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return this.inventory.getOwner();
+     }
+ 
+     // Paper start - getHolder without snapshot
+     @Override
+     public InventoryHolder getHolder(boolean useSnapshot) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return inventory instanceof net.minecraft.world.level.block.entity.BlockEntity ? ((net.minecraft.world.level.block.entity.BlockEntity) inventory).getOwner(useSnapshot) : getHolder();
+     }
+     // Paper end
+ 
+     @Override
+     public int getMaxStackSize() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return this.inventory.getMaxStackSize();
+     }
+ 
+     @Override
+     public void setMaxStackSize(int size) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         this.inventory.setMaxStackSize(size);
+     }
+ 
+@@ -572,6 +_,7 @@
+ 
+     @Override
+     public Location getLocation() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return this.inventory.getLocation();
+     }
+ }

@@ -226,6 +226,14 @@
  
          this.readLeashData(compound);
          this.setLeftHanded(compound.getBoolean("LeftHanded"));
+@@ -634,6 +_,7 @@
+                         continue;
+                     }
+                     // Paper end - Item#canEntityPickup
++                    if (weft.lane.Steps.isStep(org.bukkit.event.entity.EntityPickupItemEvent.getHandlerList())) weft.lane.Lane.call(() -> { if (!itemEntity.isRemoved()) this.pickUpItem(serverLevel, itemEntity); }); else // Weft - lane
+                     this.pickUpItem(serverLevel, itemEntity);
+                 }
+             }
 @@ -698,9 +_,11 @@
      }
  

@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecart.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecart.java
+@@ -79,6 +_,7 @@
+ 
+     @Override
+     public AbstractMinecart getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (AbstractMinecart) this.entity;
+     }
+ 

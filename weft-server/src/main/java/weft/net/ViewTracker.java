@@ -2,6 +2,9 @@ package weft.net;
 
 import ca.spottedleaf.moonrise.common.PlatformHooks;
 import ca.spottedleaf.moonrise.common.misc.NearbyPlayers;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -23,8 +26,11 @@ public final class ViewTracker {
 
     public static final Switch SWITCH = Switch.of("trackskip", true);
 
+    /** The levels and the areas count together: an entity that gets into another area never finds the number of its last tracker there. */
+    private static final AtomicLong LAST = new AtomicLong();
+
     /** Never 0. */
-    long epoch = 1L;
+    long epoch = LAST.incrementAndGet();
     double travel;
     /** False if the level also limits the tracking range by height, which nothing here covers. */
     boolean usable = true;
@@ -33,13 +39,25 @@ public final class ViewTracker {
     int tick;
 
     private ServerLevel level;
+    @Nullable
+    private List<ServerPlayer> own;
     private int mainEpoch;
     private boolean foreignCode;
     private int rangeScale;
 
     /** Once per tick, before the tracker looks at the first entity of the level. */
     public void begin(final ServerLevel level) {
+        this.begin(level, null);
+    }
+
+    /**
+     * The same for an area. It only looks after its own players: {@link TrackedViewers} remembers nothing where others are near.
+     *
+     * @param own its players, null for all of the level
+     */
+    public void begin(final ServerLevel level, @Nullable final List<ServerPlayer> own) {
         this.level = level;
+        this.own = own;
         ++this.tick;
         this.scan();
     }
@@ -68,7 +86,7 @@ public final class ViewTracker {
 
         // All players that can be in the lists of the tracker. Unlike level.players(), nobody else changes this one.
         final NearbyPlayers nearby = this.level.moonrise$getNearbyPlayers();
-        for (final ServerPlayer player : nearby.weft$players()) {
+        for (final ServerPlayer player : this.own != null ? this.own : nearby.weft$players()) {
             final ViewerState state = player.weft$viewerState;
             state.scan = this.scan;
             final Object chunkLoader = player.moonrise$getChunkLoader();
@@ -123,7 +141,7 @@ public final class ViewTracker {
             changed = true;
         }
         if (changed) {
-            ++this.epoch;
+            this.epoch = LAST.incrementAndGet();
         }
     }
 }

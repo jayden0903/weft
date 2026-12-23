@@ -1,0 +1,26 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryPlayer.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryPlayer.java
+@@ -18,6 +_,7 @@
+ 
+     @Override
+     public Inventory getInventory() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return (Inventory) this.inventory;
+     }
+ 
+@@ -70,6 +_,7 @@
+ 
+     @Override
+     public void setItem(int index, ItemStack item) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         // Paper start - Validate setItem index
+         if (index < 0 || index > 40) {
+             throw new ArrayIndexOutOfBoundsException("Index must be between 0 and 40");
+@@ -294,6 +_,7 @@
+ 
+     @Override
+     public HumanEntity getHolder() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return (HumanEntity) this.inventory.getOwner();
+     }
+ 

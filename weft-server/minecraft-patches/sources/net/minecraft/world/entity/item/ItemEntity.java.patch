@@ -80,6 +80,14 @@
          if (this.getItem().isEmpty()) {
              this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
          } else {
+@@ -281,6 +_,7 @@
+         ItemStack item = this.getItem();
+         ItemStack item1 = itemEntity.getItem();
+         if (Objects.equals(this.target, itemEntity.target) && areMergable(item, item1)) {
++            if (weft.lane.Steps.isStep(org.bukkit.event.entity.ItemMergeEvent.getHandlerList())) { weft.lane.Lane.call(() -> { if (this.isAlive() && itemEntity.isAlive()) this.tryToMerge(itemEntity); }); return; } // Weft - lane
+             if (true || item1.getCount() < item.getCount()) { // Spigot
+                 merge(this, item, itemEntity, item1);
+             } else {
 @@ -312,6 +_,10 @@
              return;
          }
@@ -99,3 +107,11 @@
          if (this.isInvulnerableToBase(damageSource)) {
              return false;
          } else if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING) && damageSource.getEntity() instanceof Mob) {
+@@ -430,6 +_,7 @@
+ 
+     @Override
+     public void playerTouch(Player entity) {
++        if (this.pickupDelay <= 0 && (weft.lane.Steps.isStep(org.bukkit.event.player.PlayerAttemptPickupItemEvent.getHandlerList(), org.bukkit.event.player.PlayerPickupItemEvent.getHandlerList()) || weft.lane.Steps.isStep(org.bukkit.event.entity.EntityPickupItemEvent.getHandlerList()))) { weft.lane.Lane.call(() -> { if (!this.isRemoved() && !entity.isRemoved()) this.playerTouch(entity); }); return; } // Weft - lane
+         if (!this.level().isClientSide) {
+             ItemStack item = this.getItem();
+             Item item1 = item.getItem();

@@ -2,12 +2,15 @@ package weft.world;
 
 import java.util.Arrays;
 import java.util.List;
+import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import weft.Switch;
 import weft.Verify;
 import weft.Weft;
+import weft.area.Here;
+import weft.lane.Lane;
 
 /**
  * The block entities of a level that do nothing until somebody calls {@link BlockEntity#weft$wake}: the sculk of an ancient city is
@@ -62,8 +65,16 @@ public final class SleepingBlockEntities {
         this.size = NONE;
     }
 
-    /** The same as Paper's loop in Level.tickBlockEntities. Only while the game is not frozen. */
     public void tick(final List<TickingBlockEntity> tickers) {
+        this.tick(tickers, null);
+    }
+
+    /**
+     * The same as Paper's loop in Level.tickBlockEntities. Only while the game is not frozen.
+     *
+     * @param here null for the whole level. In an area the server thread may come between two of them, see {@link Lane#between}, and nobody does chunk tasks in the middle
+     */
+    public void tick(final List<TickingBlockEntity> tickers, @Nullable final Here here) {
         final int size = tickers.size();
         if (size != this.size + this.added) {
             this.forget();
@@ -117,17 +128,28 @@ public final class SleepingBlockEntities {
                     }
                 }
                 if ((++idle & 63) == 0) {
-                    this.level.moonrise$midTickTasks();
+                    this.pause(here);
                 }
             } else if (ticker.weft$chunkTicks(this.level)) {
+                if (here != null) {
+                    Lane.between(here);
+                }
                 ticker.tick();
-                if ((++ticked & 7) == 0) {
+                if (here == null && (++ticked & 7) == 0) {
                     this.level.moonrise$midTickTasks();
                 }
             }
         }
         this.remove(tickers, removed);
         this.size = tickers.size();
+    }
+
+    private void pause(@Nullable final Here here) {
+        if (here == null) {
+            this.level.moonrise$midTickTasks();
+        } else {
+            Lane.between(here);
+        }
     }
 
     /** Reads the memory of the next entries that will get a turn, if nobody else wakes up. Returns the position behind them. */

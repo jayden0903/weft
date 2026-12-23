@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFireball.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFireball.java
+@@ -85,6 +_,7 @@
+ 
+     @Override
+     public AbstractHurtingProjectile getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (AbstractHurtingProjectile) this.entity;
+     }
+ 

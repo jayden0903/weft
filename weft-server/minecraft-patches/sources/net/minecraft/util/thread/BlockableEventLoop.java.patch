@@ -1,6 +1,22 @@
 --- a/net/minecraft/util/thread/BlockableEventLoop.java
 +++ b/net/minecraft/util/thread/BlockableEventLoop.java
-@@ -93,7 +_,9 @@
+@@ -67,6 +_,7 @@
+ 
+     @CheckReturnValue
+     public CompletableFuture<Void> submit(Runnable task) {
++        if (weft.lane.Lane.isCall()) return weft.lane.Lane.ask(() -> this.submit(task)); // Weft - lane
+         if (this.scheduleExecutables()) {
+             return this.submitAsync(task);
+         } else {
+@@ -76,6 +_,7 @@
+     }
+ 
+     public void executeBlocking(Runnable task) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> this.executeBlocking(task)); return; } // Weft - lane
+         if (!this.isSameThread()) {
+             this.submitAsync(task).join();
+         } else {
+@@ -93,12 +_,15 @@
  
      @Override
      public void schedule(R task) {
@@ -10,11 +26,16 @@
          LockSupport.unpark(this.getRunningThread());
      }
  
-@@ -118,6 +_,25 @@
-         while (this.pollTask()) {
+     @Override
+     public void execute(Runnable task) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> this.execute(task)); return; } // Weft - lane
+         if (this.scheduleExecutables()) {
+             this.schedule(this.wrapRunnable(task));
+         } else {
+@@ -119,6 +_,25 @@
          }
      }
-+
+ 
 +    // Weft start - mid-tick precheck
 +    /** For verification only: how often other threads began to add work (low half) and were done with it (high half). */
 +    public final java.util.concurrent.atomic.AtomicLong weft$workOfOtherThreads = new java.util.concurrent.atomic.AtomicLong();
@@ -33,6 +54,15 @@
 +        return this.pendingRunnables.peek() != null;
 +    }
 +    // Weft end - mid-tick precheck
- 
++
      public boolean pollTask() {
          R runnable = this.pendingRunnables.peek();
+         if (runnable == null) {
+@@ -132,6 +_,7 @@
+     }
+ 
+     public void managedBlock(BooleanSupplier isDone) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> this.managedBlock(isDone)); return; } // Weft - lane
+         this.blockingCount++;
+ 
+         try {

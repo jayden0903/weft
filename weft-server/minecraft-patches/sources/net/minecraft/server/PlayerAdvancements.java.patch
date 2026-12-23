@@ -1,17 +1,19 @@
 --- a/net/minecraft/server/PlayerAdvancements.java
 +++ b/net/minecraft/server/PlayerAdvancements.java
-@@ -168,6 +_,7 @@
+@@ -168,6 +_,8 @@
      }
  
      public boolean award(AdvancementHolder advancement, String criterionKey) {
++        if (weft.lane.Lane.isForeign(this.player)) return weft.lane.Lane.foreign(this.player, () -> this.award(advancement, criterionKey)); // Weft - lane
 +        weft.area.Gate.writes(this.player, weft.area.Cause.OTHER_ENTITY); // Weft - areas
          boolean flag = false;
          AdvancementProgress orStartProgress = this.getOrStartProgress(advancement);
          boolean isDone = orStartProgress.isDone();
-@@ -210,6 +_,7 @@
+@@ -210,6 +_,8 @@
      }
  
      public boolean revoke(AdvancementHolder advancement, String criterionKey) {
++        if (weft.lane.Lane.isForeign(this.player)) return weft.lane.Lane.foreign(this.player, () -> this.revoke(advancement, criterionKey)); // Weft - lane
 +        weft.area.Gate.writes(this.player, weft.area.Cause.OTHER_ENTITY); // Weft - areas
          boolean flag = false;
          AdvancementProgress orStartProgress = this.getOrStartProgress(advancement);

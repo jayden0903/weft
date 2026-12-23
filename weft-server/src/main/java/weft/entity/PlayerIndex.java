@@ -55,6 +55,8 @@ public final class PlayerIndex {
     /** The slots of areas that have been used since the front. */
     private final ConcurrentLinkedQueue<Slots> views = new ConcurrentLinkedQueue<>();
     private boolean listChanged;
+    /** Of the list, when the slots of the areas were emptied the last time. */
+    private int usedVersion;
 
     @Nullable
     public static PlayerIndex create() {
@@ -130,7 +132,14 @@ public final class PlayerIndex {
         for (final Slots view : this.views) {
             reset |= this.clock.join(view.clock);
             view.source = null;
-            Arrays.fill(view.players, null); // keeps nobody in memory
+        }
+        if (this.listChanged || this.usedVersion != this.list.version()) { // else the same players are in there in the next tick
+            for (final AreaState area : this.level.weft$areaStates) {
+                if (area.players != null) {
+                    Arrays.fill(area.players.players, null); // keeps nobody in memory
+                }
+            }
+            this.usedVersion = this.list.version();
         }
         if (reset) {
             this.clock.reset(this.slots.players.length);
@@ -178,6 +187,9 @@ public final class PlayerIndex {
             clock.reset(view.players.length);
         } else {
             clock.follow(front.clock, view.players.length);
+            if (front.changed) {
+                clock.reset(view.players.length); // what the mobs of this area remember are places in the list before it changed
+            }
             this.views.add(view);
         }
         area.players = view;
@@ -214,6 +226,7 @@ public final class PlayerIndex {
         }
         final Slots front = new Slots(this, this.list.version(), this.list.size(), before.clock);
         front.round = before.round;
+        front.changed = true;
         front.usable = !this.list.leaked;
         for (int i = 0; i < front.players.length; ++i) {
             final ServerPlayer player = this.list.get(i);
@@ -366,6 +379,8 @@ public final class PlayerIndex {
         private Slots source;
         /** Which front this is, or was made from. */
         private int round;
+        /** The list has changed since the front. */
+        private boolean changed;
         private boolean usable;
         /** No player object belongs to a plugin class. */
         public boolean allServerClasses = true;

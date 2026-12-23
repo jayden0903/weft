@@ -1,0 +1,324 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
+@@ -62,6 +_,7 @@
+ 
+     @Override
+     public int hashCode() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.handle == null || this.handle.isEmpty()) {
+             return net.minecraft.world.item.ItemStack.EMPTY.hashCode();
+         } else {
+@@ -73,8 +_,10 @@
+ 
+     @Override
+     public boolean equals(final Object obj) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (!(obj instanceof final ItemStack bukkit)) return false;
+         final CraftItemStack craftStack = getCraftStack(bukkit);
++        weft.lane.Api.stamped(craftStack.weft$stamp); // Weft - lane
+         if (this.handle == craftStack.handle) return true;
+         if (this.handle == null || craftStack.handle == null) return false;
+         if (this.handle.isEmpty() && craftStack.handle.isEmpty()) return true;
+@@ -86,6 +_,7 @@
+     public static net.minecraft.world.item.ItemStack unwrap(ItemStack bukkit) {
+         // Paper start - re-implement after delegating all api ItemStack calls to CraftItemStack
+         final CraftItemStack craftItemStack = getCraftStack(bukkit);
++        weft.lane.Api.stamped(craftItemStack.weft$stamp); // Weft - lane
+         return craftItemStack.handle == null ? net.minecraft.world.item.ItemStack.EMPTY : craftItemStack.handle;
+         // Paper end - re-implement after delegating all api ItemStack calls to CraftItemStack
+     }
+@@ -98,6 +_,7 @@
+     // Paper start - override isEmpty to use vanilla's impl
+     @Override
+     public boolean isEmpty() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return handle == null || handle.isEmpty();
+     }
+     // Paper end - override isEmpty to use vanilla's impl
+@@ -107,7 +_,7 @@
+         if (original == null || original.isEmpty()) {
+             return net.minecraft.world.item.ItemStack.EMPTY;
+         }
+-        final CraftItemStack stack = getCraftStack(original);
++        final CraftItemStack stack = getCraftStack(original); // Weft - lane - isEmpty has asked to whom it belongs
+         return stack.handle == null ? net.minecraft.world.item.ItemStack.EMPTY : stack.handle.copy();
+         // Paper end - re-implement after delegating all api ItemStack calls to CraftItemStack
+     }
+@@ -134,17 +_,28 @@
+     public static ItemStack asBukkitCopy(net.minecraft.world.item.ItemStack original) {
+         // Paper start - no such thing as a "strictly-Bukkit stack" anymore
+         // we copy the stack since it should be a complete copy not a mirror
+-        return asCraftMirror(original.copy());
++        return new CraftItemStack(original == null || original.isEmpty() ? null : original.copy()); // Weft - lane - nobody else has the copy
+         // Paper end
+     }
+ 
+     public static CraftItemStack asCraftMirror(net.minecraft.world.item.ItemStack original) {
++        // Weft start - lane - it may belong to somebody, see weft.lane.Api
++        final CraftItemStack mirror = new CraftItemStack((original == null || original.isEmpty()) ? null : original);
++        if (mirror.handle != null) mirror.weft$stamp = weft.lane.Api.stamp();
++        return mirror;
++        // Weft end - lane
++    }
++
++    // Weft start - lane - for one that was just made and that nobody else has
++    public static CraftItemStack weft$own(net.minecraft.world.item.ItemStack original) {
+         return new CraftItemStack((original == null || original.isEmpty()) ? null : original);
+     }
++    // Weft end - lane
+ 
+     public static CraftItemStack asCraftCopy(ItemStack original) {
+         if (original instanceof CraftItemStack) {
+             CraftItemStack stack = (CraftItemStack) original;
++            weft.lane.Api.stamped(stack.weft$stamp); // Weft - lane
+             return new CraftItemStack(stack.handle == null ? null : stack.handle.copy());
+         }
+         return new CraftItemStack(original);
+@@ -166,6 +_,7 @@
+     }
+ 
+     public net.minecraft.world.item.ItemStack handle;
++    private long weft$stamp; // Weft - lane - see weft.lane.Api#stamp
+ 
+     /**
+      * Mirror
+@@ -187,16 +_,19 @@
+ 
+     @Override
+     public MaterialData getData() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle != null ? CraftMagicNumbers.getMaterialData(this.handle.getItem()) : super.getData();
+     }
+ 
+     @Override
+     public Material getType() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle != null ? CraftItemType.minecraftToBukkit(this.handle.getItem()) : Material.AIR;
+     }
+ 
+     @Override
+     public void setType(Material type) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.getType() == type) {
+             return;
+         } else if (type == Material.AIR) {
+@@ -218,11 +_,13 @@
+ 
+     @Override
+     public int getAmount() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle != null ? this.handle.getCount() : 0;
+     }
+ 
+     @Override
+     public void setAmount(int amount) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.handle == null) {
+             return;
+         }
+@@ -235,6 +_,7 @@
+ 
+     @Override
+     public void setDurability(final short durability) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         // Ignore damage if item is null
+         if (this.handle != null) {
+             this.handle.setDamageValue(durability);
+@@ -243,6 +_,7 @@
+ 
+     @Override
+     public short getDurability() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.handle != null) {
+             return (short) this.handle.getDamageValue();
+         } else {
+@@ -252,12 +_,14 @@
+ 
+     @Override
+     public int getMaxStackSize() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return (this.handle == null) ? Item.DEFAULT_MAX_STACK_SIZE : this.handle.getMaxStackSize(); // Paper - air stacks to 64
+     }
+ 
+     // Paper start
+     @Override
+     public int getMaxItemUseDuration(final org.bukkit.entity.LivingEntity entity) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (handle == null) {
+             return 0;
+         }
+@@ -272,6 +_,7 @@
+ 
+     @Override
+     public void addUnsafeEnchantment(Enchantment ench, int level) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(ench != null, "Enchantment cannot be null");
+ 
+         // Paper start
+@@ -300,6 +_,7 @@
+ 
+     @Override
+     public int getEnchantmentLevel(Enchantment ench) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(ench != null, "Enchantment cannot be null");
+         if (this.handle == null) {
+             return 0;
+@@ -309,6 +_,7 @@
+ 
+     @Override
+     public int removeEnchantment(Enchantment ench) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(ench != null, "Enchantment cannot be null");
+ 
+         // Paper start
+@@ -337,6 +_,7 @@
+ 
+     @Override
+     public void removeEnchantments() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.handle != null) { // Paper - fix NPE
+         this.handle.set(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY); // Paper - set to default instead of removing the component
+         } // Paper
+@@ -381,15 +_,18 @@
+ 
+     @Override
+     public CraftItemStack clone() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return new org.bukkit.craftbukkit.inventory.CraftItemStack(this.handle != null ? this.handle.copy() : null); // Paper
+     }
+ 
+     @Override
+     public ItemMeta getItemMeta() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return CraftItemStack.getItemMeta(this.handle);
+     }
+     // Paper start - improve handled tags on type change
+     public void adjustTagForItemMeta(final Material oldType) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         final CraftMetaItem oldMeta = (CraftMetaItem) CraftItemFactory.instance().getItemMeta(oldType);
+         final ItemMeta newMeta;
+         if (oldMeta == null) {
+@@ -439,6 +_,7 @@
+ 
+     @Override
+     public boolean setItemMeta(ItemMeta itemMeta) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return CraftItemStack.setItemMeta(this.handle, itemMeta);
+     }
+ 
+@@ -478,11 +_,13 @@
+ 
+     @Override
+     public @NotNull Component effectiveName() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle == null ? Component.empty() : PaperAdventure.asAdventure(this.handle.getStyledHoverName());
+     }
+ 
+     @Override
+     public boolean isSimilar(ItemStack stack) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (stack == null) {
+             return false;
+         }
+@@ -501,6 +_,7 @@
+ 
+     @Override
+     public boolean hasItemMeta() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return CraftItemStack.hasItemMeta(this.handle) && !CraftItemFactory.instance().equals(this.getItemMeta(), null);
+     }
+ 
+@@ -510,6 +_,7 @@
+     // Paper start - with type
+     @Override
+     public ItemStack withType(final Material type) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (type == Material.AIR) {
+             return CraftItemStack.asCraftMirror(null);
+         }
+@@ -530,6 +_,7 @@
+ 
+     public static final String PDC_CUSTOM_DATA_KEY = "PublicBukkitValues";
+     private net.minecraft.nbt.CompoundTag getPdcTag() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.handle == null) {
+             return new net.minecraft.nbt.CompoundTag();
+         }
+@@ -559,6 +_,7 @@
+ 
+     @Override
+     public boolean editPersistentDataContainer(final Consumer<PersistentDataContainer> consumer) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.handle == null || this.handle.isEmpty()) return false;
+ 
+         final CraftPersistentDataContainer container = new CraftPersistentDataContainer(REGISTRY);
+@@ -583,6 +_,7 @@
+     // Paper start - data component API
+     @Override
+     public <T> T getData(final io.papermc.paper.datacomponent.DataComponentType.Valued<T> type) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.isEmpty()) {
+             return null;
+         }
+@@ -591,6 +_,7 @@
+ 
+     @Override
+     public boolean hasData(final io.papermc.paper.datacomponent.DataComponentType type) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.isEmpty()) {
+             return false;
+         }
+@@ -599,6 +_,7 @@
+ 
+     @Override
+     public java.util.Set<io.papermc.paper.datacomponent.DataComponentType> getDataTypes() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.isEmpty()) {
+             return java.util.Collections.emptySet();
+         }
+@@ -623,11 +_,13 @@
+     }
+ 
+     private <A, V> void setDataInternal(final io.papermc.paper.datacomponent.PaperDataComponentType<A, V> type, final A value) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.set(type.getHandle(), type.getAdapter().toVanilla(value));
+     }
+ 
+     @Override
+     public void unsetData(final io.papermc.paper.datacomponent.DataComponentType type) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.isEmpty()) {
+             return;
+         }
+@@ -643,6 +_,7 @@
+     }
+ 
+     private <M> void resetData(final io.papermc.paper.datacomponent.PaperDataComponentType<?, M> type) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         final net.minecraft.core.component.DataComponentType<M> nms = io.papermc.paper.datacomponent.PaperDataComponentType.bukkitToMinecraft(type);
+         final M nmsValue = this.handle.getItem().components().get(nms);
+         // if nmsValue is null, it will clear any set patch
+@@ -652,6 +_,7 @@
+ 
+     @Override
+     public void copyDataFrom(final ItemStack source, final Predicate<io.papermc.paper.datacomponent.DataComponentType> filter) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(source != null, "source cannot be null");
+         Preconditions.checkArgument(filter != null, "filter cannot be null");
+         if (this.isEmpty() || source.isEmpty()) {
+@@ -671,6 +_,7 @@
+ 
+     @Override
+     public boolean isDataOverridden(final io.papermc.paper.datacomponent.DataComponentType type) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         if (this.isEmpty()) {
+             return false;
+         }
+@@ -680,6 +_,7 @@
+ 
+     @Override
+     public boolean matchesWithoutData(final ItemStack item, final java.util.Set<io.papermc.paper.datacomponent.DataComponentType> exclude, final boolean ignoreCount) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         // Extracted from base equals
+         final CraftItemStack craftStack = getCraftStack(item);
+         if (this.handle == craftStack.handle) return true;

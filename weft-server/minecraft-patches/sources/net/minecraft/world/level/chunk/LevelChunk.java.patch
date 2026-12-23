@@ -25,13 +25,16 @@
      // Paper end - rewrite chunk system
      // Paper start - get block chunk optimisation
      private static final BlockState AIR_BLOCKSTATE = Blocks.AIR.defaultBlockState();
-@@ -127,6 +_,131 @@
+@@ -127,6 +_,136 @@
      }
      // Paper end - get block chunk optimisation
  
 +    // Weft start - tick table
 +    /** These belong to {@link weft.world.TickTable}: the row of this chunk or -1, up to when its ticks are counted, and what is known about spawn attempts here. */
 +    public int weft$row = -1;
++    /** Whose row that is: the table of the chunk's area, see {@link weft.area.Area}. Null without a row. */
++    @Nullable
++    public weft.world.TickTable weft$table;
 +    public long weft$inhabitedSince;
 +    @Nullable
 +    public weft.spawn.SpawnStarts weft$starts;
@@ -53,11 +56,12 @@
 +    /** One of the sections has gained or lost a ticking block. */
 +    public final void weft$tickingBlocksChanged() {
 +        this.weft$randomTicksChanged = true;
-+        if (this.weft$row < 0) {
++        final weft.world.TickTable table = this.weft$table;
++        if (table == null) {
 +            return;
 +        }
 +        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
-+            ((ServerLevel)this.level).weft$tickTable.blocksChanged(this);
++            table.blocksChanged(this);
 +        } else {
 +            this.weft$changeElsewhere();
 +        }
@@ -65,12 +69,13 @@
 +
 +    private void weft$changeElsewhere() {
 +        this.weft$changedElsewhere = true;
-+        ((ServerLevel)this.level).weft$tickTable.changedElsewhere();
++        final weft.world.TickTable table = this.weft$table;
++        if (table != null) table.changedElsewhere(); // a chunk without a row is asked when it gets one
 +    }
 +
 +    public final void weft$setStarts(@Nullable final weft.spawn.SpawnStarts starts) {
 +        this.weft$starts = starts;
-+        if (this.weft$row >= 0) ((ServerLevel)this.level).weft$tickTable.startsChanged(this);
++        if (this.weft$table != null) this.weft$table.startsChanged(this);
 +    }
 +
 +    /** The solid cells of the sections. From now on a section reports it if one of them gets an opening. */
@@ -86,7 +91,7 @@
 +
 +    @Override
 +    public void setInhabitedTime(final long inhabitedTime) {
-+        if (this.weft$row >= 0) ((ServerLevel)this.level).weft$tickTable.forgetInhabited(this);
++        if (this.weft$table != null) this.weft$table.forgetInhabited(this);
 +        super.setInhabitedTime(inhabitedTime);
 +    }
 +    // Weft end - tick table
@@ -150,7 +155,7 @@
 +        }
 +        this.weft$randomTickHazard = hazard;
 +        this.weft$randomTickSections = sections.length > 64 ? -1L : ticking;
-+        if (this.weft$row >= 0) ((ServerLevel)this.level).weft$tickTable.blocksCounted(this); // Weft - tick table
++        if (this.weft$table != null) this.weft$table.blocksCounted(this); // Weft - tick table
 +    }
 +    // Weft end - random ticks
 +
@@ -170,7 +175,7 @@
      @Override
      public long getInhabitedTime() {
 -        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
-+        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() + (this.weft$row < 0 ? 0L : ((ServerLevel)this.level).weft$tickTable.inhabited(this)) /* Weft - tick table */ : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
++        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() + weft.world.TickTable.inhabitedIn(this.weft$table, this) /* Weft - tick table */ : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
      }
      // Paper end
  
@@ -285,7 +290,15 @@
          if (this.isInLevel()) {
              BlockEntity blockEntity = this.blockEntities.remove(pos);
              // CraftBukkit start - SPIGOT-5561: Also remove from pending map
-@@ -899,11 +_,50 @@
+@@ -892,18 +_,57 @@
+     }
+ 
+     private <T extends BlockEntity> TickingBlockEntity createTicker(T blockEntity, BlockEntityTicker<T> ticker) {
+-        return new LevelChunk.BoundTickingBlockEntity<>(blockEntity, ticker);
++        return weft.lane.PluginTurns.ticker(new LevelChunk.BoundTickingBlockEntity<>(blockEntity, ticker), blockEntity, ticker); // Weft - lane
+     }
+ 
+     class BoundTickingBlockEntity<T extends BlockEntity> implements TickingBlockEntity {
          private final T blockEntity;
          private final BlockEntityTicker<T> ticker;
          private boolean loggedInvalidBlockState;
@@ -337,7 +350,26 @@
  
          @Override
          public void tick() {
-@@ -980,8 +_,16 @@
+@@ -974,14 +_,35 @@
+ 
+     static class RebindableTickingBlockEntityWrapper implements TickingBlockEntity {
+         private TickingBlockEntity ticker;
++        // Weft start - areas
++        private long weft$number;
++
++        @Override
++        public long weft$number() {
++            return this.weft$number;
++        }
++
++        @Override
++        public void weft$setNumber(final long number) {
++            this.weft$number = number;
++        }
++        // Weft end - areas
+ 
+         RebindableTickingBlockEntityWrapper(TickingBlockEntity ticker) {
+             this.ticker = ticker;
          }
  
          void rebind(TickingBlockEntity ticker) {

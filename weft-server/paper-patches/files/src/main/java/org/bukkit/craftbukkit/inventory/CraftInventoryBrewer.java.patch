@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryBrewer.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryBrewer.java
+@@ -22,6 +_,7 @@
+ 
+     @Override
+     public BrewingStand getHolder() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return (BrewingStand) this.inventory.getOwner();
+     }
+ 

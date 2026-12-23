@@ -1,0 +1,36 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftBeaconView.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftBeaconView.java
+@@ -18,28 +_,33 @@
+ 
+     @Override
+     public int getTier() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.getLevels();
+     }
+ 
+     @Nullable
+     @Override
+     public PotionEffectType getPrimaryEffect() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.getPrimaryEffect() != null ? CraftPotionEffectType.minecraftHolderToBukkit(this.container.getPrimaryEffect()) : null;
+     }
+ 
+     @Nullable
+     @Override
+     public PotionEffectType getSecondaryEffect() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.getSecondaryEffect() != null ? CraftPotionEffectType.minecraftHolderToBukkit(this.container.getSecondaryEffect()) : null;
+     }
+ 
+     @Override
+     public void setPrimaryEffect(@Nullable final PotionEffectType effectType) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.setData(BeaconBlockEntity.DATA_PRIMARY, BeaconMenu.encodeEffect((effectType == null) ? null : CraftPotionEffectType.bukkitToMinecraftHolder(effectType)));
+     }
+ 
+     @Override
+     public void setSecondaryEffect(@Nullable final PotionEffectType effectType) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.setData(BeaconBlockEntity.DATA_SECONDARY, BeaconMenu.encodeEffect((effectType == null) ? null : CraftPotionEffectType.bukkitToMinecraftHolder(effectType)));
+     }
+ }

@@ -1,0 +1,83 @@
+--- a/src/main/java/org/bukkit/craftbukkit/attribute/CraftAttributeInstance.java
++++ b/src/main/java/org/bukkit/craftbukkit/attribute/CraftAttributeInstance.java
+@@ -13,6 +_,7 @@
+ public class CraftAttributeInstance implements AttributeInstance {
+ 
+     private final net.minecraft.world.entity.ai.attributes.AttributeInstance handle;
++    private final long weft$stamp = weft.lane.Api.stamp(); // Weft - lane
+     private final Attribute attribute;
+ 
+     public CraftAttributeInstance(net.minecraft.world.entity.ai.attributes.AttributeInstance handle, Attribute attribute) {
+@@ -27,16 +_,19 @@
+ 
+     @Override
+     public double getBaseValue() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.getBaseValue();
+     }
+ 
+     @Override
+     public void setBaseValue(double d) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.setBaseValue(d);
+     }
+ 
+     @Override
+     public Collection<AttributeModifier> getModifiers() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         List<AttributeModifier> result = new ArrayList<AttributeModifier>();
+         for (net.minecraft.world.entity.ai.attributes.AttributeModifier nms : this.handle.getModifiers()) {
+             result.add(CraftAttributeInstance.convert(nms));
+@@ -48,6 +_,7 @@
+     // Paper start
+     @Override
+     public AttributeModifier getModifier(final net.kyori.adventure.key.Key key) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(key != null, "Key cannot be null");
+         net.minecraft.world.entity.ai.attributes.AttributeModifier modifier = this.handle.getModifier(io.papermc.paper.adventure.PaperAdventure.asVanilla(key));
+         return modifier == null ? null : CraftAttributeInstance.convert(modifier);
+@@ -55,6 +_,7 @@
+ 
+     @Override
+     public void removeModifier(final net.kyori.adventure.key.Key key) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(key != null, "Key cannot be null");
+         this.handle.removeModifier(io.papermc.paper.adventure.PaperAdventure.asVanilla(key));
+     }
+@@ -74,6 +_,7 @@
+ 
+     @Override
+     public void addModifier(AttributeModifier modifier) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(modifier != null, "modifier");
+         this.handle.addPermanentModifier(CraftAttributeInstance.convert(modifier));
+     }
+@@ -81,6 +_,7 @@
+     // Paper start - Transient modifier API
+     @Override
+     public void addTransientModifier(AttributeModifier modifier) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(modifier != null, "modifier");
+         this.handle.addTransientModifier(CraftAttributeInstance.convert(modifier));
+     }
+@@ -88,17 +_,20 @@
+ 
+     @Override
+     public void removeModifier(AttributeModifier modifier) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         Preconditions.checkArgument(modifier != null, "modifier");
+         this.handle.removeModifier(CraftAttributeInstance.convert(modifier));
+     }
+ 
+     @Override
+     public double getValue() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.getValue();
+     }
+ 
+     @Override
+     public double getDefaultValue() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+        return this.handle.getAttribute().value().getDefaultValue();
+     }
+ 

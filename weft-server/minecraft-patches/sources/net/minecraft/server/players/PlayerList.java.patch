@@ -1,5 +1,29 @@
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
+@@ -480,6 +_,23 @@
+         return optional;
+     }
+ 
++    // Weft start - areas
++    /** His area does it in its next tick: writing the files of ten players takes longer than the rest of a tick. */
++    private boolean weft$saveLater(final ServerPlayer player) {
++        if (player.isRemoved() || !player.getEnderPearls().isEmpty() || !weft.area.AreaRun.saveLater(player.weft$area, () -> { // his pearls are saved with him, and can be in other areas
++            if (!player.isRemoved() && weft.area.Here.owns(player) && player.getEnderPearls().isEmpty()) {
++                this.save(player);
++            } else {
++                player.lastSave = 0; // he is due again at once. If he has left, he was saved then
++            }
++        })) {
++            return false;
++        }
++        player.lastSave = MinecraftServer.currentTick;
++        return true;
++    }
++    // Weft end - areas
++
+     protected void save(ServerPlayer player) {
+         if (!player.getBukkitEntity().isPersistent()) return; // CraftBukkit
+         player.lastSave = MinecraftServer.currentTick; // Paper - Incremental chunk and player saving
 @@ -555,7 +_,7 @@
  
          player.unRide();
@@ -9,6 +33,14 @@
              // Paper start - Allow using old ender pearl behavior
              if (!thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) {
                  thrownEnderpearl.setRemoved(Entity.RemovalReason.UNLOADED_WITH_PLAYER, org.bukkit.event.entity.EntityRemoveEvent.Cause.PLAYER_QUIT); // CraftBukkit - add Bukkit remove cause
+@@ -1076,6 +_,7 @@
+         for (int i = 0; i < this.players.size(); i++) {
+             final ServerPlayer player = this.players.get(i);
+             if (interval == -1 || now - player.lastSave >= interval) {
++                if (interval == -1 || !this.weft$saveLater(player)) // Weft - areas
+                 this.save(player);
+                 if (interval != -1 && ++numSaved >= io.papermc.paper.configuration.GlobalConfiguration.get().playerAutoSave.maxPerTick()) {
+                     break;
 @@ -1386,6 +_,7 @@
          // Paper start - API for updating recipes on clients
      }

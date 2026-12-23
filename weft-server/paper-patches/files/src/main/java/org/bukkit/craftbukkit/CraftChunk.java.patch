@@ -1,0 +1,92 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftChunk.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftChunk.java
+@@ -83,6 +_,7 @@
+     }
+ 
+     public ChunkAccess getHandle(ChunkStatus chunkStatus) {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         // Paper start - chunk system
+         net.minecraft.world.level.chunk.LevelChunk full = this.worldServer.getChunkIfLoaded(this.x, this.z);
+         if (full != null) {
+@@ -123,11 +_,13 @@
+ 
+     @Override
+     public boolean isEntitiesLoaded() {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         return this.getCraftWorld().getHandle().areEntitiesLoaded(ChunkPos.asLong(this.x, this.z)); // Paper - chunk system
+     }
+ 
+     @Override
+     public Entity[] getEntities() {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         return FeatureHooks.getChunkEntities(this.worldServer, this.x, this.z); // Paper - chunk system
+     }
+ 
+@@ -139,6 +_,7 @@
+ 
+     @Override
+     public BlockState[] getTileEntities(boolean useSnapshot) {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         // Paper end
+         if (!this.isLoaded()) {
+             this.getWorld().getChunkAt(this.x, this.z); // Transient load for this tick
+@@ -158,6 +_,7 @@
+ 
+     @Override
+     public Collection<BlockState> getTileEntities(Predicate<? super Block> blockPredicate, boolean useSnapshot) {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         Preconditions.checkNotNull(blockPredicate, "blockPredicate");
+         if (!this.isLoaded()) {
+             this.getWorld().getChunkAt(this.x, this.z); // Transient load for this tick
+@@ -241,11 +_,13 @@
+ 
+     @Override
+     public long getInhabitedTime() {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         return this.getHandle(ChunkStatus.EMPTY).getInhabitedTime();
+     }
+ 
+     @Override
+     public void setInhabitedTime(long ticks) {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         Preconditions.checkArgument(ticks >= 0, "ticks cannot be negative");
+ 
+         this.getHandle(ChunkStatus.STRUCTURE_STARTS).setInhabitedTime(ticks);
+@@ -253,6 +_,7 @@
+ 
+     @Override
+     public boolean contains(BlockData block) {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         Preconditions.checkArgument(block != null, "Block cannot be null");
+ 
+         Predicate<net.minecraft.world.level.block.state.BlockState> nms = Predicates.equalTo(((CraftBlockData) block).getState());
+@@ -267,6 +_,7 @@
+ 
+     @Override
+     public boolean contains(Biome biome) {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         Preconditions.checkArgument(biome != null, "Biome cannot be null");
+ 
+         ChunkAccess chunk = this.getHandle(ChunkStatus.BIOMES);
+@@ -293,6 +_,7 @@
+ 
+     @Override
+     public ChunkSnapshot getChunkSnapshot(boolean includeMaxBlockY, boolean includeBiome, boolean includeBiomeTempRain, boolean includeLightData) {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         // Paper end - Add getChunkSnapshot includeLightData parameter
+         ChunkAccess chunk = this.getHandle(ChunkStatus.FULL);
+ 
+@@ -354,11 +_,13 @@
+ 
+     @Override
+     public PersistentDataContainer getPersistentDataContainer() {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         return this.getHandle(ChunkStatus.STRUCTURE_STARTS).persistentDataContainer;
+     }
+ 
+     @Override
+     public LoadLevel getLoadLevel() {
++        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
+         net.minecraft.world.level.chunk.LevelChunk chunk = this.worldServer.getChunkIfLoaded(this.getX(), this.getZ());
+         if (chunk == null) {
+             return LoadLevel.UNLOADED;

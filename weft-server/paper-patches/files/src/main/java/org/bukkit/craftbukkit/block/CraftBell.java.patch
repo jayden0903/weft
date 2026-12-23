@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftBell.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBell.java
+@@ -25,6 +_,7 @@
+ 
+     @Override
+     public boolean ring(Entity entity, BlockFace direction) {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         Preconditions.checkArgument(direction == null || direction.isCartesian(), "direction must be cartesian, given %s", direction);
+ 
+         BlockEntity tileEntity = this.getTileEntityFromWorld();

@@ -183,6 +183,9 @@ public abstract class TrackedViewers {
         final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
         for (int i = 0, len = players.size(); i < len; ++i) {
             final ServerPlayer player = playersRaw[i];
+            if (player.weft$viewerState.owner != view) {
+                return; // he belongs to another area, nobody would tell this one what he does
+            }
             if (player == entity || player.moonrise$getChunkLoader() == null) {
                 continue;
             }

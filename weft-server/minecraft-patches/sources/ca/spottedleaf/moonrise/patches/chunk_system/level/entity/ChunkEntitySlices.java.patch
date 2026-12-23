@@ -84,6 +84,19 @@
  
          this.status = status;
          this.chunkData = chunkData;
+@@ -128,6 +_,12 @@
+         return !force && entitiesTag.isEmpty() ? null : ret;
+     }
+ 
++    // Weft start - areas
++    public int weft$size() {
++        return this.entities.size();
++    }
++    // Weft end - areas
++
+     public CompoundTag save() {
+         final int len = this.entities.size();
+         if (len == 0) {
 @@ -238,6 +_,7 @@
          if (!this.entities.add(entity)) {
              return false;

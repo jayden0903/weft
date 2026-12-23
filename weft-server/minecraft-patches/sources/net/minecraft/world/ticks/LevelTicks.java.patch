@@ -1,6 +1,15 @@
 --- a/net/minecraft/world/ticks/LevelTicks.java
 +++ b/net/minecraft/world/ticks/LevelTicks.java
-@@ -44,6 +_,8 @@
+@@ -32,7 +_,7 @@
+     private static final Comparator<LevelChunkTicks<?>> CONTAINER_DRAIN_ORDER = (levelChunkTicks, levelChunkTicks1) -> ScheduledTick.INTRA_TICK_DRAIN_ORDER
+         .compare(levelChunkTicks.peek(), levelChunkTicks1.peek());
+     private final LongPredicate tickCheck;
+-    private final Long2ObjectMap<LevelChunkTicks<T>> allContainers = new Long2ObjectOpenHashMap<>();
++    private final Long2ObjectMap<LevelChunkTicks<T>> allContainers; // Weft - areas - was made here
+     private final Long2LongMap nextTickForContainer = Util.make(new Long2LongOpenHashMap(), map -> map.defaultReturnValue(Long.MAX_VALUE));
+     private final Queue<LevelChunkTicks<T>> containersToTick = new PriorityQueue<>(CONTAINER_DRAIN_ORDER);
+     private final Queue<ScheduledTick<T>> toRunThisTick = new ArrayDeque<>();
+@@ -44,9 +_,51 @@
          }
      };
  
@@ -8,7 +17,51 @@
 +
      public LevelTicks(LongPredicate tickCheck) {
          this.tickCheck = tickCheck;
-     }
+-    }
++        this.allContainers = new Long2ObjectOpenHashMap<>(); // Weft - areas
++    }
++
++    // Weft start - areas
++    /** That of the level, if this is the one of an area. It knows all chunks, and only the chunks with ticks that are due are here. */
++    @javax.annotation.Nullable
++    private LevelTicks<T> weft$home;
++    /** In that of the level: the ones of its areas for a place, while it is divided. */
++    @javax.annotation.Nullable
++    private weft.area.Divided<LevelTicks<T>> weft$areas;
++
++    /** For an area of the same level. */
++    public LevelTicks<T> weft$forArea() {
++        return new LevelTicks<>(this);
++    }
++
++    private LevelTicks(final LevelTicks<T> home) {
++        this.tickCheck = home.tickCheck;
++        this.allContainers = home.allContainers;
++        this.weft$home = home;
++    }
++
++    /** From now on others answer for the places of their areas. Null: the level is one again. */
++    public void weft$divide(@javax.annotation.Nullable final weft.area.Divided<LevelTicks<T>> areas) {
++        this.weft$areas = areas;
++    }
++
++    /** The chunk goes from another one of this level to this one. While nothing ticks. */
++    public void weft$take(final LevelTicks<T> from, final long chunk) {
++        final LevelChunkTicks<T> container = this.allContainers.get(chunk);
++        if (from == this || container == null) {
++            return;
++        }
++        from.nextTickForContainer.remove(chunk);
++        final ScheduledTick<T> next = container.peek();
++        if (next != null) {
++            this.updateContainerScheduling(next);
++        }
++        container.setOnTickAdded(this.chunkScheduleUpdater);
++    }
++    // Weft end - areas
+ 
+     public void addContainer(ChunkPos chunkPos, LevelChunkTicks<T> chunkTicks) {
+         long packedChunkPos = chunkPos.toLong();
 @@ -54,6 +_,7 @@
          ScheduledTick<T> scheduledTick = chunkTicks.peek();
          if (scheduledTick != null) {
@@ -72,3 +125,44 @@
      }
  
      private void drainFromCurrentContainer(Queue<LevelChunkTicks<T>> containersToTick, LevelChunkTicks<T> levelChunkTicks, long gameTime, int maxAllowedTicks) {
+@@ -205,6 +_,12 @@
+ 
+     @Override
+     public boolean willTickThisTick(BlockPos pos, T type) {
++        // Weft start - areas
++        if (this.weft$areas != null) {
++            final LevelTicks<T> area = this.weft$areas.at(pos.getX() >> 4, pos.getZ() >> 4);
++            return area != null && area.willTickThisTick(pos, type);
++        }
++        // Weft end - areas
+         this.calculateTickSetIfNeeded();
+         return this.toRunThisTickSet.contains(ScheduledTick.probe(type, pos));
+     }
+@@ -233,8 +_,14 @@
+     }
+ 
+     public void clearArea(BoundingBox area) {
++        if (this.weft$areas != null) { this.weft$areas.all().forEach(one -> one.weft$clear(area, this.weft$areas)); return; } // Weft - areas
++        this.weft$clear(area, null);
++    }
++
++    private void weft$clear(final BoundingBox area, @javax.annotation.Nullable final weft.area.Divided<LevelTicks<T>> areas) { // Weft - areas - the rest of it
+         Predicate<ScheduledTick<T>> predicate = scheduledTick -> area.isInside(scheduledTick.pos());
+         this.forContainersInArea(area, (pos, container) -> {
++            if (areas != null && areas.at(ChunkPos.getX(pos), ChunkPos.getZ(pos)) != this) return; // Weft - areas
+             ScheduledTick<T> scheduledTick = container.peek();
+             container.removeIf(predicate);
+             ScheduledTick<T> scheduledTick1 = container.peek();
+@@ -257,8 +_,10 @@
+     public void copyAreaFrom(LevelTicks<T> levelTicks, BoundingBox area, Vec3i offset) {
+         List<ScheduledTick<T>> list = new ArrayList<>();
+         Predicate<ScheduledTick<T>> predicate = scheduledTick -> area.isInside(scheduledTick.pos());
+-        levelTicks.alreadyRunThisTick.stream().filter(predicate).forEach(list::add);
+-        levelTicks.toRunThisTick.stream().filter(predicate).forEach(list::add);
++        for (final LevelTicks<T> one : levelTicks.weft$areas == null ? List.of(levelTicks) : levelTicks.weft$areas.all()) { // Weft - areas
++        one.alreadyRunThisTick.stream().filter(predicate).forEach(list::add);
++        one.toRunThisTick.stream().filter(predicate).forEach(list::add);
++        } // Weft - areas
+         levelTicks.forContainersInArea(area, (pos, container) -> container.getAll().filter(predicate).forEach(list::add));
+         LongSummaryStatistics longSummaryStatistics = list.stream().mapToLong(ScheduledTick::subTickOrder).summaryStatistics();
+         long min = longSummaryStatistics.getMin();

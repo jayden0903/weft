@@ -1,5 +1,135 @@
 --- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
 +++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+@@ -75,11 +_,13 @@
+     }
+ 
+     public net.minecraft.world.level.block.state.BlockState getNMS() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.world.getBlockState(this.position);
+     }
+ 
+     // Paper start
+     public net.minecraft.world.level.material.FluidState getNMSFluid() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.world.getFluidState(this.position);
+     }
+     // Paper end
+@@ -157,11 +_,13 @@
+     }
+ 
+     private void setData(final byte data, int flag) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         this.world.setBlock(this.position, CraftMagicNumbers.getBlock(this.getType(), data), flag);
+     }
+ 
+     @Override
+     public byte getData() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         net.minecraft.world.level.block.state.BlockState blockData = this.world.getBlockState(this.position);
+         return CraftMagicNumbers.toLegacyData(blockData);
+     }
+@@ -194,6 +_,7 @@
+     }
+ 
+     boolean setTypeAndData(final net.minecraft.world.level.block.state.BlockState blockData, final boolean applyPhysics) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return CraftBlock.setTypeAndData(this.world, this.position, this.getNMS(), blockData, applyPhysics);
+     }
+ 
+@@ -226,21 +_,25 @@
+ 
+     @Override
+     public Material getType() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.world.getBlockState(this.position).getBukkitMaterial(); // Paper - optimise getType calls
+     }
+ 
+     @Override
+     public byte getLightLevel() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return (byte) this.world.getMinecraftWorld().getMaxLocalRawBrightness(this.position);
+     }
+ 
+     @Override
+     public byte getLightFromSky() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return (byte) this.world.getBrightness(LightLayer.SKY, this.position);
+     }
+ 
+     @Override
+     public byte getLightFromBlocks() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return (byte) this.world.getBrightness(LightLayer.BLOCK, this.position);
+     }
+ 
+@@ -282,6 +_,7 @@
+ 
+     @Override
+     public String toString() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return "CraftBlock{pos=" + this.position + ",type=" + this.getType() + ",data=" + this.getNMS() + ",fluid=" + this.world.getFluidState(this.position) + '}';
+     }
+ 
+@@ -360,6 +_,7 @@
+ 
+     @Override
+     public double getTemperature() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.world.getBiome(this.position).value().getTemperature(this.position, this.world.getSeaLevel());
+     }
+ 
+@@ -370,11 +_,13 @@
+ 
+     @Override
+     public boolean isBlockPowered() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.world.getMinecraftWorld().getDirectSignalTo(this.position) > 0;
+     }
+ 
+     @Override
+     public boolean isBlockIndirectlyPowered() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.world.getMinecraftWorld().hasNeighborSignal(this.position);
+     }
+ 
+@@ -397,11 +_,13 @@
+ 
+     @Override
+     public boolean isBlockFacePowered(BlockFace face) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.world.getMinecraftWorld().hasSignal(this.position, CraftBlock.blockFaceToNotch(face));
+     }
+ 
+     @Override
+     public boolean isBlockFaceIndirectlyPowered(BlockFace face) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         int power = this.world.getMinecraftWorld().getSignal(this.position, CraftBlock.blockFaceToNotch(face));
+ 
+         Block relative = this.getRelative(face);
+@@ -414,6 +_,7 @@
+ 
+     @Override
+     public int getBlockPower(BlockFace face) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         int power = 0;
+         net.minecraft.world.level.Level world = this.world.getMinecraftWorld();
+         int x = this.getX();
+@@ -500,6 +_,7 @@
+ 
+     @Override
+     public boolean breakNaturally(ItemStack item, boolean triggerEffect, boolean dropExperience) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         // Paper end
+         // Order matters here, need to drop before setting to air so skulls can get their data
+         net.minecraft.world.level.block.state.BlockState iblockdata = this.getNMS();
+@@ -543,6 +_,7 @@
+ 
+     @Override
+     public boolean applyBoneMeal(BlockFace face) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         Direction direction = CraftBlock.blockFaceToNotch(face);
+         BlockFertilizeEvent event = null;
+         ServerLevel world = this.getCraftWorld().getHandle();
 @@ -554,8 +_,8 @@
          world.captureTreeGeneration = false;
  
@@ -11,3 +141,78 @@
              List<BlockState> blocks = new ArrayList<>(world.capturedBlockStates.values());
              world.capturedBlockStates.clear();
              StructureGrowEvent structureEvent = null;
+@@ -592,6 +_,7 @@
+ 
+     @Override
+     public Collection<ItemStack> getDrops(ItemStack item, Entity entity) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         net.minecraft.world.level.block.state.BlockState iblockdata = this.getNMS();
+         net.minecraft.world.item.ItemStack nms = CraftItemStack.asNMSCopy(item);
+ 
+@@ -613,6 +_,7 @@
+ 
+     @Override
+     public float getBreakSpeed(Player player) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         Preconditions.checkArgument(player != null, "player cannot be null");
+         return this.getNMS().getDestroyProgress(((CraftPlayer) player).getHandle(), this.world, this.position);
+     }
+@@ -639,11 +_,13 @@
+ 
+     @Override
+     public boolean isPassable() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         return this.getNMS().getCollisionShape(this.world, this.position).isEmpty();
+     }
+ 
+     @Override
+     public RayTraceResult rayTrace(Location start, Vector direction, double maxDistance, FluidCollisionMode fluidCollisionMode) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         Preconditions.checkArgument(start != null, "Location start cannot be null");
+         Preconditions.checkArgument(this.getWorld().equals(start.getWorld()), "Location start cannot be a different world");
+         start.checkFinite();
+@@ -667,6 +_,7 @@
+ 
+     @Override
+     public BoundingBox getBoundingBox() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         VoxelShape shape = this.getNMS().getShape(this.world, this.position);
+ 
+         if (shape.isEmpty()) {
+@@ -679,12 +_,14 @@
+ 
+     @Override
+     public org.bukkit.util.VoxelShape getCollisionShape() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         VoxelShape shape = this.getNMS().getCollisionShape(this.world, this.position);
+         return new CraftVoxelShape(shape);
+     }
+ 
+     @Override
+     public boolean canPlace(BlockData data) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         Preconditions.checkArgument(data != null, "BlockData cannot be null");
+         net.minecraft.world.level.block.state.BlockState iblockdata = ((CraftBlockData) data).getState();
+         net.minecraft.world.level.Level world = this.world.getMinecraftWorld();
+@@ -719,6 +_,7 @@
+ 
+     @Override
+     public void tick() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         final ServerLevel level = this.world.getMinecraftWorld();
+         this.getNMS().tick(level, this.position, level.random);
+     }
+@@ -726,11 +_,13 @@
+ 
+     @Override
+     public void fluidTick() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         this.getNMSFluid().tick(this.world.getMinecraftWorld(), this.position, this.getNMS());
+     }
+ 
+     @Override
+     public void randomTick() {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         final ServerLevel level = this.world.getMinecraftWorld();
+         this.getNMS().randomTick(level, this.position, level.random);
+     }

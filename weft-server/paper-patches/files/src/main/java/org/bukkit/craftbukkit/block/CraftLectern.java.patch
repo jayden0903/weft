@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftLectern.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftLectern.java
+@@ -45,6 +_,7 @@
+ 
+     @Override
+     public boolean update(boolean force, boolean applyPhysics) {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         boolean result = super.update(force, applyPhysics);
+ 
+         if (result && this.getType() == Material.LECTERN && this.getWorldHandle() instanceof net.minecraft.world.level.Level) {

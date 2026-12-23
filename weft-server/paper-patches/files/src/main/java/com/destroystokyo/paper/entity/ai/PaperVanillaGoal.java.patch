@@ -1,28 +1,46 @@
 --- a/src/main/java/com/destroystokyo/paper/entity/ai/PaperVanillaGoal.java
 +++ b/src/main/java/com/destroystokyo/paper/entity/ai/PaperVanillaGoal.java
-@@ -26,21 +_,25 @@
+@@ -10,6 +_,7 @@
+ public class PaperVanillaGoal<T extends Mob> implements VanillaGoal<T> {
+ 
+     private final Goal handle;
++    private final long weft$stamp = weft.lane.Api.stamp(); // Weft - lane
+     private final GoalKey<T> key;
+ 
+     private final EnumSet<GoalType> types;
+@@ -26,26 +_,35 @@
  
      @Override
      public boolean shouldActivate() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
 +        handle.weft$touched(); // Weft - goal draws
          return handle.canUse();
      }
  
      @Override
      public boolean shouldStayActive() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
 +        handle.weft$touched(); // Weft - goal draws - some ask canUse()
          return handle.canContinueToUse();
      }
  
      @Override
      public void start() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
 +        handle.weft$touched(); // Weft - goal draws
          handle.start();
      }
  
      @Override
      public void stop() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
 +        handle.weft$touched(); // Weft - goal draws
          handle.stop();
+     }
+ 
+     @Override
+     public void tick() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         handle.tick();
      }
  

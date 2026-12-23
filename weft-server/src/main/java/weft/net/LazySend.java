@@ -2,7 +2,6 @@ package weft.net;
 
 import io.netty.channel.Channel;
 import io.netty.util.concurrent.SingleThreadEventExecutor;
-import io.papermc.paper.util.MCUtil;
 import javax.annotation.Nullable;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -26,7 +25,7 @@ public final class LazySend {
      */
     private static final int WAKE_EVERY = 48;
 
-    // Only the main thread sends without flushing, so only the main thread uses these.
+    // Only the thread that ticks the player sends without flushing, so only that one uses these.
     private Channel channel;
     private SingleThreadEventExecutor loop; // null if the channel is not Netty's own
     private int sinceWake;
@@ -39,7 +38,7 @@ public final class LazySend {
      * Runs the task on the event loop, after everything that was handed over before.
      *
      * @param packet what the task writes, null for a batch of small packets
-     * @param wake   whether the loop has to start on it now
+     * @param wake   whether the loop has to start on it now. Always if the calling thread is not the one that ticks the player
      */
     public void execute(final Channel channel, @Nullable final Packet<?> packet, final boolean wake, final Runnable task) {
         if (weft.Weft.VERIFY && task instanceof final Ordered ordered && !StockPipeline.isStockChannel(channel)) {
@@ -49,7 +48,7 @@ public final class LazySend {
             channel.eventLoop().execute(ordered.task);
             return;
         }
-        if (wake || !SWITCH.on() || !MCUtil.isMainThread() || !this.mayDelay(channel, packet)) {
+        if (wake || !SWITCH.on() || !this.mayDelay(channel, packet)) {
             if (weft.lane.PluginCount.ON) weft.lane.PluginCount.hand(channel, task); else // Weft - lane - count what plugins do
             channel.eventLoop().execute(task);
         } else {
@@ -81,11 +80,8 @@ public final class LazySend {
         Verify.check("lazysend.order", this.written == number, () -> "packet " + number + " is written as number " + this.written);
     }
 
-    /** Verify mode: the task that writes a packet, with a check of the order if the main thread sends it. */
+    /** Verify mode: the task that writes a packet, with a check of the order if the thread sends it that ticks the player. */
     public Runnable verifyOrder(final Runnable task) {
-        if (!MCUtil.isMainThread()) {
-            return task;
-        }
         return new Ordered(this, this.number(), task);
     }
 

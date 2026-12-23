@@ -1,76 +1,864 @@
 package weft.area;
 
+import ca.spottedleaf.concurrentutil.map.SWMRLong2ObjectHashTable;
+import ca.spottedleaf.moonrise.common.util.CoordinateUtils;
+import ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity;
+import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices;
+import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup;
+import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.function.Function;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.BlockEventData;
+import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.ticks.LevelTicks;
+import weft.state.AreaState;
+import weft.world.SleepingBlockEntities;
+import weft.world.TickTable;
 
 /**
- * Which land of a level belongs to which {@link Area}. Every level has one, in {@code ServerLevel.weft$areas}. Changed only by the main thread:
- * land is added while a chunk becomes FULL, areas join only at the front of a tick. Any thread may ask.
+ * Which land of a level belongs to which {@link Area}. Every level has one, in {@code ServerLevel.weft$areas}. Changed only by the main thread: land is added while a chunk
+ * becomes FULL, areas join and part only at the front of a tick. Any thread may ask.
  *
- * <p>For now all land of a level is one area, also land that is not loaded.</p>
+ * <p><b>Cells.</b> The land is divided into cells of 4 x 4 chunks. A cell exists while one of its chunks is FULL. Cells that touch, also at a corner, are one area. So between
+ * two areas there are always 64 blocks of land that is not loaded, and nothing that a turn reaches around itself, a block update, a push, a search, an explosion, is in another
+ * area.</p>
+ *
+ * <p><b>Undivided</b> the whole level is one area with the level's own lists: with {@code weft.areas.divide} off, and before the first tick. <b>Divided</b> each area has its own
+ * lists, which stay with it from tick to tick. The lists of the level that others read, its entities, players and block entities, are there in both cases.</p>
+ *
+ * <p><b>Nowhere</b> is the last one of {@link #all}: for players in land that is not loaded yet, and what belongs to no place. The main thread runs it after the others.</p>
  */
 public final class AreaMap {
 
+    /** How often areas that have lost land are looked at, and how long the parts have to be apart until they are areas of their own: a player at the edge must not move lists all the time. */
+    private static final int LOOK_EVERY = 20;
+    private static final int PART_AFTER = 100;
+
+    static final class Cell {
+        final int x;
+        final int z;
+        /** Loaded chunks. */
+        int chunks;
+        Area area;
+        /** Which part of its area it is, see {@link AreaMap#parts}. */
+        int part;
+
+        Cell(final int x, final int z, final Area area) {
+            this.x = x;
+            this.z = z;
+            this.area = area;
+        }
+    }
+
     private final ServerLevel level;
-    private int lastId;
-    private Area only;
+    private final SWMRLong2ObjectHashTable<Cell> cells = new SWMRLong2ObjectHashTable<>();
+    /** The whole level as one area. */
+    private final Area whole;
     private List<Area> all;
+    /** Those with land, and {@link #nowhere}. Empty while undivided. */
+    private final ArrayList<Area> areas = new ArrayList<>();
+    @Nullable
+    private Area nowhere;
+    private boolean divided;
+    /** Of this tick, for the random numbers of all areas. */
+    long seed;
+    /** Chunks in the tables of all areas, at the last front. */
+    int rows;
+    /** Of this tick: it is not frozen. */
+    boolean runsNormally;
+    /** Of this tick: entities tick, because somebody is there or has been not long ago. */
+    boolean isAwake;
+    private int lastId;
+    private long lastNumber; // of the block entities of an undivided level
+
+    // for the next front
+    /** Cells that touch more than one area. */
+    private final ArrayList<Cell> contacts = new ArrayList<>();
+    private final ArrayList<Cell> emptied = new ArrayList<>();
+    /** Areas that have lost land at this front. */
+    private final ArrayList<Area> poorer = new ArrayList<>();
+    /** Whether there is a new cell since the last front. */
+    private boolean landCame;
+    /** Entities that came into land of another area in the turn of their own one. */
+    private final ArrayList<Entity> strays = new ArrayList<>();
+    private boolean listChanged;
+    private boolean playersChanged;
 
     public AreaMap(final ServerLevel level) {
         this.level = level;
-        this.only = this.create();
-        this.all = List.of(this.only);
+        this.whole = new Area(level, 0, false);
+        this.all = List.of(this.whole);
     }
 
-    private Area create() {
-        return new Area(this.level, ++this.lastId);
-    }
+    // ---- questions, any thread
 
-    /** The area that a chunk belongs to, or null if nothing near it is loaded: then nobody can be there. */
+    /** The area that a chunk belongs to, or null if nothing near it is loaded: then only {@link #nowhere} can be there. */
     @Nullable
     public Area at(final int chunkX, final int chunkZ) {
-        return this.only;
+        if (!this.divided) {
+            return this.whole;
+        }
+        final Cell cell = this.cells.get(key(chunkX >> 2, chunkZ >> 2));
+        return cell == null ? null : cell.area;
     }
 
     @Nullable
-    public final Area at(final BlockPos pos) {
+    public Area at(final BlockPos pos) {
         return this.at(pos.getX() >> 4, pos.getZ() >> 4);
     }
 
-    /** All areas of the level, those that took longest in the last tick first. The list does not change; at each front there can be another one. */
+    /** The one whose lists get something that happens at this place. */
+    public Area owner(final int chunkX, final int chunkZ) {
+        final Area area = this.at(chunkX, chunkZ);
+        if (area != null) {
+            return area;
+        }
+        final Here here = Here.orNull();
+        return here != null && here.area != null && here.area.level == this.level ? here.area.current() : this.nowhere;
+    }
+
+    public Area owner(final BlockPos pos) {
+        return this.owner(pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    /** How many chunks tick in all areas together. Does not change while they run. */
+    public int rows() {
+        return this.rows;
+    }
+
+    /** All areas of the level. The list does not change; at each front there can be another one. */
     public List<Area> all() {
         return this.all;
     }
 
     /** Whether the level is one area, so that nothing in it can be foreign to anything else in it. */
     public boolean isWhole() {
+        return !this.divided;
+    }
+
+    /** Whether areas have lists of their own. */
+    public boolean isDivided() {
+        return this.divided;
+    }
+
+    /** That of the players in land that is not loaded. Null while undivided. */
+    @Nullable
+    public Area nowhere() {
+        return this.nowhere;
+    }
+
+    boolean contains(final Area area, final AABB box) {
+        final int minX = Mth.floor(box.minX) >> 6;
+        final int minZ = Mth.floor(box.minZ) >> 6;
+        final int maxX = Mth.floor(box.maxX) >> 6;
+        final int maxZ = Mth.floor(box.maxZ) >> 6;
+        if (maxX - minX <= 2 && maxZ - minZ <= 2) {
+            final Cell middle = this.cells.get(key(minX + maxX >> 1, minZ + maxZ >> 1));
+            if (middle != null && middle.area == area) {
+                return true; // whatever touches it belongs to it
+            }
+        }
+        if ((maxX - minX + 1L) * (maxZ - minZ + 1L) > 256L) {
+            return false;
+        }
+        for (int z = minZ; z <= maxZ; ++z) {
+            for (int x = minX; x <= maxX; ++x) {
+                final Cell cell = this.cells.get(key(x, z));
+                if (cell != null && cell.area != area) {
+                    return false;
+                }
+            }
+        }
         return true;
+    }
+
+    /** The block entities that sleep where this one is. */
+    public SleepingBlockEntities sleeping(final BlockPos pos) {
+        return this.divided ? this.owner(pos).tickers.sleeping : this.level.weft$sleepingBlockEntities;
+    }
+
+    private static long key(final int x, final int z) {
+        return CoordinateUtils.getChunkKey(x, z);
     }
 
     // ---- where land and entities change
 
     /** A chunk became FULL: before anybody else can find it. Main thread. */
     public void added(final LevelChunk chunk) {
-        chunk.weft$area = this.at(chunk.locX, chunk.locZ);
+        if (!Areas.ENABLED) {
+            chunk.weft$area = this.whole;
+            return;
+        }
+        final int x = chunk.locX >> 2;
+        final int z = chunk.locZ >> 2;
+        Cell cell = this.cells.get(key(x, z));
+        if (cell == null) {
+            cell = new Cell(x, z, this.whole);
+            if (this.divided) {
+                cell.area = this.areaFor(cell);
+                cell.area.cells.add(cell);
+                cell.area.landChanged = true;
+                this.landCame = true;
+            }
+            this.cells.put(key(x, z), cell);
+        }
+        ++cell.chunks;
+        chunk.weft$area = cell.area;
+        if (this.divided) {
+            this.moveTicks(chunk.locX, chunk.locZ, this.whole, cell.area);
+        }
     }
 
     /** A chunk is not FULL any more: after nobody can find it. Main thread. */
     public void removed(final int chunkX, final int chunkZ) {
+        final Cell cell = Areas.ENABLED ? this.cells.get(key(chunkX >> 2, chunkZ >> 2)) : null;
+        if (cell == null) {
+            return;
+        }
+        if (this.divided) {
+            this.moveTicks(chunkX, chunkZ, cell.area, this.whole);
+        }
+        if (--cell.chunks == 0) {
+            this.emptied.add(cell);
+        }
+    }
+
+    /** The scheduled ticks of a chunk. */
+    private void moveTicks(final int chunkX, final int chunkZ, final Area from, final Area to) {
+        final long key = CoordinateUtils.getChunkKey(chunkX, chunkZ);
+        to.blockTicks().weft$take(from.blockTicks(), key);
+        to.fluidTicks().weft$take(from.fluidTicks(), key);
+    }
+
+    /** For a new cell. */
+    private Area areaFor(final Cell cell) {
+        Area found = null;
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                final Cell other = this.cells.get(key(cell.x + dx, cell.z + dz));
+                if (other == null || other.area == found) {
+                    continue;
+                }
+                if (found != null) { // they join at the next front
+                    this.contacts.add(cell);
+                    found = greater(found, other.area);
+                } else {
+                    found = other.area;
+                }
+            }
+        }
+        return found == null ? this.create() : found;
+    }
+
+    private static Area greater(final Area a, final Area b) {
+        return a.cells.size() > b.cells.size() || a.cells.size() == b.cells.size() && a.id < b.id ? a : b;
+    }
+
+    private Area create() {
+        final Area area = new Area(this.level, ++this.lastId, true);
+        this.areas.add(area);
+        this.listChanged = true;
+        return area;
     }
 
     /** An entity is in the lookup of the level, in this chunk, or came into this chunk. By the thread that runs its turn, or the main thread. */
     public void placed(final Entity entity, final int chunkX, final int chunkZ) {
-        final Area area = this.at(chunkX, chunkZ);
-        if (entity.weft$area != area) {
-            entity.weft$area = area;
+        final Area old = entity.weft$area;
+        if (!this.divided) {
+            if (old != this.whole) {
+                entity.weft$area = this.whole;
+            }
+            return;
+        }
+        Area area = this.at(chunkX, chunkZ);
+        if (area == old && area != null) {
+            return;
+        }
+        final Area own = old != null && old.level == this.level ? old.current() : null;
+        final Here here = Here.now();
+        if (here.ofAreaThread) {
+            final Area home = own != null && own.ownsLists() ? own : here.area.current(); // of a new one: that of its maker
+            entity.weft$area = home;
+            if (area != home && (area != null || !this.isNear(home, chunkX, chunkZ))) {
+                synchronized (this.strays) {
+                    this.strays.add(entity); // the rest of this tick it is a guest
+                }
+            }
+            return;
+        }
+        if (area == null) {
+            area = own != null && own != this.nowhere && own.ownsLists() && this.isNear(own, chunkX, chunkZ) ? own : this.nowhere;
+        }
+        entity.weft$area = area;
+        if (own != null && own != area && own.ownsLists()) {
+            area.take(entity, own);
+            this.playersChanged |= entity instanceof ServerPlayer;
+            if (AreaRun.isBeside()) {
+                AreaRun.arrived(entity, false);
+            }
+        } else if (own == null && AreaRun.isBeside() && (here.area == null || here.area.current() != area)) {
+            entity.weft$lastTurn = MinecraftServer.currentTick; // a new one, and nobody can say whether this area has had its tick: its first turn is in the next one
         }
     }
 
-    /** At the front of a tick, before any area runs: join and divide what has changed since the last one, sort. Main thread. */
+    /** Whether a place without land is right beside this area. */
+    private boolean isNear(final Area area, final int chunkX, final int chunkZ) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                final Cell cell = this.cells.get(key((chunkX >> 2) + dx, (chunkZ >> 2) + dz));
+                if (cell != null && cell.area == area) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Somebody has come into the level, or has left it. */
+    public void playerCame() {
+        this.playersChanged = true;
+    }
+
+    public void playerLeft(final ServerPlayer player) {
+        this.playersChanged = true;
+        final Area area = player.weft$area;
+        if (area != null && area.ownsLists() && area.current().players.contains(player)) {
+            final List<ServerPlayer> left = new ArrayList<>(area.current().players);
+            left.remove(player);
+            area.current().players = left;
+        }
+    }
+
+    /** A block entity begins to tick. */
+    public void startTicking(final TickingBlockEntity ticker) {
+        Area area = this.at(ticker.getPos());
+        if (area == null) { // the main thread makes a chunk FULL, and does not know yet whose land it will be
+            area = Here.onAreaThread() ? this.owner(ticker.getPos()) : this.nowhere;
+        }
+        ticker.weft$setNumber(area.nextNumber());
+        area.tickers.add(ticker);
+    }
+
+    /** The number of a block entity of an undivided level. */
+    public long nextTickerNumber() {
+        return this.lastNumber = Math.max(this.lastNumber + 1L, (long)MinecraftServer.currentTick << 24);
+    }
+
+    // ---- the front
+
+    /** At the front of a tick, before any area runs: join and part what has changed since the last one. Main thread, after the work of the chunk system. */
     public void front() {
+        if (!Areas.ENABLED) {
+            return;
+        }
+        for (final Cell cell : this.emptied) {
+            if (cell.chunks == 0 && this.cells.get(key(cell.x, cell.z)) == cell) {
+                this.cells.remove(key(cell.x, cell.z));
+                if (this.divided) {
+                    cell.area.cells.remove(cell);
+                    cell.area.landChanged = true;
+                    cell.area.mayHaveParts = true;
+                    if (!this.poorer.contains(cell.area)) {
+                        this.poorer.add(cell.area);
+                    }
+                }
+            }
+        }
+        this.emptied.clear();
+        if (this.divided != Areas.divides(this.level)) {
+            if (this.divided) {
+                this.unite();
+            } else {
+                this.divide();
+            }
+        }
+        if (!this.divided) {
+            return;
+        }
+        for (final Cell cell : this.contacts) {
+            this.joinAround(cell);
+        }
+        this.contacts.clear();
+        if (MinecraftServer.currentTick % LOOK_EVERY == 0) {
+            this.lookForParts();
+        }
+        this.bringBack();
+        for (final Area area : this.areas) {
+            area.sort();
+            this.listChanged |= area.landChanged && area.findPlace();
+        }
+        this.updatePlayers();
+        if (this.listChanged) {
+            this.listChanged = false;
+            this.areas.remove(this.nowhere);
+            this.areas.sort((a, b) -> Long.compare(a.place, b.place)); // not in the order in which the chunks were loaded
+            this.areas.add(this.nowhere); // the last one
+            this.all = List.copyOf(this.areas);
+            this.level.weft$areaStates.clear();
+            for (final Area area : this.areas) {
+                this.level.weft$areaStates.add(area.caches);
+            }
+        }
+        if (Areas.VERIFY) {
+            this.verify();
+        }
+    }
+
+    /** Entities that have left their area, and players who may have got land under their feet. */
+    private void bringBack() {
+        if (this.strays.size() > 1) {
+            this.strays.sort((a, b) -> Integer.compare(a.getId(), b.getId())); // not in the order in which the areas ran
+        }
+        for (final Entity entity : this.strays) {
+            if (!entity.isRemoved() && entity.level() == this.level) {
+                this.place(entity);
+            }
+        }
+        this.strays.clear();
+        this.nowhere.waitForLand(this::place);
+        for (final Area area : this.poorer) { // chunks that are not FULL any more keep their block entities, and may come back with other land
+            if (area.current().ownsLists()) {
+                this.sortOutTickers(area.current()); // it may have joined another one just now
+            }
+        }
+        this.poorer.clear();
+        if (this.landCame) {
+            this.landCame = false;
+            this.nowhere.tickers.sweep();
+            this.sortOutTickers(this.nowhere); // a chunk registers its block entities before it is FULL
+        }
+        for (final ServerPlayer player : this.level.players()) {
+            final Area area = this.at(player.moonrise$getSectionX(), player.moonrise$getSectionZ());
+            if (area != player.weft$area || area == null) {
+                this.place(player);
+            }
+        }
+        for (final Area area : this.areas) {
+            if (!area.waitingEvents.isEmpty()) { // the land may have come, and with it another area
+                area.waitingEvents.clear();
+                this.sortOut(area, false);
+            }
+        }
+    }
+
+    private void place(final Entity entity) {
+        this.placed(entity, entity.moonrise$getSectionX(), entity.moonrise$getSectionZ());
+    }
+
+    private void updatePlayers() {
+        if (!this.playersChanged) {
+            return;
+        }
+        this.playersChanged = false;
+        for (final Area area : this.areas) {
+            if (!area.players.isEmpty()) {
+                area.players = new ArrayList<>();
+            }
+        }
+        for (final ServerPlayer player : this.level.players()) {
+            final Area area = player.weft$area.current();
+            if (area.players.isEmpty()) {
+                area.players = new ArrayList<>();
+            }
+            area.players.add(player);
+            this.level.moonrise$getNearbyPlayers().weft$visitAround(player, (same, around, a, b, c, d, e, f) -> {
+                if (around.table() != area.table()) {
+                    around.leave();
+                }
+            });
+        }
+    }
+
+    // ---- joining
+
+    private void joinAround(final Cell cell) {
+        if (this.cells.get(key(cell.x, cell.z)) != cell) {
+            return;
+        }
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                final Cell other = this.cells.get(key(cell.x + dx, cell.z + dz));
+                if (other != null && other.area != cell.area) {
+                    final Area greater = greater(cell.area, other.area);
+                    this.join(greater == cell.area ? other.area : cell.area, greater);
+                }
+            }
+        }
+    }
+
+    private void join(final Area small, final Area big) {
+        for (final Cell cell : small.cells) {
+            this.give(cell, small, big);
+        }
+        small.cells.clear();
+        for (final Entity entity : entitiesOf(small)) {
+            entity.weft$area = big;
+            big.take(entity, small);
+        }
+        big.tickers.addAll(small.tickers.takeAll());
+        big.blockEvents().addAll(small.blockEvents());
+        big.changedChunks().addAll(small.changedChunks());
+        big.waitingEvents.addAll(small.waitingEvents);
+        big.saves.addAll(small.saves);
+        small.saves.clear();
+        this.end(small, big);
+        big.mayHaveParts |= small.mayHaveParts;
+    }
+
+    /** The area is empty. */
+    private void end(final Area area, final Area successor) {
+        AreaRun.save(area);
+        area.join(successor);
+        successor.countFrom(area);
+        this.areas.remove(area);
+        this.listChanged = true;
+        this.playersChanged = true;
+    }
+
+    /** A cell with its chunks and all entities in it. Who was in {@code from} is in {@code to} afterwards. */
+    private void give(final Cell cell, final Area from, final Area to) {
+        cell.area = to;
+        to.cells.add(cell);
+        to.landChanged = true;
+        final EntityLookup lookup = this.level.moonrise$getEntityLookup();
+        for (int z = cell.z << 2, i = 0; i < 4; ++i, ++z) {
+            for (int x = cell.x << 2, j = 0; j < 4; ++j, ++x) {
+                final LevelChunk chunk = this.level.getChunkSource().moonrise$getFullChunkIfLoaded(x, z);
+                if (chunk != null) {
+                    chunk.weft$area = to;
+                    this.moveTicks(x, z, from, to);
+                    if (to.table() != null) {
+                        TickTable.move(chunk, to.table());
+                    }
+                }
+                final ChunkEntitySlices slices = lookup.getChunk(x, z);
+                if (slices != null) {
+                    for (final Entity entity : slices.getAllEntities()) {
+                        final Area area = entity.weft$area == null ? null : entity.weft$area.current();
+                        entity.weft$area = to;
+                        if (area != null && area != to && area.ownsLists() && to.ownsLists()) {
+                            to.take(entity, area);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static List<Entity> entitiesOf(final Area area) {
+        final List<Entity> all = new ArrayList<>(area.tracked.size());
+        for (int i = 0; i < area.tracked.size(); ++i) {
+            all.add(area.tracked.getUnchecked(i));
+        }
+        area.eachTicking(entity -> { // of those only what is not visible
+            if (!area.tracked.contains(entity)) {
+                all.add(entity);
+            }
+        });
+        return all;
+    }
+
+    // ---- parting
+
+    private void lookForParts() {
+        for (final Area area : List.copyOf(this.areas)) {
+            if (area == this.nowhere) {
+                continue;
+            }
+            if (area.cells.isEmpty()) {
+                this.end(area, this.nowhere);
+                for (final Entity entity : entitiesOf(area)) { // on their way through land that is not loaded
+                    entity.weft$area = this.nowhere;
+                    this.nowhere.take(entity, area);
+                }
+                this.nowhere.tickers.addAll(area.tickers.takeAll());
+                this.nowhere.blockEvents().addAll(area.blockEvents());
+                continue;
+            }
+            if (!area.mayHaveParts) {
+                continue;
+            }
+            final List<List<Cell>> parts = this.parts(area.cells);
+            if (parts.size() == 1) {
+                area.mayHaveParts = false;
+                area.partsSince = -1;
+            } else if (area.partsSince < 0) {
+                area.partsSince = MinecraftServer.currentTick;
+            } else if (MinecraftServer.currentTick - area.partsSince >= PART_AFTER) {
+                area.mayHaveParts = false;
+                area.partsSince = -1;
+                this.part(area, parts);
+            }
+        }
+    }
+
+    /** Which of these cells touch, the most first. */
+    private List<List<Cell>> parts(final Iterable<Cell> cells) {
+        for (final Cell cell : cells) {
+            cell.part = 0;
+        }
+        final List<List<Cell>> parts = new ArrayList<>();
+        final ArrayDeque<Cell> next = new ArrayDeque<>();
+        for (final Cell first : cells) {
+            if (first.part != 0) {
+                continue;
+            }
+            final List<Cell> part = new ArrayList<>();
+            parts.add(part);
+            first.part = parts.size();
+            next.add(first);
+            for (Cell cell; (cell = next.poll()) != null; ) {
+                part.add(cell);
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        final Cell other = this.cells.get(key(cell.x + dx, cell.z + dz));
+                        if (other != null && other.area == cell.area && other.part == 0) {
+                            other.part = parts.size();
+                            next.add(other);
+                        }
+                    }
+                }
+            }
+        }
+        parts.sort((a, b) -> Integer.compare(b.size(), a.size())); // stable
+        return parts;
+    }
+
+    /** The greatest part keeps the object. */
+    private void part(final Area area, final List<List<Cell>> parts) {
+        AreaRun.save(area);
+        area.cells.clear();
+        area.cells.addAll(parts.get(0));
+        area.landChanged = true;
+        for (final List<Cell> part : parts.subList(1, parts.size())) {
+            final Area other = this.create();
+            other.countFrom(area);
+            for (final Cell cell : part) {
+                this.give(cell, area, other);
+            }
+        }
+        this.sortOut(area, true);
+        this.playersChanged = true;
+    }
+
+    /** What the area has in its lists by place, and is not in its land. */
+    private void sortOut(final Area area, final boolean everything) {
+        this.sortOut(area.blockEvents().iterator(), event -> this.at(event.pos()), area, (other, event) -> other.blockEvents().add(event));
+        if (!everything) {
+            return;
+        }
+        this.sortOut(area.changedChunks().iterator(), holder -> this.at(holder.getPos().x, holder.getPos().z), area, (other, holder) -> other.changedChunks().add(holder));
+        this.sortOutTickers(area);
+    }
+
+    private void sortOutTickers(final Area area) {
+        final List<TickingBlockEntity> tickers = area.tickers.take(ticker -> this.owner(ticker.getPos()) != area);
+        if (tickers.isEmpty()) {
+            return;
+        }
+        final java.util.IdentityHashMap<Area, List<TickingBlockEntity>> sorted = new java.util.IdentityHashMap<>();
+        for (final TickingBlockEntity ticker : tickers) {
+            sorted.computeIfAbsent(this.owner(ticker.getPos()), key -> new ArrayList<>()).add(ticker);
+        }
+        sorted.forEach((other, list) -> other.tickers.addAll(list));
+    }
+
+    @FunctionalInterface
+    private interface Adder<T> {
+        void add(Area area, T thing);
+    }
+
+    private <T> void sortOut(final Iterator<T> things, final Function<T, Area> place, final Area area, final Adder<T> adder) {
+        while (things.hasNext()) {
+            final T thing = things.next();
+            final Area other = place.apply(thing);
+            if (other != null && other != area) {
+                things.remove();
+                adder.add(other, thing);
+            }
+        }
+    }
+
+    // ---- the whole level
+
+    private void divide() {
+        this.nowhere = new Area(this.level, 0, true);
+        this.areas.add(this.nowhere);
+        this.divided = true;
+        final List<Cell> all = new ArrayList<>();
+        this.cells.forEachValue(all::add);
+        all.sort((a, b) -> a.z != b.z ? Integer.compare(a.z, b.z) : Integer.compare(a.x, b.x)); // not as they lie in the table
+        for (final List<Cell> part : this.parts(all)) {
+            final Area area = this.create();
+            for (final Cell cell : part) {
+                this.give(cell, this.whole, area);
+            }
+        }
+        this.level.weft$areaAt = (chunkX, chunkZ) -> {
+            final Area area = this.at(chunkX, chunkZ);
+            return area == null ? null : area.caches;
+        };
+        this.level.moonrise$getEntityLookup().weft$forAll(this::areaOf); // those in chunks that are not FULL wait without land: they can begin to tick before they move
+        final long[] number = {0L};
+        this.whole.eachTicking(entity -> {
+            entity.weft$tickNumber = ++number[0]; // smaller than all that come from now on
+            this.areaOf(entity).entities.add(entity);
+        });
+        final var tracked = ((ServerEntityLookup)this.level.moonrise$getEntityLookup()).trackerEntities;
+        for (int i = 0; i < tracked.size(); ++i) {
+            this.areaOf(tracked.getUnchecked(i)).tracked.add(tracked.getUnchecked(i));
+        }
+        for (final Mob mob : this.level.weft$mobs()) {
+            final Area area = this.areaOf(mob);
+            if (area.caches.navigations != null) {
+                area.caches.navigations.take(mob);
+            }
+        }
+        for (final TickingBlockEntity ticker : ((TickerList)this.level.blockEntityTickers).takeOwn()) {
+            ticker.weft$setNumber(this.nextTickerNumber());
+            this.owner(ticker.getPos()).tickers.addAll(List.of(ticker));
+        }
+        this.level.weft$sleepingBlockEntities.forget();
+        for (final BlockEventData event : this.level.weft$blockEvents()) {
+            this.owner(event.pos()).blockEvents().add(event);
+        }
+        this.level.weft$blockEvents().clear();
+        for (final ChunkHolder holder : this.level.getChunkSource().weft$changedChunks()) {
+            this.owner(holder.getPos().x, holder.getPos().z).changedChunks().add(holder);
+        }
+        this.level.getChunkSource().weft$changedChunks().clear();
+        ((LevelTicks<net.minecraft.world.level.block.Block>)this.level.getBlockTicks()).weft$divide(this.viewOf(Area::blockTicks));
+        ((LevelTicks<net.minecraft.world.level.material.Fluid>)this.level.getFluidTicks()).weft$divide(this.viewOf(Area::fluidTicks));
+        this.listChanged = true;
+        this.playersChanged = true;
+    }
+
+    private Area areaOf(final Entity entity) {
+        final Area area = entity.weft$area;
+        if (area == null || !area.ownsLists()) {
+            entity.weft$area = this.nowhere;
+            return this.nowhere;
+        }
+        return area;
+    }
+
+    private void unite() {
+        final List<TickingBlockEntity> tickers = new ArrayList<>();
+        this.divided = false;
+        ((LevelTicks<net.minecraft.world.level.block.Block>)this.level.getBlockTicks()).weft$divide(null);
+        ((LevelTicks<net.minecraft.world.level.material.Fluid>)this.level.getFluidTicks()).weft$divide(null);
+        for (final Area area : List.copyOf(this.areas)) {
+            for (final Cell cell : area.cells) {
+                this.give(cell, area, this.whole);
+            }
+            for (final Entity entity : entitiesOf(area)) {
+                entity.weft$area = this.whole;
+            }
+            if (area.caches.navigations != null) {
+                this.level.weft$takeBackNavigations(area.caches);
+            }
+            tickers.addAll(area.tickers.takeAll());
+            this.level.weft$blockEvents().addAll(area.blockEvents());
+            this.level.getChunkSource().weft$changedChunks().addAll(area.changedChunks());
+            this.end(area, this.whole);
+        }
+        this.level.moonrise$getEntityLookup().weft$forAll(entity -> entity.weft$area = this.whole); // also those that are in no list, or the next division takes an area of this one for alive
+        ((TickerList)this.level.blockEntityTickers).addOwn(tickers);
+        this.level.weft$sleepingBlockEntities.forget();
+        this.poorer.clear();
+        this.landCame = false;
+        this.lastNumber = Math.max(this.lastNumber, (long)MinecraftServer.currentTick << 24);
+        this.whole.cells.clear();
+        this.contacts.clear();
+        this.strays.clear();
+        this.nowhere = null;
+        this.listChanged = false;
+        this.all = List.of(this.whole);
+        this.level.weft$areaAt = null;
+        this.level.weft$areaStates.clear();
+    }
+
+    private <T> Divided<T> viewOf(final Function<Area, T> part) {
+        return new Divided<>() {
+            @Override
+            public T at(final int chunkX, final int chunkZ) {
+                return part.apply(AreaMap.this.owner(chunkX, chunkZ));
+            }
+
+            @Override
+            public List<T> all() {
+                return AreaMap.this.all.stream().map(part).toList();
+            }
+        };
+    }
+
+    // ---- verify mode
+
+    /** Everything in the lists of the level is in those of exactly one area, and in the right one. */
+    private void verify() {
+        final int[] ticking = new int[2];
+        this.whole.eachTicking(entity -> {
+            ++ticking[0];
+            final Area area = entity.weft$area == null ? null : entity.weft$area.current();
+            if (area == null || !area.ownsLists() || !area.entities.contains(entity)) {
+                Areas.report("ticks in no area: " + entity.getType() + " in " + area);
+            }
+        });
+        int tracked = 0;
+        int players = 0;
+        for (final Area area : this.areas) {
+            for (final TickingBlockEntity ticker : area.tickers.list()) {
+                final Area at = ticker.isRemoved() ? null : this.at(ticker.getPos());
+                if (at != null && at != area) {
+                    Areas.report(ticker.getType() + " of " + area + " is in " + at);
+                }
+            }
+            final long[] last = {Long.MIN_VALUE};
+            area.eachTicking(entity -> {
+                ++ticking[1];
+                if (entity.weft$tickNumber < last[0]) {
+                    Areas.report("the entities of " + area + " are not in order");
+                }
+                last[0] = entity.weft$tickNumber;
+                final Area at = this.at(entity.moonrise$getSectionX(), entity.moonrise$getSectionZ());
+                if (at != area && (at != null || entity.weft$area.current() != area)) {
+                    Areas.report(entity.getType() + " of " + area + " is in " + at);
+                }
+            });
+            tracked += area.tracked.size();
+            players += area.players.size();
+            for (final Cell cell : area.cells) {
+                if (cell.area != area || this.cells.get(key(cell.x, cell.z)) != cell) {
+                    Areas.report("a cell of " + area + " belongs to " + cell.area);
+                }
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        final Cell other = this.cells.get(key(cell.x + dx, cell.z + dz));
+                        if (other != null && other.area != area) {
+                            Areas.report(area + " touches " + other.area);
+                        }
+                    }
+                }
+            }
+        }
+        final int inLevel = ((ServerEntityLookup)this.level.moonrise$getEntityLookup()).trackerEntities.size();
+        if (ticking[0] != ticking[1] || tracked != inLevel || players != this.level.players().size()) {
+            Areas.report("the areas have " + ticking[1] + " of " + ticking[0] + " entities, " + tracked + " of " + inLevel + " visible ones, " + players + " of "
+                + this.level.players().size() + " players");
+        }
     }
 }

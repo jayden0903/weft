@@ -13,7 +13,8 @@ import org.slf4j.Logger;
 public final class AbTest {
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int SKIPPED = 2;
+    /** Ticks after each change of sides that do not count. More for a switch that throws away what it has built, like {@code areas}. */
+    private static final int SKIPPED = Integer.getInteger("weft.ab.skip", 2);
     private static final int BLOCK = SKIPPED + 20;
 
     /** True while the tested switches are on. Written by the main thread between ticks only. */
