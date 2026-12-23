@@ -41,6 +41,8 @@ public final class Here {
     public long[] different = {};
     /** Who sees the entity for the first time that this thread looks at in the tracker. Empty at other times. */
     public final java.util.ArrayList<ServerPlayer> newViewers = new java.util.ArrayList<>(0);
+    /** For {@link weft.compat.protocollib.Effects}: who gets the particles that this thread sends. Empty between two calls. */
+    public final java.util.ArrayList<ServerPlayer> receivers = new java.util.ArrayList<>(0);
     /** Verify mode: how many packets the tracker of this thread has sent. */
     public int broadcasts;
 

@@ -21,7 +21,7 @@ public final class Audience {
     }
 
     /** Copies the bits. */
-    static Audience of(final long[] bits) {
+    public static Audience of(final long[] bits) {
         int words = bits.length;
         while (words > 0 && bits[words - 1] == 0L) {
             --words;

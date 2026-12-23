@@ -5,8 +5,10 @@ import java.util.AbstractQueue;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.Queue;
+import org.slf4j.LoggerFactory;
 import weft.area.Areas;
 import weft.area.Here;
+import weft.lane.PluginChannels;
 
 /**
  * The tasks of one event loop, in Netty's own queue. If the thread that adds a task has written to its {@link Tape} since the last one,
@@ -14,6 +16,21 @@ import weft.area.Here;
  * reach a player in the order in which it was sent.
  */
 final class LoopQueue extends AbstractQueue<Runnable> {
+
+    // Weft start - heavy
+    /**
+     * An event loop that has just run out of tasks waits a moment for the next one before it sleeps. A plugin that puts an
+     * event loop of its own in front of Netty's (a ProtocolLib that Weft does not know) hands over packet after packet, and
+     * each of them would wake it up, which costs the server thread more than the packet itself. {@link LazySend} cannot
+     * prevent that: it does not know what such an event loop does with a task.
+     */
+    private static final weft.Switch WAITS = weft.Switch.of("loopwait", true);
+    private static final long PATIENCE = 20_000L; // ns
+    /** Whether there is such a plugin. */
+    private static volatile boolean single;
+
+    private boolean waited; // the event loop only: nothing was taken out since
+    // Weft end - heavy
 
     private final Queue<Runnable> tasks;
     final TapeReader reader = new TapeReader(this);
@@ -28,7 +45,7 @@ final class LoopQueue extends AbstractQueue<Runnable> {
     public boolean offer(final Runnable task) {
         final Here here = Here.orNull();
         // While areas run, the tapes of the others grow all the time, and nothing that this one sends has to wait for it.
-        final Tape own = here == null ? null : here.ofAreaThread ? here.turn.tape : here.turn.tape == null && here.area != null && Areas.isAsking() ? Tape.MAIN : null;
+        final Tape own = here == null ? null : here.ofAreaThread ? here.turn.tape : here.turn.tape == null && here.area != null && Areas.isAsking() && !PluginChannels.isSending() ? Tape.MAIN : null;
         return (own == null ? this.noteAll() : this.note(this.reader.cursors[own.index])) && this.tasks.offer(task);
     }
 
@@ -59,6 +76,7 @@ final class LoopQueue extends AbstractQueue<Runnable> {
         if (this.consumer == null && task != null) {
             this.consumer = Thread.currentThread();
         }
+        if (task != null) this.waited = false; // Weft - heavy
         return task;
     }
 
@@ -67,10 +85,36 @@ final class LoopQueue extends AbstractQueue<Runnable> {
         return this.tasks.peek();
     }
 
+    // Weft start - heavy
+    static void sendsSingly() {
+        if (!single) {
+            single = true;
+            if (WAITS.enabled()) {
+                LoggerFactory.getLogger("Weft").info("A plugin has its own event loop in front of the network threads: they wait {} us for the next packet before they sleep", PATIENCE / 1000L);
+            }
+        }
+    }
+
+    /** Netty asks this before it decides to sleep, while others still take the event loop for awake. The second time it has decided. */
     @Override
     public boolean isEmpty() {
-        return this.tasks.isEmpty();
+        if (!this.tasks.isEmpty()) {
+            return false;
+        }
+        if (this.waited || !single || Thread.currentThread() != this.consumer || !WAITS.on()) {
+            return true;
+        }
+        this.waited = true;
+        final long start = System.nanoTime();
+        do {
+            Thread.onSpinWait();
+            if (!this.tasks.isEmpty()) {
+                return false;
+            }
+        } while (System.nanoTime() - start < PATIENCE);
+        return true;
     }
+    // Weft end - heavy
 
     @Override
     public int size() {

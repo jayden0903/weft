@@ -70,7 +70,7 @@ public final class StockPipeline {
                 }
             } else if (type == PacketBundleUnpacker.class && unpacker == null) {
                 unpacker = (PacketBundleUnpacker) handler;
-            } else if (!isHackfix(type)) {
+            } else if (!isHackfix(type) && !weft.compat.protocollib.ProtocolLib.isWireEncoder(type)) { // Weft - heavy
                 this.foreignPackets = true;
             }
         }

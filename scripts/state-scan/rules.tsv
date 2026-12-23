@@ -159,7 +159,7 @@ safe	weft/net/Handlers	REPORTED	a set for several threads
 tool	weft/net/ChunkAudience	logged	counts in the verify mode
 area	weft/net/ChunkAudience|weft/net/ChunkAudience$*	*	of one chunk: whoever runs its area. Where a player of another area sees the chunk nothing is remembered
 area	weft/net/ClientTicks	*	of one player: whoever runs his area, and the server thread between ticks. What the network thread counts is atomic
-safe	weft/net/LoopQueue	*	a queue for many writers and one reader; consumer is for a test
+safe	weft/net/LoopQueue	*	a queue for many writers and one reader; consumer is for a test, waited belongs to the event loop, single is only ever set to true
 safe	weft/net/MainWaker	state	read and written with fences, first announced and then looked again
 main	weft/net/MainWaker	handledMoves	between ticks
 locked	weft/net/NetLoops	*	replaced under the lock of the class, volatile
@@ -170,7 +170,7 @@ replaced	weft/net/Tape	all	under the lock of the class, before the thread of the
 main	weft/net/Tape	ticks	at the end of a tick
 locked	weft/net/Tape	known|usable|compressed|IDS	found once under the lock of the class, known is volatile and comes last
 turn	weft/net/Tape|weft/net/Tape$Segment	*	each thread that runs areas writes its own, and in a team all members that of the main thread under its lock. Event loops read what is before the head, which is written with a fence
-locked	weft/net/TapeConnection	place	under the lock of Roster
+locked	weft/net/TapeConnection	place	under the lock of Roster; the bits it stands for are changed under the lock of the door of the connection
 safe	weft/net/TapeConnection	waiting|closed	volatile, or only on the event loop of the connection
 safe	weft/net/TapeConnection|weft/net/TapeConnection$*|weft/net/WriteCollector	*	only the event loop of the connection
 locked	weft/net/TapeReader	ALL|cursors|added	under a lock; cursors is replaced
@@ -282,6 +282,11 @@ main	weft/lane/Lane	REACHED	only the main thread reaches
 safe	weft/lane/Lane	REPORTED	a ConcurrentHashMap
 turn	weft/lane/Lane$Call	*	written by the main thread before done, which is volatile
 safe	weft/lane/Locks	CHECKED	a ConcurrentHashMap
+locked	weft/compat/protocollib/Door	kept	volatile, changed under the lock of the object together with the place of the player in the roster
+safe	weft/compat/protocollib/Door	*	volatile, of one connection. Two threads that look at the same proxy write equal values, and one that finds an old value looks again
+safe	weft/compat/protocollib/Injection	processed	a ThreadLocal of ProtocolLib
+turn	weft/compat/protocollib/Move	*	of one round
+main	weft/compat/protocollib/Round	*	listeners are called on the server thread. Others ask for the thread before they look
 tool	weft/lane/PluginCount|weft/lane/PluginCount$*|weft/lane/PluginSampler|weft/lane/PluginWeave	*	only with weft.plugins.count: calls on the server thread are counted, the sampler has a lock
 start	weft/api/TickThreads	check	before any plugin is loaded
 tool	weft/AbTest|weft/ScaleTest|weft/Timings|weft/Verify|weft/Weft|weft/*Test*	*	measuring and checking on the server thread; counters of the verify mode are for several threads

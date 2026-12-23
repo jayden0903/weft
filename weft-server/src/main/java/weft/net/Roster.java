@@ -8,7 +8,7 @@ import net.minecraft.server.network.ServerPlayerConnection;
  * The players that the numbers in an {@link Audience} stand for. The players never change, so a packet that is written
  * later still finds the ones it was meant for.
  */
-final class Roster {
+public final class Roster {
 
     static final class Bits {
 
@@ -46,6 +46,9 @@ final class Roster {
     /** Who has to get every packet through his own {@code send}. */
     final Bits direct;
     final Bits wantsPackets;
+    /** Null if ProtocolLib watches none of them. */
+    @javax.annotation.Nullable
+    final weft.compat.protocollib.Injections injections; // Weft - heavy
 
     /** See {@link PlayerNumbers#roster}. */
     Roster(final PlayerNumbers numbers) {
@@ -53,6 +56,7 @@ final class Roster {
         this.connections = new TapeConnection[players.length];
         this.direct = new Bits(players.length);
         this.wantsPackets = new Bits(players.length);
+        final weft.compat.protocollib.Injection[] injections = new weft.compat.protocollib.Injection[players.length]; // Weft - heavy
         for (int i = 0; i < players.length; ++i) {
             if (players[i] == null) {
                 continue;
@@ -65,6 +69,7 @@ final class Roster {
                 this.direct.set(i, true);
                 continue;
             }
+            injections[i] = connection.injection; // Weft - heavy
             // First the place, then the question: another thread does it the other way round.
             connection.place = new TapeConnection.Place(this.direct, this.wantsPackets, i);
             if (!connection.isReady() || ((ServerGamePacketListenerImpl) players[i]).processedDisconnect) {
@@ -74,13 +79,14 @@ final class Roster {
                 this.wantsPackets.set(i, true);
             }
         }
+        this.injections = weft.compat.protocollib.Injections.of(players, injections); // Weft - heavy
     }
 
-    /** Whether a plugin has put another channel into one of the connections, as ProtocolLib does. */
+    /** Whether a plugin has put another channel into one of the connections since. */
     boolean isOutdated() {
         for (int i = 0; i < this.players.length; ++i) {
             final TapeConnection connection = this.connections[i];
-            if (connection != null && connection.connection.channel != connection.channel) {
+            if (connection != null && connection.connection.channel != connection.seen) {
                 return true;
             }
         }

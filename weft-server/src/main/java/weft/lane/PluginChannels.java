@@ -9,10 +9,13 @@ import net.minecraft.network.protocol.Packet;
 import weft.area.Areas;
 import weft.area.Here;
 import weft.net.StockPipeline;
+import weft.net.TapeConnection;
 
 /**
  * Connections whose channel a plugin has replaced, as ProtocolLib does: whoever sends a packet runs its listeners, so only the main thread may. An area thread puts its packets down here and goes on.
  * The main thread sends them as soon as nobody waits for it, in the order in which they came, and before anything that it sends itself.
+ *
+ * <p>Packets that nobody listens to go past a ProtocolLib that Weft knows, from every thread. But as long as something for the same connection lies here, they lie down behind it.</p>
  */
 public final class PluginChannels {
 
@@ -33,15 +36,17 @@ public final class PluginChannels {
     }
 
     /**
-     * The first line of {@link Connection#send(Packet, PacketSendListener, boolean)}, and without a packet of {@link Connection#flushChannel}.
+     * Before a packet, or without one a flush, goes to the channel of a connection. That is after the queue of the connection: what is not ready yet waits there, for the thread
+     * that runs the player's area.
      *
+     * @param past whether it goes past the plugin, because nobody listens
      * @return whether the main thread will do it. If not, the caller goes on
      */
-    public static boolean hand(final Connection connection, @Nullable final Packet<?> packet, @Nullable final PacketSendListener listener, final boolean flush) {
-        return Areas.isAsking() && handNow(connection, packet, listener, flush);
+    public static boolean keep(final Connection connection, final boolean past, @Nullable final Packet<?> packet, @Nullable final PacketSendListener listener, final boolean flush) {
+        return Areas.isAsking() && keepNow(connection, past, packet, listener, flush);
     }
 
-    private static boolean handNow(final Connection connection, @Nullable final Packet<?> packet, @Nullable final PacketSendListener listener, final boolean flush) {
+    private static boolean keepNow(final Connection connection, final boolean past, @Nullable final Packet<?> packet, @Nullable final PacketSendListener listener, final boolean flush) {
         final Channel channel = connection.channel;
         if (channel == null || channel.getClass() == stock) {
             return false;
@@ -54,7 +59,11 @@ public final class PluginChannels {
             stock = channel.getClass();
             return false;
         }
+        if (past && !connection.weft$door.hasKept()) {
+            return false;
+        }
         if (here.ofAreaThread || !sending && here.area != null && here.area.team != null) { // no code of a plugin while a team runs
+            TapeConnection.keep(connection);
             QUEUE.add(new Sent(connection, packet, listener, flush));
             Lane.wakeMain();
             return true;
@@ -72,6 +81,11 @@ public final class PluginChannels {
      */
     static boolean send() {
         return QUEUE.peek() != null && send(AT_ONCE) != 0;
+    }
+
+    /** Server thread: whether it sends for others now. Then the event loop has to read their tapes first. */
+    public static boolean isSending() {
+        return sending;
     }
 
     static boolean isWaiting() {
@@ -94,10 +108,10 @@ public final class PluginChannels {
         try {
             Lane.own(() -> {
                 for (Sent sent; count[0] < most && (sent = QUEUE.poll()) != null; ++count[0]) {
-                    if (sent.packet != null) {
-                        sent.connection.send(sent.packet, sent.listener, sent.flush);
-                    } else {
-                        sent.connection.flushChannel();
+                    try {
+                        sent.connection.weft$sendKept(sent.packet, sent.listener, sent.flush);
+                    } finally {
+                        TapeConnection.given(sent.connection);
                     }
                 }
             });

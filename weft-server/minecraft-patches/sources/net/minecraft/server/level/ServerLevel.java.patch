@@ -952,7 +952,14 @@
      }
      public <T extends ParticleOptions> int sendParticlesSource(
          List<ServerPlayer> receivers,
-@@ -1989,7 +_,7 @@
+@@ -1985,11 +_,13 @@
+         ClientboundLevelParticlesPacket clientboundLevelParticlesPacket = new ClientboundLevelParticlesPacket(
+             type, overrideLimiter, alwaysShow, posX, posY, posZ, (float)xOffset, (float)yOffset, (float)zOffset, (float)speed, particleCount
+         );
+-        int i = 0;
++        int i = weft.compat.protocollib.Effects.particles(this, receivers, sender, overrideLimiter, posX, posY, posZ, clientboundLevelParticlesPacket); // Weft - heavy
++        if (i >= 0) return i; // Weft - heavy
++        i = 0;
  
          for (int i1 = 0; i1 < receivers.size(); i1++) { // Paper - particle API
              ServerPlayer serverPlayer = receivers.get(i1); // Paper - particle API

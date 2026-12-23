@@ -148,6 +148,13 @@ public final class NetLoops {
         return readers.get(loop);
     }
 
+    // Weft start - heavy
+    /** A packet goes to an event loop that is not Netty's, and nothing is known about it. */
+    public static void sendsSingly() {
+        LoopQueue.sendsSingly();
+    }
+    // Weft end - heavy
+
     static TapeReader[] readers() {
         return all;
     }

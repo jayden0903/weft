@@ -16,6 +16,10 @@ public final class TapeConnection {
 
     final Connection connection;
     final Channel channel;
+    /** What the connection holds: the channel, or what ProtocolLib has put around it. */
+    final Channel seen; // Weft - heavy
+    @Nullable
+    final weft.compat.protocollib.Injection injection; // Weft - heavy: of ProtocolLib, if that is there
     final TapeReader reader; // of the event loop
 
     /** Where the server finds this connection by a number. Written by the thread of the level. */
@@ -40,6 +44,7 @@ public final class TapeConnection {
     private long drain; // the one that the next two belong to
     private int takes;
     private StockPipeline pipeline;
+    private Channel out; // where packet objects go
     private Tape.Segment segment; // a piece of it that is still to be written
     private int from;
     private int to;
@@ -52,25 +57,29 @@ public final class TapeConnection {
     private boolean collects;
     boolean dirty; // written, but not flushed
 
-    private TapeConnection(final Connection connection, final Channel channel, final TapeReader reader) {
+    private TapeConnection(final Connection connection, final Channel seen, @Nullable final weft.compat.protocollib.Injection injection, final TapeReader reader) {
         this.connection = connection;
-        this.channel = channel;
+        this.channel = injection == null ? seen : injection.real; // Weft - heavy
+        this.seen = seen;
+        this.injection = injection;
         this.reader = reader;
     }
 
     /** On the thread of the level. Null if every packet for this connection has to be sent on its own. */
     @Nullable
     static TapeConnection of(final Connection connection) {
-        final Channel channel = connection.channel;
+        final Channel seen = connection.channel;
         TapeConnection found = connection.weft$tape;
-        if (found != null && found.channel == channel) {
+        if (found != null && found.seen == seen) {
             return found;
         }
+        final weft.compat.protocollib.Injection injection = connection.weft$door.injection(seen); // Weft - heavy
+        final Channel channel = injection == null ? seen : injection.real;
         found = null;
         if (channel != null && StockPipeline.isServerConnection(connection) && StockPipeline.isStockChannel(channel)) {
             final TapeReader reader = NetLoops.reader(channel.eventLoop());
             if (reader != null) {
-                found = new TapeConnection(connection, channel, reader);
+                found = new TapeConnection(connection, seen, injection, reader);
                 reader.add(found);
             }
         }
@@ -84,18 +93,44 @@ public final class TapeConnection {
     /** Whether the packets of this connection have been seen by nobody but the server so far. */
     public static boolean takesBytes(final Connection connection) {
         final TapeConnection found = connection.weft$tape;
-        return found != null && found.channel == connection.channel && found.takesBytes;
+        return found != null && found.seen == connection.channel && found.takesBytes;
     }
 
     /** Whether the tape may be used for this connection. If not, packets have to be sent on their own. */
     boolean isReady() {
-        return !this.waiting && !this.closed;
+        return !this.waiting && !this.closed && !this.connection.weft$door.hasKept();
     }
 
     /** Any thread: a packet was queued, everything that comes later has to be queued too. */
     public void block() {
-        this.waiting = true;
-        this.setDirect(true);
+        synchronized (this.connection.weft$door) {
+            this.waiting = true;
+            this.setDirect(true);
+        }
+    }
+
+    /** Before a packet is put down for the server thread: until {@link #given} everything for this player takes that way, so that nothing overtakes it. */
+    public static void keep(final Connection connection) {
+        synchronized (connection.weft$door) {
+            if (connection.weft$door.addKept(1) == 1) {
+                final TapeConnection found = connection.weft$tape;
+                if (found != null) {
+                    found.setDirect(true);
+                }
+            }
+        }
+    }
+
+    /** Server thread: the event loop has the packet. */
+    public static void given(final Connection connection) {
+        synchronized (connection.weft$door) {
+            if (connection.weft$door.addKept(-1) == 0) {
+                final TapeConnection found = connection.weft$tape;
+                if (found != null && found.isReady()) {
+                    found.setDirect(false);
+                }
+            }
+        }
     }
 
     /** Main thread: the queue was empty a moment ago. */
@@ -103,9 +138,11 @@ public final class TapeConnection {
         if (!this.waiting) {
             return;
         }
-        this.waiting = false;
-        if (!this.closed) {
-            this.setDirect(false);
+        synchronized (this.connection.weft$door) {
+            this.waiting = false;
+            if (this.isReady()) {
+                this.setDirect(false);
+            }
         }
         if (!this.connection.weft$sendsAtOnce()) { // another thread was faster
             this.block();
@@ -114,8 +151,10 @@ public final class TapeConnection {
 
     /** The server ignores everything that is sent to this player from now on. */
     public void close() {
-        this.closed = true;
-        this.setDirect(true);
+        synchronized (this.connection.weft$door) {
+            this.closed = true;
+            this.setDirect(true);
+        }
     }
 
     private void setDirect(final boolean direct) {
@@ -133,9 +172,11 @@ public final class TapeConnection {
             this.takes = NOTHING;
             return;
         }
+        if (this.injection != null) this.injection.beforePacket(); // Weft - heavy
         this.dirty = true;
-        // If a plugin has replaced the channel since the packets were sent, they go through the new one, one by one as in Paper.
-        final StockPipeline pipeline = this.pipeline = this.connection.channel == this.channel ? StockPipeline.of(this.connection, this.channel) : null;
+        // Weft - heavy: if somebody has put another channel there since, he gets the packets one by one, as with any task that was added before
+        this.out = this.connection.channel == this.seen ? this.channel : this.connection.channel;
+        final StockPipeline pipeline = this.pipeline = this.out == this.channel ? StockPipeline.of(this.connection, this.channel) : null;
         if (pipeline == null || !pipeline.takesBodies()) {
             this.takes = PACKETS;
             this.collects = pipeline != null && pipeline.collector() != null && pipeline.collector().begin(pipeline.prepender());
@@ -264,7 +305,7 @@ public final class TapeConnection {
     }
 
     private void write(final Packet<?> packet) {
-        this.connection.weft$write(packet);
+        this.connection.weft$write(this.out, packet); // Weft - heavy: not into the proxy, which would ask again
     }
 
     private void writeBody(final ByteBuf body) {
@@ -285,6 +326,7 @@ public final class TapeConnection {
     void flush() {
         this.dirty = false;
         if (this.connection.isConnected()) {
+            if (this.injection != null) this.injection.beforeFlush(); // Weft - heavy
             this.channel.flush();
         }
     }

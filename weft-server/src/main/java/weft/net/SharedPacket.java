@@ -16,6 +16,7 @@ import java.util.Set;
 import javax.annotation.Nullable;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketEncoder;
 import net.minecraft.network.ProtocolInfo;
@@ -34,6 +35,7 @@ import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveMinecartPacket;
@@ -190,6 +192,9 @@ final class SharedPacket {
                 }
             }
             return true;
+        }
+        if (packet.getClass() == ClientboundLevelParticlesPacket.class) { // Weft - heavy
+            return !(((ClientboundLevelParticlesPacket) packet).getParticle() instanceof ItemParticleOption);
         }
         if (packet.getClass() != ClientboundSetEntityDataPacket.class) {
             return TYPES.contains(packet.getClass());

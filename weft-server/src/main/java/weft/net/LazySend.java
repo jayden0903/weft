@@ -42,13 +42,6 @@ public final class LazySend {
      * @param wake   whether the loop has to start on it now. Always if the calling thread is not the one that ticks the player
      */
     public void execute(final Channel channel, @Nullable final Packet<?> packet, final boolean wake, final Runnable task) {
-        if (weft.Weft.VERIFY && task instanceof final Ordered ordered && !StockPipeline.isStockChannel(channel)) {
-            // ProtocolLib finds the packet in the fields of the task: with a check around it the plugin would not hear the packet
-            --this.sent;
-            if (weft.lane.PluginCount.ON) weft.lane.PluginCount.hand(channel, ordered.task); else // Weft - lane - count what plugins do
-            channel.eventLoop().execute(ordered.task);
-            return;
-        }
         if (wake || !SWITCH.on() || !this.mayDelay(channel, packet)) {
             if (weft.lane.PluginCount.ON) weft.lane.PluginCount.hand(channel, task); else // Weft - lane - count what plugins do
             channel.eventLoop().execute(task);
@@ -96,30 +89,34 @@ public final class LazySend {
         return ++this.sent;
     }
 
+    // Weft start - heavy
+    private boolean gaps; // a plugin may drop packets on the way to the event loop
+
+    /** Verify mode, the thread that ticks the player: the same for {@link #writtenIfNumbered}. */
+    public int numberFor(final boolean gaps) {
+        this.gaps |= gaps;
+        weft.compat.protocollib.Round.interrupt(); // what is on its way there comes first and has the smaller number
+        return this.number();
+    }
+
+    public void writtenIfNumbered(final int number) {
+        if (number != 0) {
+            this.written(number);
+        }
+    }
+    // Weft end - heavy
+
     /** Verify mode, event loop: this packet is written now, which must happen in the order in which they were sent. */
     void written(final int number) {
-        ++this.written;
+        this.written = this.gaps && number > this.written ? number : this.written + 1; // Weft - heavy: gaps
         Verify.check("lazysend.order", this.written == number, () -> "packet " + number + " is written as number " + this.written);
-    }
-
-    /** Verify mode: the task that writes a packet, with a check of the order if the thread sends it that ticks the player. */
-    public Runnable verifyOrder(final Runnable task) {
-        return new Ordered(this, this.number(), task);
-    }
-
-    private record Ordered(LazySend sender, int number, Runnable task) implements Runnable {
-        @Override
-        public void run() {
-            this.sender.written(this.number);
-            this.task.run();
-        }
     }
 
     /** Verify mode, main thread: a flush must find every packet sent before it already written. */
     public Runnable verifyFlush(final Runnable flush) {
         final int expected = this.sent;
         return () -> {
-            Verify.check("lazysend.flush", this.written - expected >= 0, () -> (expected - this.written) + " packets missing at the flush");
+            Verify.check("lazysend.flush", this.gaps || this.written - expected >= 0, () -> (expected - this.written) + " packets missing at the flush");
             flush.run();
         };
     }
