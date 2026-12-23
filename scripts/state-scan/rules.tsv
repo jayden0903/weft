@@ -320,3 +320,20 @@ locked	LootPoolSingletonContainer	lastLuck|lastWeight	one remembered weight, not
 start	net/minecraft/world/level/storage/loot/*|net/minecraft/world/level/validation/*	*	tables are finished before others see them; builders belong to one
 start	org/bukkit/craftbukkit/*	*	filled while the server starts
 start	io/papermc/paper/*	*	filled while the server starts, or made by a call for itself
+
+# ---- faster methods for a known Skript: weft.compat, weft.skript. Scripts run on the server thread, also those that hear an event of an area thread (weft.lane.Lane), so areas add no thread here.
+# The other threads are Skript's own: asynchronous events and tasks, and the thread that saves variables
+locked	weft/compat/ClassPatches	plan	made once per plugin object under the lock of the class, volatile, and never changed afterwards
+start	weft/skript/Names	keepEmptyEnd	before the first class of Skript is defined
+locked	weft/skript/Changes	*	counted under Skript's lock for global variables, read under the same lock
+safe	weft/skript/Name	*	only used under Skript's lock for global variables. Several readers may write these at the same time, each writes what is right; a Place has only final fields
+safe	weft/skript/Names	names	a ConcurrentHashMap
+locked	weft/skript/PerClass	USED|slots	under the lock of USED
+safe	weft/skript/PerClass$Slot	value	two who ask at the same time work out the same. Lists and arrays are written with a release, the rest has only final fields
+turn	weft/skript/code/*ScriptFunction	returnValueSet|returnValues|returnKeys	of Skript: a ThreadLocal
+safe	weft/skript/code/*VariableString	weft$names	volatile, the same names whoever makes them
+safe	weft/skript/code/*SerializedVariable	weft$raw	written before the change goes into the queue of the thread that saves
+safe	weft/skript/code/*Variables	localVariables|changeQueue|saveQueue	of Skript: collections for several threads. The queue of changes and the last change by name change together under the lock of weft$lastChange
+locked	weft/skript/code/*VariablesMap	*	the global one under Skript's lock for global variables; the one of an event belongs to the thread that runs its triggers
+safe	weft/skript/code/*Yggdrasil	weft$serializable	see PerClass
+safe	weft/skript/code/*Arithmetics|weft/skript/code/*Comparators|weft/skript/code/*Converters	*	PerTypes: arrays that are replaced under a lock and written with a release; weft$byLeft is volatile
