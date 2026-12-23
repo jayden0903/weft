@@ -13,7 +13,7 @@
  import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
  import java.util.ArrayList;
  import java.util.Collection;
-@@ -32,11 +_,26 @@
+@@ -32,11 +_,36 @@
      public static final String HIDDEN_SCORE_PREFIX = "#";
      private static final Logger LOGGER = LogUtils.getLogger();
      private final Object2ObjectMap<String, Objective> objectivesByName = new Object2ObjectOpenHashMap<>(16, 0.5F);
@@ -39,15 +39,31 @@
 +        this.objectivesByCriteria = copy;
 +    }
 +    // Weft end - state
++
++    // Weft start - boards by criterion
++    /** Not null if the board is asked when a player counts something, see weft.player.BoardIndex. */
++    @Nullable
++    public volatile weft.player.BoardIndex.Entry weft$entry;
++
++    public java.util.Set<ObjectiveCriteria> weft$criteria() {
++        return this.objectivesByCriteria.keySet();
++    }
++    // Weft end - boards by criterion
  
      @Nullable
      public Objective getObjective(@Nullable String name) {
-@@ -55,7 +_,7 @@
+@@ -55,7 +_,13 @@
              throw new IllegalArgumentException("An objective with the name '" + name + "' already exists!");
          } else {
              Objective objective = new Objective(this, name, criteria, displayName, renderType, displayAutoUpdate, numberFormat);
 -            this.objectivesByCriteria.computeIfAbsent(criteria, object -> Lists.newArrayList()).add(objective);
++            // Weft start - boards by criterion
++            final boolean weftFirst = !this.objectivesByCriteria.containsKey(criteria);
 +            this.weft$byCriteria(criteria, list -> list.add(objective)); // Weft - state
++            if (weftFirst && this.weft$entry != null) {
++                weft.player.BoardIndex.add(criteria, this.weft$entry);
++            }
++            // Weft end - boards by criterion
              this.objectivesByName.put(name, objective);
              this.onObjectiveAdded(objective);
              return objective;

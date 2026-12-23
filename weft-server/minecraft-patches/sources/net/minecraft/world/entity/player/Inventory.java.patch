@@ -1,0 +1,36 @@
+--- a/net/minecraft/world/entity/player/Inventory.java
++++ b/net/minecraft/world/entity/player/Inventory.java
+@@ -28,9 +_,13 @@
+     public static final int SELECTION_SIZE = 9;
+     public static final int SLOT_OFFHAND = 40;
+     public static final int NOT_FOUND_INDEX = -1;
+-    public final NonNullList<ItemStack> items = NonNullList.withSize(36, ItemStack.EMPTY);
+-    public final NonNullList<ItemStack> armor = NonNullList.withSize(4, ItemStack.EMPTY);
+-    public final NonNullList<ItemStack> offhand = NonNullList.withSize(1, ItemStack.EMPTY);
++    // Weft start - baggage
++    @javax.annotation.Nullable
++    public final weft.player.Baggage weft$baggage = weft.player.Baggage.of(this);
++    public final NonNullList<ItemStack> items = weft.player.Baggage.items(this.weft$baggage, 36);
++    public final NonNullList<ItemStack> armor = weft.player.Baggage.items(this.weft$baggage, 4);
++    public final NonNullList<ItemStack> offhand = weft.player.Baggage.items(this.weft$baggage, 1);
++    // Weft end - baggage
+     public final List<NonNullList<ItemStack>> compartments = ImmutableList.of(this.items, this.armor, this.offhand);
+     public int selected;
+     public final Player player;
+@@ -281,6 +_,16 @@
+     }
+ 
+     public void tick() {
++        // Weft start - baggage
++        if (this.weft$baggage != null) this.weft$baggage.age();
++        if (!weft.player.Baggage.mayHave(this, weft.player.Baggage.TICKED)) {
++            if (weft.Weft.VERIFY) {
++                weft.Verify.check("baggage.ticked", this.compartments.stream().flatMap(java.util.List::stream).allMatch(stack -> stack.isEmpty() || stack.getPopTime() == 0
++                    && !(stack.getItem() instanceof net.minecraft.world.item.MapItem) && !(stack.getItem() instanceof net.minecraft.world.item.CompassItem)), this.player::toString);
++            }
++            return;
++        }
++        // Weft end - baggage
+         for (NonNullList<ItemStack> list : this.compartments) {
+             for (int i = 0; i < list.size(); i++) {
+                 if (!list.get(i).isEmpty()) {

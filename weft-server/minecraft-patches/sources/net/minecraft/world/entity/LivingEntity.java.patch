@@ -159,7 +159,7 @@
          }
  
          if (this.level() instanceof ServerLevel serverLevel) {
-+            if (!weft.entity.Equipment.isNothing(this)) // Weft - equipment
++            if (!weft.entity.Equipment.isNothing(this) && this.weft$mayTickEnchantments()) // Weft - equipment
              EnchantmentHelper.tickEffects(serverLevel, this);
          }
  
@@ -614,7 +614,7 @@
      }
  
      private Vec3 handleRelativeFrictionAndCalculateMovement(Vec3 deltaMovement, float friction) {
-@@ -3217,11 +_,43 @@
+@@ -3217,11 +_,62 @@
              this.refreshDimensions();
          }
  
@@ -638,11 +638,29 @@
 +    protected boolean weft$carriesNothing() {
 +        return false;
 +    }
++
++    /** False if no enchantment that the entity wears has anything to do in a tick. */
++    protected boolean weft$mayTickEnchantments() {
++        return true;
++    }
++
++    /** Whether nothing that the entity wears was changed since it was compared. */
++    protected boolean weft$equipmentRests() {
++        return false;
++    }
++
++    /** The equipment is the same as in the tick before. */
++    protected void weft$equipmentCompared() {
++    }
++
++    /** The equipment is not the same as in the tick before. */
++    protected void weft$equipmentChanged() {
++    }
 +    // Weft end - equipment
  
      public void detectEquipmentUpdatesPublic() { // CraftBukkit
 +        // Weft start - equipment
-+        final boolean weftNothing = weft.entity.Equipment.isNothing(this);
++        final boolean weftNothing = weft.entity.Equipment.isNothing(this) || this.weft$equipment != weft.entity.Equipment.UNKNOWN && this.weft$equipmentRests();
 +        if (weftNothing && !weft.Weft.VERIFY) {
 +            return;
 +        }
@@ -650,6 +668,7 @@
          Map<EquipmentSlot, ItemStack> map = this.collectEquipmentChanges();
 +        // Weft start - equipment
 +        if (weftNothing) weft.Verify.check("equipment.changes", map == null, this::toString);
++        if (map == null) this.weft$equipmentCompared(); else this.weft$equipmentChanged();
 +        if (map == null && this.weft$equipment == weft.entity.Equipment.UNKNOWN && weft.entity.Equipment.SWITCH.enabled()) {
 +            this.weft$equipment = this.weft$carriesNothing() && this.lastBodyItemStack == ItemStack.EMPTY
 +                && weft.entity.Equipment.isNothing(this.lastHandItemStacks) && weft.entity.Equipment.isNothing(this.lastArmorItemStacks)

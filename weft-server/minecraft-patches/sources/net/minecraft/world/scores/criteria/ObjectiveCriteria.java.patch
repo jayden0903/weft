@@ -9,3 +9,15 @@
      public static final ObjectiveCriteria DUMMY = registerCustom("dummy");
      public static final ObjectiveCriteria TRIGGER = registerCustom("trigger");
      public static final ObjectiveCriteria DEATH_COUNT = registerCustom("deathCount");
+@@ -61,6 +_,11 @@
+         registerCustom("killedByTeam." + ChatFormatting.YELLOW.getName()),
+         registerCustom("killedByTeam." + ChatFormatting.WHITE.getName())
+     };
++    // Weft start - boards by criterion
++    /** The boards that count this, null for none. Replaced as a whole. */
++    @javax.annotation.Nullable
++    public volatile weft.player.BoardIndex.Entry[] weft$boards;
++    // Weft end - boards by criterion
+     private final String name;
+     private final boolean readOnly;
+     private final ObjectiveCriteria.RenderType renderType;

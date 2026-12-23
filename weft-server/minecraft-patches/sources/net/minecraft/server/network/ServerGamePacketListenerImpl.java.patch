@@ -9,6 +9,111 @@
              final List<String> pageList = packet.pages();
              long byteTotal = 0;
              final int maxBookPageSize = pageMax.intValue();
+@@ -1409,6 +_,7 @@
+                             d4 = d1 - this.lastGoodY; // Paper - diff on change, used for checking large move vectors above
+                             d5 = d2 - this.lastGoodZ; // Paper - diff on change, used for checking large move vectors above
+                             boolean flag = d4 > 0.0;
++                            if (weft$MOVES.on() && this.player.onGround() && !packet.isOnGround() && flag && com.destroystokyo.paper.event.player.PlayerJumpEvent.getHandlerList().getRegisteredListeners().length == 0) this.player.jumpFromGround(); else // Weft - moves; nobody wants to hear of it
+                             if (this.player.onGround() && !packet.isOnGround() && flag) {
+                                 // Paper start - Add PlayerJumpEvent
+                                 org.bukkit.entity.Player player = this.getCraftPlayer();
+@@ -1496,6 +_,14 @@
+                             }
+                             if (!teleportBack) {
+                                 // Paper end - Add fail move event
++                                // Weft start - moves
++                                if (weft$MOVES.on() && PlayerMoveEvent.getHandlerList().getRegisteredListeners().length == 0) {
++                                    if (!this.weft$noteMove(packet, prevX, prevY, prevZ, prevYaw, prevPitch)) {
++                                        this.player.absMoveTo(prevX, prevY, prevZ, prevYaw, prevPitch);
++                                        return;
++                                    }
++                                } else {
++                                // Weft end - moves
+                                 // CraftBukkit start - fire PlayerMoveEvent
+                                 // Reset to old location first
+                                 this.player.absMoveTo(prevX, prevY, prevZ, prevYaw, prevPitch);
+@@ -1564,6 +_,7 @@
+                                 }
+                                 // CraftBukkit end
+                                 this.player.absMoveTo(d, d1, d2, f, f1);
++                                } // Weft - moves
+                                 boolean isAutoSpinAttack = this.player.isAutoSpinAttack();
+                                 this.clientIsFloating = verticalDelta >= -0.03125 // Paper - Decompile fix
+                                     && !flag1
+@@ -1608,6 +_,54 @@
+         }
+     }
+ 
++    // Weft start - moves
++    private static final weft.Switch weft$MOVES = weft.Switch.of("moves", true);
++
++    /**
++     * What is left of the event for a move when nobody listens: the place from which the next event would start. The
++     * original puts the player back to the old place for the time of the event, which nobody can see then.
++     *
++     * @return false for the one move after a teleport that the original drops
++     */
++    private boolean weft$noteMove(ServerboundMovePlayerPacket packet, double prevX, double prevY, double prevZ, float prevYaw, float rawPitch) { // the yaw as it is: getLocation has the yaw of the head, which absRotateTo does not bring below 360
++        final float prevPitch = Mth.clamp(rawPitch, -90.0F, 90.0F) % 360.0F;
++        if (!this.hasMoved) {
++            this.lastPosX = prevX;
++            this.lastPosY = prevY;
++            this.lastPosZ = prevZ;
++            this.lastYaw = prevYaw;
++            this.lastPitch = rawPitch;
++            this.hasMoved = true;
++        }
++        final double x = packet.hasPos ? packet.x : prevX;
++        final double y = packet.hasPos ? packet.y : prevY;
++        final double z = packet.hasPos ? packet.z : prevZ;
++        final float yaw = packet.hasRot ? packet.yRot : prevYaw;
++        final float pitch = packet.hasRot ? packet.xRot : prevPitch;
++        final double delta = Math.pow(this.lastPosX - x, 2) + Math.pow(this.lastPosY - y, 2) + Math.pow(this.lastPosZ - z, 2);
++        final float deltaAngle = Math.abs(this.lastYaw - yaw) + Math.abs(this.lastPitch - pitch);
++        if ((delta > 1f / 256 || deltaAngle > 10f) && !this.player.isImmobile()) {
++            // like Location.equals
++            final boolean elsewhere = this.justTeleported && (
++                Double.doubleToLongBits(this.lastPosX) != Double.doubleToLongBits(prevX)
++                    || Double.doubleToLongBits(this.lastPosY) != Double.doubleToLongBits(prevY)
++                    || Double.doubleToLongBits(this.lastPosZ) != Double.doubleToLongBits(prevZ)
++                    || Float.floatToIntBits(this.lastYaw) != Float.floatToIntBits(prevYaw)
++                    || Float.floatToIntBits(this.lastPitch) != Float.floatToIntBits(prevPitch));
++            this.lastPosX = x;
++            this.lastPosY = y;
++            this.lastPosZ = z;
++            this.lastYaw = yaw;
++            this.lastPitch = pitch;
++            if (elsewhere) {
++                this.justTeleported = false;
++                return false;
++            }
++        }
++        return true;
++    }
++    // Weft end - moves
++
+     private boolean shouldCheckPlayerMovement(boolean isElytraMovement) {
+         if (this.isSingleplayerOwner()) {
+             return false;
+@@ -1643,6 +_,10 @@
+ 
+     // Paper start - optimise out extra getCubes
+     private boolean hasNewCollision(final ServerLevel level, final Entity entity, final AABB oldBox, final AABB newBox) {
++        // Weft start - moves
++        final boolean weftFree = weft$MOVES.on() && !ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isCollidingWithBorder(level.getWorldBorder(), newBox) && weft.entity.Surroundings.fits(entity, newBox);
++        if (weftFree && !weft.Weft.VERIFY) return false;
++        // Weft end - moves
+         final List<AABB> collisionsBB = new java.util.ArrayList<>();
+         final List<VoxelShape> collisionsVoxel = new java.util.ArrayList<>();
+         ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getCollisions(
+@@ -1650,6 +_,7 @@
+             ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_COLLIDE_WITH_UNLOADED_CHUNKS | ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER,
+             null, null
+         );
++        if (weftFree) weft.Verify.check("moves.collision", collisionsBB.isEmpty() && collisionsVoxel.isEmpty(), () -> entity + " " + newBox); // Weft - moves
+ 
+         for (int i = 0, len = collisionsBB.size(); i < len; ++i) {
+             final AABB box = collisionsBB.get(i);
 @@ -1737,6 +_,7 @@
      }
  
@@ -26,6 +131,22 @@
                  org.spigotmc.AsyncCatcher.catchOp("Asynchronous player chat is not allowed here");
              }
              final ChatProcessor cp = new ChatProcessor(this.server, this.player, original, async);
+@@ -2541,6 +_,7 @@
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.serverLevel());
+         if (this.player.isImmobile()) return; // CraftBukkit
+         this.player.resetLastActionTime();
++        if (!weft$MOVES.on() || org.bukkit.event.player.PlayerInteractEvent.getHandlerList().getRegisteredListeners().length != 0) { // Weft - moves; nobody wants to hear of it
+         // CraftBukkit start - Raytrace to look for 'rogue armswings'
+         float f1 = this.player.getXRot();
+         float f2 = this.player.getYRot();
+@@ -2566,6 +_,7 @@
+                 CraftEventFactory.callPlayerInteractEvent(this.player, Action.LEFT_CLICK_AIR, this.player.getInventory().getSelected(), InteractionHand.MAIN_HAND);
+             }
+         } // Paper end - Call interact event
++        } // Weft - moves
+ 
+         // Arm swing animation
+         io.papermc.paper.event.player.PlayerArmSwingEvent event = new io.papermc.paper.event.player.PlayerArmSwingEvent(this.getCraftPlayer(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(packet.getHand())); // Paper - Add PlayerArmSwingEvent
 @@ -3294,7 +_,7 @@
      @Override
      public void handlePlaceRecipe(ServerboundPlaceRecipePacket packet) {

@@ -1,0 +1,10 @@
+--- a/net/minecraft/stats/Stat.java
++++ b/net/minecraft/stats/Stat.java
+@@ -16,6 +_,7 @@
+     private final StatFormatter formatter;
+     private final T value;
+     private final StatType<T> type;
++    int weft$clock = -1; // Weft - count without a search: the index in Stats.weft$CLOCKS
+ 
+     protected Stat(StatType<T> type, T value, StatFormatter formatter) {
+         super(buildName(type, value));

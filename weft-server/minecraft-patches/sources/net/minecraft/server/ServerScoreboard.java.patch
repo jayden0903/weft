@@ -9,3 +9,75 @@
      private final List<Runnable> dirtyListeners = Lists.newArrayList();
  
      public ServerScoreboard(MinecraftServer server) {
+@@ -232,7 +_,7 @@
+     public void startTrackingObjective(Objective objective) {
+         List<Packet<?>> startTrackingPackets = this.getStartTrackingPackets(objective);
+ 
+-        for (ServerPlayer serverPlayer : this.server.getPlayerList().getPlayers()) {
++        for (ServerPlayer serverPlayer : this.weft$viewers()) { // Weft - only ask those who see the board
+             if (serverPlayer.getBukkitEntity().getScoreboard().getHandle() != this) continue; // CraftBukkit - Only players on this board
+             for (Packet<?> packet : startTrackingPackets) {
+                 serverPlayer.connection.send(packet);
+@@ -258,7 +_,7 @@
+     public void stopTrackingObjective(Objective objective) {
+         List<Packet<?>> stopTrackingPackets = this.getStopTrackingPackets(objective);
+ 
+-        for (ServerPlayer serverPlayer : this.server.getPlayerList().getPlayers()) {
++        for (ServerPlayer serverPlayer : this.weft$viewers()) { // Weft - only ask those who see the board
+             if (serverPlayer.getBukkitEntity().getScoreboard().getHandle() != this) continue; // CraftBukkit - Only players on this board
+             for (Packet<?> packet : stopTrackingPackets) {
+                 serverPlayer.connection.send(packet);
+@@ -294,9 +_,52 @@
+         return this.createData().load(tag, registries);
+     }
+ 
++    // Weft start - only ask those who see the board
++    private static final weft.Switch weft$SWITCH = weft.Switch.of("boardviewers", true);
++    /** The players for whom a plugin has chosen this board. Not used for the server's own one, which everybody else sees. */
++    private volatile org.bukkit.craftbukkit.entity.CraftPlayer[] weft$chosenBy = {}; // replaced as a whole, plugins choose boards on other threads as well
++
++    /** A plugin has chosen this board for the player, or not any more. */
++    public synchronized void weft$choose(final org.bukkit.craftbukkit.entity.CraftPlayer player, final boolean chosen) {
++        final List<org.bukkit.craftbukkit.entity.CraftPlayer> players = new java.util.ArrayList<>(List.of(this.weft$chosenBy));
++        players.remove(player);
++        if (chosen) players.add(player);
++        this.weft$chosenBy = players.toArray(new org.bukkit.craftbukkit.entity.CraftPlayer[0]);
++    }
++
++    /** At least all players who see this board, of those in the player list. */
++    private List<ServerPlayer> weft$viewers() {
++        final net.minecraft.server.players.PlayerList list = this.server.getPlayerList();
++        final org.bukkit.craftbukkit.entity.CraftPlayer[] chosenBy = this.weft$chosenBy;
++        // On other threads, where plugins write scores as well, only the list itself is safe. If most players see the board, to look each of them up costs more than to ask everybody.
++        if (!weft$SWITCH.on() || this == this.server.getScoreboard() || chosenBy.length > 1 && chosenBy.length >= list.players.size() / 2 || !this.server.isSameThread()) {
++            return list.players;
++        }
++        List<ServerPlayer> viewers = List.of();
++        for (final org.bukkit.craftbukkit.entity.CraftPlayer player : chosenBy) {
++            // The object can be from an earlier visit of the same player.
++            final ServerPlayer viewer = list.getPlayer(player.getUniqueId());
++            if (viewer != null && list.weft$contains(viewer)) {
++                if (chosenBy.length == 1) {
++                    viewers = List.of(viewer);
++                } else {
++                    if (viewers.isEmpty()) viewers = new java.util.ArrayList<>(chosenBy.length);
++                    viewers.add(viewer);
++                }
++            }
++        }
++        if (weft.Weft.VERIFY) {
++            final List<ServerPlayer> found = viewers;
++            final List<ServerPlayer> expected = list.players.stream().filter(player -> player.getBukkitEntity().getScoreboard().getHandle() == this).toList();
++            weft.Verify.check("boardviewers", found.size() == expected.size() && found.containsAll(expected), () -> found + " " + expected);
++        }
++        return viewers;
++    }
++    // Weft end - only ask those who see the board
++
+     // CraftBukkit start - Send to players
+     private void broadcastAll(Packet<?> packet) {
+-        for (ServerPlayer serverPlayer : this.server.getPlayerList().players) {
++        for (ServerPlayer serverPlayer : this.weft$viewers()) { // Weft - only ask those who see the board
+             if (serverPlayer.getBukkitEntity().getScoreboard().getHandle() == this) {
+                 serverPlayer.connection.send(packet);
+             }

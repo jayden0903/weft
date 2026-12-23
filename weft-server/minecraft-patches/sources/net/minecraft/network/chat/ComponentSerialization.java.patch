@@ -1,0 +1,31 @@
+--- a/net/minecraft/network/chat/ComponentSerialization.java
++++ b/net/minecraft/network/chat/ComponentSerialization.java
+@@ -54,6 +_,28 @@
+ 
+             @Override
+             public void encode(RegistryFriendlyByteBuf registryFriendlyByteBuf, Component object) {
++                // Weft start - texts for many players
++                if (object instanceof final io.papermc.paper.adventure.AdventureComponent wrapper && weft.net.TextBytes.SWITCH.on()) {
++                    final net.kyori.adventure.text.Component text = wrapper.adventure$component();
++                    final byte[] bytes = weft.net.TextBytes.get(text);
++                    if (bytes != null && !weft.Weft.VERIFY) {
++                        registryFriendlyByteBuf.writeBytes(bytes);
++                        return;
++                    }
++                    final int start = registryFriendlyByteBuf.writerIndex();
++                    this.weft$encode(registryFriendlyByteBuf, object);
++                    if (bytes != null) {
++                        weft.net.TextBytes.verify(text, bytes, registryFriendlyByteBuf, start);
++                    } else {
++                        weft.net.TextBytes.put(text, registryFriendlyByteBuf, start);
++                    }
++                    return;
++                }
++                this.weft$encode(registryFriendlyByteBuf, object);
++            }
++
++            private void weft$encode(RegistryFriendlyByteBuf registryFriendlyByteBuf, Component object) {
++                // Weft end - texts for many players
+                 RegistryOps<net.minecraft.nbt.Tag> registryOps = registryFriendlyByteBuf.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+                 net.minecraft.nbt.Tag tag = (DONT_RENDER_TRANSLATABLES.get() ? CODEC : ComponentSerialization.localizedCodec(registryFriendlyByteBuf.adventure$locale))
+                     .encodeStart(registryOps, object).getOrThrow(error -> new io.netty.handler.codec.EncoderException("Failed to encode: " + error + " " + object));

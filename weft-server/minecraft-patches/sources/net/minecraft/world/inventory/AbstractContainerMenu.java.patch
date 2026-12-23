@@ -1,8 +1,44 @@
 --- a/net/minecraft/world/inventory/AbstractContainerMenu.java
 +++ b/net/minecraft/world/inventory/AbstractContainerMenu.java
-@@ -226,9 +_,16 @@
+@@ -47,11 +_,16 @@
+     public static final int CARRIED_SLOT_SIZE = Integer.MAX_VALUE;
+     public static final int SLOTS_PER_ROW = 9;
+     public static final int SLOT_SIZE = 18;
+-    public NonNullList<ItemStack> lastSlots = NonNullList.create();
+-    public NonNullList<Slot> slots = NonNullList.create();
++    // Weft start - baggage
++    /** Only in the menu that every player has, see weft.player.Baggage. */
++    @Nullable
++    protected Inventory weft$inventory;
++    public NonNullList<ItemStack> lastSlots = weft.player.Baggage.list();
++    public NonNullList<Slot> slots = weft.player.Baggage.list();
++    // Weft end - baggage
+     public List<DataSlot> dataSlots = Lists.newArrayList();
+     private ItemStack carried = ItemStack.EMPTY;
+-    public NonNullList<ItemStack> remoteSlots = NonNullList.create();
++    public NonNullList<ItemStack> remoteSlots = weft.player.Baggage.list(); // Weft - baggage
+     public IntList remoteDataSlots = new IntArrayList();
+     private ItemStack remoteCarried = ItemStack.EMPTY;
+     private int stateId;
+@@ -224,13 +_,34 @@
+     }
+ 
      public void broadcastChanges() {
-         for (int i = 0; i < this.slots.size(); i++) {
+-        for (int i = 0; i < this.slots.size(); i++) {
++        // Weft start - baggage
++        final weft.player.Baggage baggage = this.weft$inventory != null && weft.player.Baggage.SWITCH.on() ? this.weft$inventory.weft$baggage : null;
++        final boolean rests = baggage != null && baggage.menuRests();
++        if (rests && weft.Weft.VERIFY) {
++            for (int i = 0; i < this.slots.size(); i++) {
++                final int slot = i;
++                weft.Verify.check("baggage.menu", (baggage.loose() >> i & 1L) != 0L || this.weft$isQuiet(i, this.slots.get(i).getItem()),
++                    () -> this.weft$inventory.player + " " + slot + " " + this.slots.get(slot).getItem());
++            }
++        }
++        final int changes = baggage != null ? baggage.changes : 0;
++        final boolean claimed = baggage != null && !rests && baggage.claim((InventoryMenu)this, this.weft$inventory);
++        for (int i = rests ? Long.numberOfTrailingZeros(baggage.loose()) : 0; i < this.slots.size(); i = rests && baggage.menuRests() ? weft$next(baggage.loose(), i) : i + 1) { // a listener for one slot can change the next one
++            // Weft end - baggage
              ItemStack item = this.slots.get(i).getItem();
 +            // Weft start - quiet slots
 +            final boolean quiet = weft$QUIET_SLOTS.on() && this.weft$isQuiet(i, item);
@@ -16,11 +52,21 @@
 +            if (quiet) weft.Verify.check("quietslots", this.lastSlots.get(i) == last && this.remoteSlots.get(i) == remote, item::toString); // Weft - quiet slots
          }
  
++        if (claimed && !this.suppressRemoteUpdates) baggage.menuCompared((InventoryMenu)this, changes); // Weft - baggage
          this.synchronizeCarriedToRemote();
-@@ -243,6 +_,15 @@
+ 
+         for (int i = 0; i < this.dataSlots.size(); i++) {
+@@ -243,6 +_,22 @@
              this.synchronizeDataSlotToRemote(i, i1);
          }
      }
++
++    // Weft start - baggage
++    /** The next bit after this one, 64 for none. */
++    private static int weft$next(final long bits, final int bit) {
++        return bit >= 63 ? 64 : Long.numberOfTrailingZeros(bits & -2L << bit);
++    }
++    // Weft end - baggage
 +
 +    // Weft start - quiet slots
 +    private static final weft.Switch weft$QUIET_SLOTS = weft.Switch.of("quietslots", true);

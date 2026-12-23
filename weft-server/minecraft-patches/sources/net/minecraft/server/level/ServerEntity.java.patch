@@ -69,18 +69,22 @@
          // Paper start - optimise collisions
          if (((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)this.entity).moonrise$isHardColliding()) {
              this.teleportDelay = 9999;
-@@ -124,6 +_,7 @@
+@@ -124,14 +_,19 @@
                  MapId mapId = itemFrame.cachedMapId; // Paper - Perf: Cache map ids on item frames
                  MapItemSavedData savedData = MapItem.getSavedData(mapId, this.level);
                  if (savedData != null) {
 +                    weft.net.TrackerBatch.interrupt(); // Weft - one task per player for tracker packets; map renderers of plugins will run
++                    savedData.weft$beginFrame(item); // Weft - one pass over the holders for all viewers of a framed map
                      for (final net.minecraft.server.network.ServerPlayerConnection connection : this.trackedPlayers) { // Paper
                          final ServerPlayer serverPlayer = connection.getPlayer(); // Paper
                          savedData.tickCarriedBy(serverPlayer, item);
-@@ -132,6 +_,7 @@
+                         Packet<?> updatePacket = savedData.getUpdatePacket(mapId, serverPlayer);
+                         if (updatePacket != null) {
++                            if (serverPlayer.connection.getClass() != net.minecraft.server.network.ServerGamePacketListenerImpl.class) savedData.weft$foreignCode(); // Weft - one pass over the holders for all viewers of a framed map
                              serverPlayer.connection.send(updatePacket);
                          }
                      }
++                    savedData.weft$endFrame(); // Weft - one pass over the holders for all viewers of a framed map
 +                    this.level.getChunkSource().chunkMap.weft$view.foreignCode(); // Weft - skip unchanged viewers; map renderers of plugins have run
                  }
              }

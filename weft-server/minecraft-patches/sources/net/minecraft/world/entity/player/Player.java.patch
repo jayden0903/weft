@@ -1,0 +1,148 @@
+--- a/net/minecraft/world/entity/player/Player.java
++++ b/net/minecraft/world/entity/player/Player.java
+@@ -304,18 +_,18 @@
+         this.moveCloak();
+         if (this instanceof ServerPlayer serverPlayer) {
+             this.foodData.tick(serverPlayer);
+-            this.awardStat(Stats.PLAY_TIME);
+-            this.awardStat(Stats.TOTAL_WORLD_TIME);
++            this.weft$awardClock(0, Stats.PLAY_TIME); // Weft - count without a search
++            this.weft$awardClock(1, Stats.TOTAL_WORLD_TIME); // Weft - count without a search
+             if (this.isAlive()) {
+-                this.awardStat(Stats.TIME_SINCE_DEATH);
++                this.weft$awardClock(2, Stats.TIME_SINCE_DEATH); // Weft - count without a search
+             }
+ 
+             if (this.isDiscrete()) {
+-                this.awardStat(Stats.CROUCH_TIME);
++                this.weft$awardClock(4, Stats.CROUCH_TIME); // Weft - count without a search
+             }
+ 
+             if (!this.isSleeping()) {
+-                this.awardStat(Stats.TIME_SINCE_REST);
++                this.weft$awardClock(3, Stats.TIME_SINCE_REST); // Weft - count without a search
+             }
+         }
+ 
+@@ -328,14 +_,26 @@
+ 
+         this.attackStrengthTicker++;
+         ItemStack mainHandItem = this.getMainHandItem();
++        // Weft start - baggage
++        final weft.player.Baggage baggage = weft.player.Baggage.SWITCH.on() && this.weft$classInfo.serverClass() ? this.inventory.weft$baggage : null;
++        final boolean handRests = baggage != null && baggage.handRests(this.inventory.selected);
++        if (handRests && weft.Weft.VERIFY) weft.Verify.check("baggage.hand", ItemStack.matches(this.lastItemInMainHand, mainHandItem), this::toString);
++        if (!handRests && baggage != null && ItemStack.matches(this.lastItemInMainHand, mainHandItem)) {
++            baggage.handCompared(this.inventory);
++        } else if (!handRests)
++        // Weft end - baggage
+         if (!ItemStack.matches(this.lastItemInMainHand, mainHandItem)) {
+             if (!ItemStack.isSameItem(this.lastItemInMainHand, mainHandItem)) {
+                 this.resetAttackStrengthTicker();
+             }
+ 
+             this.lastItemInMainHand = mainHandItem.copy();
++            if (this.inventory.weft$baggage != null) this.inventory.weft$baggage.handChanged(); // Weft - baggage
+         }
+ 
++        final boolean weftHelmet = this.weft$mayWear(weft.player.Baggage.TURTLE_HELMET); // Weft - baggage
++        if (weft.Weft.VERIFY && !weftHelmet) weft.Verify.check("baggage.helmet", !this.isEquipped(Items.TURTLE_HELMET), this::toString); // Weft - baggage
++        if (weftHelmet) // Weft - baggage
+         if (!this.isEyeInFluid(FluidTags.WATER) && this.isEquipped(Items.TURTLE_HELMET)) {
+             this.turtleHelmetTick();
+         }
+@@ -347,6 +_,44 @@
+         }
+     }
+ 
++    // Weft start - baggage
++    /** Like {@code Baggage.mayHave}. A subclass of a plugin can have its equipment from anywhere. */
++    private boolean weft$mayWear(final int fact) {
++        return !this.weft$classInfo.serverClass() || weft.player.Baggage.mayHave(this.inventory, fact);
++    }
++
++    @Override
++    protected boolean weft$mayTickEnchantments() {
++        final boolean may = this.weft$mayWear(weft.player.Baggage.ENCHANTED);
++        if (!may && weft.Weft.VERIFY) {
++            weft.Verify.check("baggage.enchantments", EquipmentSlot.VALUES.stream().allMatch(slot -> this.getItemBySlot(slot).getEnchantments().keySet().stream()
++                .allMatch(enchantment -> enchantment.value().getEffects(net.minecraft.world.item.enchantment.EnchantmentEffectComponents.TICK).isEmpty())), this::toString);
++        }
++        return may;
++    }
++
++    @Override
++    protected boolean weft$equipmentRests() {
++        final weft.player.Baggage baggage = this.inventory.weft$baggage;
++        return baggage != null && baggage.equipmentRests(this.inventory.selected) && weft.player.Baggage.SWITCH.on();
++    }
++
++    @Override
++    protected void weft$equipmentChanged() {
++        if (this.inventory.weft$baggage != null) {
++            this.inventory.weft$baggage.equipmentChanged();
++        }
++    }
++
++    @Override
++    protected void weft$equipmentCompared() {
++        final weft.player.Baggage baggage = this.inventory.weft$baggage;
++        if (baggage != null && this.weft$classInfo.serverClass() && weft.player.Baggage.SWITCH.on()) {
++            baggage.equipmentCompared(this.inventory);
++        }
++    }
++    // Weft end - baggage
++
+     @Override
+     protected float getMaxHeadRotationRelativeToBody() {
+         return this.isBlocking() ? 15.0F : super.getMaxHeadRotationRelativeToBody();
+@@ -446,7 +_,31 @@
+         this.yCloak += d1 * 0.25;
+     }
+ 
++    // Weft start - pose
++    private static final weft.Switch weft$POSE = weft.Switch.of("poses", true);
++
++    /** Finds the usual pose with one look at the blocks around the player. */
++    private boolean weft$updatePlayerPose() {
++        if (!this.weft$classInfo.serverClass() || !weft$POSE.on() || this.isFallFlying() || this.isSleeping() || this.isSwimming() || this.isAutoSpinAttack()) {
++            return false;
++        }
++        final Pose pose = this.isShiftKeyDown() && !this.abilities.flying ? Pose.CROUCHING : Pose.STANDING;
++        final EntityDimensions dimensions = this.getDimensions(pose);
++        final EntityDimensions least = this.getDimensions(Pose.SWIMMING);
++        // where the player can stand it can also swim, which the original asks first
++        if (dimensions.width() < least.width() || dimensions.height() < least.height() || !weft.entity.Surroundings.fits(this, dimensions.makeBoundingBox(this.position()).deflate(1.0E-7))) {
++            return false;
++        }
++        if (weft.Weft.VERIFY) {
++            weft.Verify.check("poses", this.canPlayerFitWithinBlocksAndEntitiesWhen(Pose.SWIMMING) && this.canPlayerFitWithinBlocksAndEntitiesWhen(pose), () -> this + " " + pose);
++        }
++        this.setPose(pose);
++        return true;
++    }
++    // Weft end - pose
++
+     protected void updatePlayerPose() {
++        if (this.weft$updatePlayerPose()) return; // Weft - pose
+         if (this.canPlayerFitWithinBlocksAndEntitiesWhen(Pose.SWIMMING)) {
+             Pose pose;
+             if (this.isFallFlying()) {
+@@ -1574,6 +_,17 @@
+ 
+     public void displayClientMessage(Component chatComponent, boolean actionBar) {
+     }
++
++    // Weft start - count without a search
++    /** @param clock the index of the statistic in Stats.weft$CLOCKS */
++    private void weft$awardClock(int clock, ResourceLocation statKey) {
++        if (this.weft$classInfo.serverClass() && net.minecraft.stats.ServerStatsCounter.weft$SWITCH.on()) {
++            this.awardStat(Stats.weft$CLOCKS[clock], 1);
++        } else {
++            this.awardStat(statKey);
++        }
++    }
++    // Weft end - count without a search
+ 
+     public void awardStat(ResourceLocation statKey) {
+         this.awardStat(Stats.CUSTOM.get(statKey));

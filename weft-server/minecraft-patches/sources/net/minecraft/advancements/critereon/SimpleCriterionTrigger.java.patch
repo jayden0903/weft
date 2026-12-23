@@ -1,15 +1,26 @@
 --- a/net/minecraft/advancements/critereon/SimpleCriterionTrigger.java
 +++ b/net/minecraft/advancements/critereon/SimpleCriterionTrigger.java
-@@ -19,7 +_,7 @@
+@@ -19,11 +_,13 @@
  
      @Override
      public final void addPlayerListener(PlayerAdvancements playerAdvancements, CriterionTrigger.Listener<T> listener) {
 -        playerAdvancements.criterionData.computeIfAbsent(this, managerx -> Sets.newHashSet()).add(listener); // Paper - fix PlayerAdvancements leak
++        playerAdvancements.weft$asked = -1; // Weft - passive blocks
 +        playerAdvancements.criterionData.computeIfAbsent(this, managerx -> managerx instanceof InventoryChangeTrigger ? (Set) new weft.entity.ItemCriteria.Listeners() : Sets.newHashSet()).add(listener); // Paper - fix PlayerAdvancements leak // Weft - ask only criteria for this item
      }
  
      @Override
-@@ -39,13 +_,20 @@
+     public final void removePlayerListener(PlayerAdvancements playerAdvancements, CriterionTrigger.Listener<T> listener) {
++        playerAdvancements.weft$asked = -1; // Weft - passive blocks
+         Set<CriterionTrigger.Listener<T>> set = (Set) playerAdvancements.criterionData.get(this); // Paper - fix PlayerAdvancements leak
+         if (set != null) {
+             set.remove(listener);
+@@ -35,17 +_,27 @@
+ 
+     @Override
+     public final void removePlayerListeners(PlayerAdvancements playerAdvancements) {
++        playerAdvancements.weft$asked = -1; // Weft - passive blocks
+         playerAdvancements.criterionData.remove(this); // Paper - fix PlayerAdvancements leak
      }
  
      protected void trigger(ServerPlayer player, Predicate<T> testTrigger) {
@@ -27,7 +38,17 @@
              List<CriterionTrigger.Listener<T>> list = null;
  
 -            for (CriterionTrigger.Listener<T> listener : set) {
++            final weft.player.BiomeMemo weftMemo = (Object)this == net.minecraft.advancements.CriteriaTriggers.LOCATION ? weft.player.BiomeMemo.begin() : null; // Weft - one biome for all conditions
++            try { // Weft - one biome for all conditions
 +            for (CriterionTrigger.Listener<T> listener : candidates == null ? set : candidates) { // Weft - ask only criteria for this item
                  T simpleInstance = listener.trigger();
                  if (testTrigger.test(simpleInstance)) {
                      Optional<ContextAwarePredicate> optional = simpleInstance.player();
+@@ -58,6 +_,7 @@
+                     }
+                 }
+             }
++            } finally { if (weftMemo != null) weftMemo.end(); } // Weft - one biome for all conditions
+ 
+             if (list != null) {
+                 for (CriterionTrigger.Listener<T> listenerx : list) {

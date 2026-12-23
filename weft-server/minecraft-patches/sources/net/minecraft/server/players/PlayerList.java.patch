@@ -9,6 +9,60 @@
              // Paper start - Allow using old ender pearl behavior
              if (!thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) {
                  thrownEnderpearl.setRemoved(Entity.RemovalReason.UNLOADED_WITH_PLAYER, org.bukkit.event.entity.EntityRemoveEvent.Cause.PLAYER_QUIT); // CraftBukkit - add Bukkit remove cause
+@@ -883,10 +_,28 @@
+ 
+     public void tick() {
+         if (++this.sendAllPlayerInfoIn > 600) {
++            // Weft start - the same list for everybody who sees everybody
++            List<ClientboundPlayerInfoUpdatePacket.Entry> weftEverybody = null;
++            if (weft$SHARED_PING.on() && this.players.stream().allMatch(player -> player.getBukkitEntity().isVisibleByDefault())) {
++                weftEverybody = new ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), this.players).entries();
++            }
++            // Weft end - the same list for everybody who sees everybody
+             // CraftBukkit start
+             for (int i = 0; i < this.players.size(); ++i) {
+                 final ServerPlayer target = this.players.get(i);
+ 
++                // Weft start - the same list for everybody who sees everybody
++                if (weftEverybody != null && !target.getBukkitEntity().weft$hasHidden()) {
++                    // Every target gets a packet of its own as before: plugins may change it on the way.
++                    final ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), weftEverybody);
++                    if (weft.Weft.VERIFY) {
++                        final List<java.util.UUID> expected = this.players.stream().filter(t -> target.getBukkitEntity().canSee(t.getBukkitEntity())).map(ServerPlayer::getUUID).toList();
++                        weft.Verify.check("sharedping", expected.equals(packet.entries().stream().map(ClientboundPlayerInfoUpdatePacket.Entry::profileId).toList()), target::toString);
++                    }
++                    target.connection.send(packet);
++                    continue;
++                }
++                // Weft end - the same list for everybody who sees everybody
+                 target.connection.send(new ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), com.google.common.collect.Collections2.filter(this.players, t -> target.getBukkitEntity().canSee(t.getBukkitEntity()))));
+             }
+             // CraftBukkit end
+@@ -1216,6 +_,24 @@
+         // Paper end - Configurable player collision
+     }
+ 
++    private static final weft.Switch weft$SHARED_PING = weft.Switch.of("sharedping", true); // Weft - the same list for everybody who sees everybody
++
++    // Weft start - only ask those who see the board
++    /** Whether {@link #players} contains this object. */
++    public boolean weft$contains(ServerPlayer player) {
++        int index = player.weft$listIndex;
++        if (index >= 0 && index < this.players.size() && this.players.get(index) == player) {
++            return true;
++        }
++        index = this.players.size();
++        do {
++            --index;
++        } while (index >= 0 && this.players.get(index) != player);
++        player.weft$listIndex = index;
++        return index >= 0;
++    }
++    // Weft end - only ask those who see the board
++
+     // CraftBukkit start
+     public void broadcastMessage(Component[] iChatBaseComponents) {
+         for (Component component : iChatBaseComponents) {
 @@ -1386,6 +_,7 @@
          // Paper start - API for updating recipes on clients
      }

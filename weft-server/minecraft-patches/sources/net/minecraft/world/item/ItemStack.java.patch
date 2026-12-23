@@ -1,5 +1,33 @@
 --- a/net/minecraft/world/item/ItemStack.java
 +++ b/net/minecraft/world/item/ItemStack.java
+@@ -202,6 +_,27 @@
+     PatchedDataComponentMap components;
+     @Nullable
+     private Entity entityRepresentation;
++    // Weft start - baggage
++    /** Whom to tell when the count, the item or a component changes. */
++    @Nullable
++    private weft.player.Baggage weft$claimedBy;
++
++    public boolean weft$isClaimedBy(weft.player.Baggage baggage) {
++        return this.weft$claimedBy == baggage && this.components.weft$claimedBy == baggage;
++    }
++
++    public void weft$claim(weft.player.Baggage baggage) {
++        if (this.weft$claimedBy != null && this.weft$claimedBy != baggage) {
++            this.weft$claimedBy.changed();
++        }
++        this.weft$claimedBy = baggage;
++        this.components.weft$claimedBy = baggage;
++    }
++
++    public it.unimi.dsi.fastutil.objects.Reference2ObjectMap<DataComponentType<?>, Optional<?>> weft$patch() {
++        return this.components.weft$patch();
++    }
++    // Weft end - baggage
+ 
+     private static DataResult<ItemStack> validateStrict(ItemStack stack) {
+         DataResult<Unit> dataResult = validateComponents(stack.getComponents());
 @@ -388,29 +_,29 @@
              ServerLevel serverLevel = (ServerLevel) context.getLevel();
  
@@ -147,11 +175,29 @@
          this.components.applyPatch(components);
          this.getItem().verifyComponentsAfterLoad(this);
      }
-@@ -1339,6 +_,7 @@
+@@ -1292,6 +_,7 @@
+     @Deprecated
+     public void setItem(Item item) {
+         this.bukkitStack = null; // Paper
++        if (this.weft$claimedBy != null) this.weft$claimedBy.changed(); // Weft - baggage
+         this.item = item;
+         // Paper start - change base component prototype
+         final DataComponentPatch patch = this.getComponentsPatch();
+@@ -1332,6 +_,7 @@
+ 
+     public void setPopTime(int popTime) {
+         this.popTime = popTime;
++        if (this.weft$claimedBy != null) this.weft$claimedBy.changed(); // Weft - baggage
+     }
+ 
+     public int getCount() {
+@@ -1339,7 +_,9 @@
      }
  
      public void setCount(int count) {
 +        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
          this.count = count;
++        if (this.weft$claimedBy != null) this.weft$claimedBy.changed(); // Weft - baggage
      }
  
+     public void limitSize(int maxSize) {

@@ -1,0 +1,15 @@
+--- a/src/main/java/org/bukkit/craftbukkit/scoreboard/CraftScoreboard.java
++++ b/src/main/java/org/bukkit/craftbukkit/scoreboard/CraftScoreboard.java
+@@ -26,6 +_,12 @@
+         this.board = board;
+     }
+ 
++    // Weft start - boards by criterion
++    public Scoreboard weft$handle() {
++        return this.board;
++    }
++    // Weft end - boards by criterion
++
+     @Override
+     public CraftObjective registerNewObjective(String name, String criteria) {
+         return this.registerNewObjective(name, criteria, name);

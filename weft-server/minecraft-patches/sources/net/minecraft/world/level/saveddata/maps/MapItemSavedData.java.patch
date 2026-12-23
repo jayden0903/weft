@@ -51,12 +51,220 @@
          MapItemSavedData mapItemSavedData = new MapItemSavedData(
              this.centerX, this.centerZ, this.scale, this.trackingPosition, this.unlimitedTracking, true, this.dimension
          );
-@@ -265,12 +_,15 @@
+@@ -264,13 +_,223 @@
+         return itemStack -> itemStack == stack || itemStack.is(stack.getItem()) && Objects.equals(mapId, itemStack.get(DataComponents.MAP_ID));
      }
  
++    // Weft start - one pass over the holders for all viewers of a framed map
++    private static final weft.Switch weft$SWITCH = weft.Switch.of("framedmaps", true);
++    /** Counts changes of the decorations. */
++    private int weft$changes;
++    /** The frame whose viewers are being served, null if none. The last three belong to it. */
++    @Nullable
++    private ItemStack weft$frame;
++    @Nullable
++    private Player weft$previous;
++    private int weft$changesSeen;
++    @Nullable
++    private Thread weft$framedBy; // a map can hang in two areas
++
++    /** The viewers of a frame are about to be served one after the other, and only the server's own code runs in between unless {@link #weft$foreignCode} is called. */
++    public synchronized void weft$beginFrame(ItemStack mapStack) {
++        this.weft$framedBy = Thread.currentThread();
++        this.weft$frame = weft$SWITCH.on() && mapStack.isFramed() ? mapStack : null;
++        this.weft$previous = null;
++    }
++
++    public synchronized void weft$endFrame() {
++        if (this.weft$framedBy != Thread.currentThread()) return; // another area has begun one since
++        this.weft$framedBy = null;
++        this.weft$frame = null;
++        this.weft$previous = null;
++    }
++
++    /** Code of a plugin has run and may have changed anything. */
++    public synchronized void weft$foreignCode() {
++        this.weft$previous = null;
++    }
++
++    private static String weft$name(Player player) {
++        return player.weft$classInfo.serverClass() ? player.getGameProfile().getName() : player.getName().getString();
++    }
++
++    /**
++     * What {@link #tickCarriedBy} does for a map in a frame. There, a holder is only dropped when the player is gone, and
++     * the only thing that can happen to the other holders is that they lose their decoration.
++     */
++    private void weft$tickFramed(Player player, ItemStack mapStack) {
++        if (!this.carriedByPlayers.containsKey(player)) {
++            MapItemSavedData.HoldingPlayer holdingPlayer = new MapItemSavedData.HoldingPlayer(player);
++            this.carriedByPlayers.put(player, holdingPlayer);
++            this.carriedBy.add(holdingPlayer);
++        }
++
++        if (!this.decorations.isEmpty()) {
++            String name = weft$name(player);
++            if (this.decorations.containsKey(name) && !player.getInventory().contains(mapMatcher(mapStack))) {
++                this.removeDecoration(name);
++            }
++        }
++
++        final Player previous = this.weft$previous;
++        if (previous != null && !player.isRemoved()) {
++            // All others were looked at for the viewer before, who was left out as the viewer itself.
++            this.weft$hide(previous, player);
++        } else {
++            boolean dropped = false;
++            for (int i = 0; i < this.carriedBy.size(); i++) { // like the original, which passes over the one after a holder that it drops
++                MapItemSavedData.HoldingPlayer holder = this.carriedBy.get(i);
++                if (holder.player.isRemoved()) {
++                    this.carriedByPlayers.remove(holder.player);
++                    this.carriedBy.remove(holder);
++                    this.removeDecoration(weft$name(holder.player));
++                    dropped = true;
++                }
++                this.weft$hide(holder.player, player);
++            }
++            if (dropped) {
++                this.weft$tickFrame(player, mapStack);
++                this.weft$previous = null;
++                return;
++            }
++        }
++
++        this.weft$previous = player;
++        if (previous == null || this.weft$changesSeen != this.weft$changes) {
++            final int changes = this.weft$changes;
++            this.weft$tickFrame(player, mapStack);
++            this.weft$changesSeen = this.weft$changes;
++            if (changes != this.weft$changes) {
++                this.weft$previous = null; // a decoration of the item may have the name of a player
++            }
++        }
++    }
++
++    private void weft$hide(Player holder, Player viewer) {
++        if (!this.decorations.isEmpty() && !holder.equals(viewer)) {
++            String name = weft$name(holder);
++            if (this.decorations.containsKey(name) && hasMapInvisibilityItemEquipped(holder)) {
++                this.removeDecoration(name);
++            }
++        }
++    }
++
++    // for a map that players carry
++    private static final weft.Switch weft$CARRIED = weft.Switch.of("carriedmaps", true);
++
++    /**
++     * What {@link #tickCarriedBy} does for a map that is not in a frame. Every holder looks after all holders, so it is
++     * remembered for each of them whether it still has the map and for which place its decoration was made.
++     */
++    private void weft$tickCarried(Player player, ItemStack mapStack) {
++        MapItemSavedData.HoldingPlayer own = this.carriedByPlayers.get(player);
++        if (own == null) {
++            own = new MapItemSavedData.HoldingPlayer(player);
++            this.carriedByPlayers.put(player, own);
++            this.carriedBy.add(own);
++        }
++        own.weft$seen = net.minecraft.server.MinecraftServer.currentTick;
++        final net.minecraft.world.item.Item item = mapStack.getItem();
++        final MapId mapId = mapStack.get(DataComponents.MAP_ID);
++        final Predicate<ItemStack> predicate = mapMatcher(mapStack);
++        if (!own.weft$carries(item, mapId, predicate)) {
++            this.removeDecoration(weft$name(player));
++        }
++
++        for (int i = 0; i < this.carriedBy.size(); i++) { // like the original, which passes over the one after a holder that it drops
++            final MapItemSavedData.HoldingPlayer holder = this.carriedBy.get(i);
++            final Player player1 = holder.player;
++            final String name = weft$name(player1);
++            if (!player1.isRemoved() && holder.weft$carries(item, mapId, predicate)) {
++                if (player1.level().dimension() == this.dimension && this.trackingPosition && !holder.weft$isMarked(this.decorations.get(name))) {
++                    this.addDecoration(MapDecorationTypes.PLAYER, player1.level(), name, player1.getX(), player1.getZ(), player1.getYRot(), null);
++                    holder.weft$marked(this.decorations.get(name));
++                }
++            } else {
++                this.carriedByPlayers.remove(player1);
++                this.carriedBy.remove(holder);
++                this.removeDecoration(name);
++            }
++
++            if (!player1.equals(player) && hasMapInvisibilityItemEquipped(player1)) {
++                this.removeDecoration(name);
++            }
++        }
++
++        this.weft$tickFrame(player, mapStack);
++    }
++
++    /** Verify mode: does both from the same start and compares what is left. */
++    private void weft$verifyFramed(Player player, ItemStack mapStack) {
++        final Map<String, MapDecoration> decorations = new java.util.LinkedHashMap<>(this.decorations);
++        final Map<String, MapFrame> frames = new java.util.HashMap<>(this.frameMarkers);
++        final List<MapItemSavedData.HoldingPlayer> holders = List.copyOf(this.carriedBy);
++        final List<Boolean> dirty = holders.stream().map(holder -> holder.dirtyDecorations).toList();
++        final int count = this.trackedDecorationCount;
++        final boolean framed = this.weft$frame == mapStack;
++        if (framed) {
++            this.weft$tickFramed(player, mapStack);
++        } else {
++            this.weft$tickCarried(player, mapStack);
++        }
++        final Object found = this.weft$state();
++
++        this.decorations.clear();
++        this.decorations.putAll(decorations);
++        this.frameMarkers.clear();
++        this.frameMarkers.putAll(frames);
++        this.carriedBy.clear();
++        this.carriedByPlayers.clear();
++        for (int i = 0; i < holders.size(); ++i) {
++            holders.get(i).dirtyDecorations = dirty.get(i);
++            this.carriedBy.add(holders.get(i));
++            this.carriedByPlayers.put(holders.get(i).player, holders.get(i));
++        }
++        this.trackedDecorationCount = count;
++        final int changes = this.weft$changes;
++        this.weft$original = true;
++        this.tickCarriedBy(player, mapStack);
++        this.weft$original = false;
++        this.weft$changes = changes;
++        final Object expected = this.weft$state();
++        weft.Verify.check(framed ? "framedmaps" : "carriedmaps", found.equals(expected), () -> player + " " + found + " " + expected);
++    }
++
++    private boolean weft$original;
++
++    private Object weft$state() {
++        return List.of(
++            List.copyOf(this.decorations.entrySet()), this.frameMarkers.keySet().stream().sorted().toList(), this.trackedDecorationCount,
++            this.carriedBy.stream().map(holder -> holder.player.getId() + " " + holder.dirtyDecorations).toList(), this.carriedByPlayers.size()
++        );
++    }
++    // Weft end - one pass over the holders for all viewers of a framed map
++
      public void tickCarriedBy(Player player, ItemStack mapStack) {
 +        weft.area.Gate.outside(weft.area.Cause.MAP); // Weft - areas
 +        synchronized (this) { // Weft - state
++        // Weft start - one pass over the holders for all viewers of a framed map
++        if (this.weft$frame != null && this.weft$framedBy != Thread.currentThread()) this.weft$previous = null; // the other area looks at all holders again
++        if (this.weft$frame == mapStack && mapStack != null && !this.weft$original) {
++            if (weft.Weft.VERIFY) {
++                this.weft$verifyFramed(player, mapStack);
++            } else {
++                this.weft$tickFramed(player, mapStack);
++            }
++            return;
++        }
++        if (mapStack != null && !this.weft$original && weft$CARRIED.on() && !mapStack.isFramed()) {
++            if (weft.Weft.VERIFY) {
++                this.weft$verifyFramed(player, mapStack);
++            } else {
++                this.weft$tickCarried(player, mapStack);
++            }
++            return;
++        }
++        // Weft end - one pass over the holders for all viewers of a framed map
          if (!this.carriedByPlayers.containsKey(player)) {
              MapItemSavedData.HoldingPlayer holdingPlayer = new MapItemSavedData.HoldingPlayer(player);
              this.carriedByPlayers.put(player, holdingPlayer);
@@ -76,29 +284,37 @@
                  if (!mapStack.isFramed() && player1.level().dimension() == this.dimension && this.trackingPosition) {
                      this.addDecoration(MapDecorationTypes.PLAYER, player1.level(), string, player1.getX(), player1.getZ(), player1.getYRot(), null);
                  }
-@@ -320,6 +_,7 @@
-                 }
-             });
+@@ -295,6 +_,13 @@
+             }
          }
-+        } // Weft - state
-     }
  
-     private static boolean hasMapInvisibilityItemEquipped(Player player) {
-@@ -340,7 +_,7 @@
++        // Weft start - one pass over the holders for all viewers of a framed map
++        this.weft$tickFrame(player, mapStack);
++        } // Weft - state
++    }
++
++    private void weft$tickFrame(Player player, ItemStack mapStack) {
++        // Weft end - one pass over the holders for all viewers of a framed map
+         if (mapStack.isFramed() && this.trackingPosition) {
+             ItemFrame frame = mapStack.getFrame();
+             BlockPos pos = frame.getPos();
+@@ -340,7 +_,8 @@
              this.trackedDecorationCount--;
          }
  
 -        if (mapDecoration != null) this.setDecorationsDirty(); // Paper - only mark dirty if a change occurs
 +        if (mapDecoration != null) this.weft$decorationsDirty(); // Paper - only mark dirty if a change occurs
++        if (mapDecoration != null) ++this.weft$changes; // Weft - one pass over the holders for all viewers of a framed map
      }
  
      public static void addTargetDecoration(ItemStack stack, BlockPos pos, String type, Holder<MapDecorationType> mapDecorationType) {
-@@ -378,7 +_,7 @@
+@@ -378,7 +_,8 @@
                      this.trackedDecorationCount++;
                  }
  
 -                this.setDecorationsDirty();
 +                this.weft$decorationsDirty(); // Weft - areas
++                ++this.weft$changes; // Weft - one pass over the holders for all viewers of a framed map
              }
          }
      }
@@ -233,7 +449,7 @@
          for (MapDecoration mapDecoration : this.decorations.values()) {
              if (mapDecoration.type().value().explorationMapElement()) {
                  return true;
-@@ -589,6 +_,7 @@
+@@ -589,11 +_,66 @@
          private boolean dirtyDecorations = true;
          private int tick;
          public int step;
@@ -241,7 +457,70 @@
  
          HoldingPlayer(final Player player) {
              this.player = player;
-@@ -624,12 +_,14 @@
+         }
+ 
++        // Weft start - for a map that many players carry
++        private int weft$stamp;
++        private net.minecraft.world.item.Item weft$item;
++        private MapId weft$mapId;
++        private boolean weft$carried;
++
++        /** {@code player.getInventory().contains(predicate)} for the predicate of this item and map */
++        private boolean weft$carries(net.minecraft.world.item.Item item, @Nullable MapId mapId, Predicate<ItemStack> predicate) {
++            if (weft.state.Shared.isShared() && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.player)) return weft$holds(this, predicate); // the holder of another area
++            final int stamp = weft.player.Baggage.stamp(this.player.getInventory());
++            if (stamp == 0) {
++                return this.player.getInventory().contains(predicate);
++            }
++            if (this.weft$stamp != stamp || this.weft$item != item || !Objects.equals(this.weft$mapId, mapId)) {
++                this.weft$carried = this.player.getInventory().contains(predicate);
++                this.weft$stamp = stamp;
++                this.weft$item = item;
++                this.weft$mapId = mapId;
++            }
++            return this.weft$carried;
++        }
++
++        /** Made for the place below, null if there is none. */
++        @Nullable
++        private MapDecoration weft$decoration;
++        private double weft$x;
++        private double weft$z;
++        private float weft$yRot;
++        private int weft$centerX;
++        private int weft$centerZ;
++        private int weft$scale;
++        private boolean weft$unlimited;
++
++        /** Whether the decoration that is there now is the one for where the player is now. */
++        private boolean weft$isMarked(@Nullable MapDecoration decoration) {
++            return decoration != null && (decoration == this.weft$decoration || weft.Weft.VERIFY && decoration.equals(this.weft$decoration))
++                && this.weft$x == this.player.getX() && this.weft$z == this.player.getZ() && this.weft$yRot == this.player.getYRot()
++                && this.weft$centerX == MapItemSavedData.this.centerX && this.weft$centerZ == MapItemSavedData.this.centerZ
++                && this.weft$scale == MapItemSavedData.this.scale && this.weft$unlimited == MapItemSavedData.this.unlimitedTracking
++                && MapItemSavedData.this.dimension != Level.NETHER; // there it turns with the time
++        }
++
++        private void weft$marked(@Nullable MapDecoration decoration) {
++            this.weft$decoration = decoration;
++            this.weft$x = this.player.getX();
++            this.weft$z = this.player.getZ();
++            this.weft$yRot = this.player.getYRot();
++            this.weft$centerX = MapItemSavedData.this.centerX;
++            this.weft$centerZ = MapItemSavedData.this.centerZ;
++            this.weft$scale = MapItemSavedData.this.scale;
++            this.weft$unlimited = MapItemSavedData.this.unlimitedTracking;
++        }
++        // Weft end - for a map that many players carry
++
+         private MapItemSavedData.MapPatch createPatch(byte[] buffer) { // CraftBukkit
+             int i = this.minDirtyX;
+             int i1 = this.minDirtyY;
+@@ -621,15 +_,18 @@
+             }
+ 
+             final boolean vanillaMaps = this.shouldUseVanillaMap();
++            if (!vanillaMaps) MapItemSavedData.this.weft$foreignCode(); // Weft - one pass over the holders for all viewers of a framed map
              // Use Vanilla map renderer when possible - much simpler/faster than the CB rendering
              org.bukkit.craftbukkit.map.RenderData render = !vanillaMaps ? MapItemSavedData.this.mapView.render((org.bukkit.craftbukkit.entity.CraftPlayer) this.player.getBukkitEntity()) : MapItemSavedData.this.vanillaRender;
              // Paper end
@@ -265,3 +544,11 @@
                  // If this cursor is for a player check visibility with vanish system
                  org.bukkit.entity.Player other = org.bukkit.Bukkit.getPlayerExact(name); // Spigot
                  if (other == null || player.canSee(other)) {
+@@ -686,6 +_,7 @@
+         }
+ 
+         private boolean shouldUseVanillaMap() {
++            if (weft$SWITCH.on()) return mapView.weft$isVanilla(); // Weft - do not copy the list of renderers
+             return mapView.getRenderers().size() == 1 && mapView.getRenderers().getFirst().getClass() == org.bukkit.craftbukkit.map.CraftMapRenderer.class;
+         }
+         // Paper end

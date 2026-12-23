@@ -18,6 +18,14 @@
      public final ContainerSynchronizer containerSynchronizer = new ContainerSynchronizer() {
          @Override
          public void sendInitialData(AbstractContainerMenu container, NonNullList<ItemStack> items, ItemStack carriedItem, int[] initialData) {
+@@ -359,6 +_,7 @@
+         }
+         // CraftBukkit end
+     };
++    public int weft$listIndex; // Weft - only ask those who see the board: where the player was in PlayerList.players
+     private int containerCounter;
+     public boolean wonGame;
+     private int containerUpdateDelay; // Paper - Configurable container update tick rate
 @@ -373,6 +_,8 @@
      public final int[] mobCounts = new int[MOBCATEGORY_TOTAL_ENUMS];
      // Paper end - Optional per player mob spawns
@@ -41,13 +49,58 @@
                  if (thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) continue; // Paper - Allow using old ender pearl behavior
                  if (thrownEnderpearl.isRemoved()) {
                      LOGGER.warn("Trying to save removed ender pearl, skipping");
-@@ -865,7 +_,22 @@
+@@ -785,6 +_,13 @@
+         CriteriaTriggers.ENTER_BLOCK.trigger(this, state);
+     }
+ 
++    // Weft start - passive blocks
++    @Override
++    protected int weft$passiveBlocksAsked() {
++        return weft.entity.InsideBlocks.askedBy(this);
++    }
++    // Weft end - passive blocks
++
+     @Override
+     protected ItemCooldowns createItemCooldowns() {
+         return new ServerItemCooldowns(this);
+@@ -839,7 +_,28 @@
+         this.advancements.flushDirty(this);
+     }
+ 
++    // Weft start - attribute values
++    private static final weft.Switch weft$REACH = weft.Switch.of("reachattributes", true);
++    private int weft$reachSeen; // weft$attributeChanges after the modifiers were set or removed
++    private boolean weft$reachKnown;
++    private boolean weft$reachCreative;
++    // Weft end - attribute values
++
+     private void updatePlayerAttributes() {
++        // Weft start - attribute values
++        final boolean weftCreative = this.isCreative();
++        final boolean weftSame = this.weft$reachKnown && this.weft$reachSeen == this.weft$attributeChanges && this.weft$reachCreative == weftCreative
++            && this.weft$isCountingAttributeChanges() && weft$REACH.on();
++        if (weftSame && !weft.Weft.VERIFY) return;
++        this.weft$updatePlayerAttributes();
++        if (weftSame) weft.Verify.check("reachattributes", this.weft$reachSeen == this.weft$attributeChanges, this::toString);
++        this.weft$reachKnown = this.weft$isCountingAttributeChanges();
++        this.weft$reachSeen = this.weft$attributeChanges;
++        this.weft$reachCreative = weftCreative;
++    }
++
++    private void weft$updatePlayerAttributes() {
++        // Weft end - attribute values
+         AttributeInstance attribute = this.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
+         if (attribute != null) {
+             if (this.isCreative()) {
+@@ -865,7 +_,24 @@
                  super.tick();
              }
  
 -            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
 +            // Weft start - look for maps without searching for the list of every slot
-+            final boolean weftPlain = weft$HELD_MAPS.on() && this.getInventory().getClass() == net.minecraft.world.entity.player.Inventory.class;
++            final boolean weftNoMaps = !weft.player.Baggage.mayHave(this.getInventory(), weft.player.Baggage.MAP);
++            if (weftNoMaps && weft.Weft.VERIFY) weft.Verify.check("baggage.maps", !this.getInventory().contains(stack -> stack.has(DataComponents.MAP_ID)), this::toString);
++            final boolean weftPlain = !weftNoMaps && weft$HELD_MAPS.on() && this.getInventory().getClass() == net.minecraft.world.entity.player.Inventory.class;
 +            if (weftPlain) {
 +                int slot = 0;
 +                for (final net.minecraft.core.NonNullList<ItemStack> items : this.getInventory().compartments) {
@@ -61,7 +114,7 @@
 +                }
 +            }
 +            // Weft end - look for maps without searching for the list of every slot
-+            for (int i = 0; !weftPlain && i < this.getInventory().getContainerSize(); i++) { // Weft - look for maps without searching for the list of every slot
++            for (int i = 0; !weftPlain && !weftNoMaps && i < this.getInventory().getContainerSize(); i++) { // Weft - look for maps without searching for the list of every slot
                  ItemStack item = this.getInventory().getItem(i);
                  if (!item.isEmpty()) {
                      this.synchronizeSpecialItemUpdates(item);
@@ -81,12 +134,14 @@
          if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
          if (this.isRemoved()) {
              return null;
-@@ -1941,12 +_,14 @@
+@@ -1941,12 +_,16 @@
  
      @Override
      public void awardStat(Stat<?> stat, int amount) {
 +        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
++        if (!this.stats.weft$advance(stat, amount)) // Weft - count without a search
          this.stats.increment(this, stat, amount);
++        if (stat.weft$boards == null && weft.player.BoardIndex.SWITCH.on() && !weft.Weft.VERIFY) return; // Weft - boards by criterion
          this.level().getCraftServer().getScoreboardManager().forAllObjectives(stat, this, score -> score.add(amount)); // CraftBukkit - Get our scores instead
      }
  

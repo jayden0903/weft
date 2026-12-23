@@ -870,6 +870,29 @@ public final class Surroundings {
         return true;
     }
 
+    /**
+     * Whether neither a block nor another entity is in the way of an entity in this box. False: that is not known. The world
+     * border does not count. Not for entities that can stand on fluids.
+     */
+    public static boolean fits(final Entity entity, final AABB box) {
+        if (!SWITCH.on() || entity.weft$classInfo.standsOnFluids() || !Crowd.hasNoObstacle(entity, box)) {
+            return false;
+        }
+        final int minX = first(box.minX);
+        final int minY = first(box.minY);
+        final int minZ = first(box.minZ);
+        final int maxX = last(box.maxX);
+        final int maxY = last(box.maxY);
+        final int maxZ = last(box.maxZ);
+        if (minX > maxX || minY > maxY || minZ > maxZ) {
+            return false;
+        }
+        // one block more on each side, for shapes that leave their block
+        final Surroundings area = of(entity, minX - 1, minY - 1, minZ - 1, maxX + 1, maxY + 1, maxZ + 1);
+        return area != null && area.reliable && area.isKnown(minX - 1, minY - 1, minZ - 1, maxX + 1, maxY + 1, maxZ + 1)
+            && area.isFree(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
     /** See {@link BatTurn#isClear}. */
     static boolean isClear(final Entity entity, final double minX, final double minY, final double minZ, final double maxX, final double maxY, final double maxZ) {
         final int fromX = Mth.floor(minX - EPSILON);

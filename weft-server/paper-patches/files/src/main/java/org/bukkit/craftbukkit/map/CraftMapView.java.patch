@@ -1,0 +1,55 @@
+--- a/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java
++++ b/src/main/java/org/bukkit/craftbukkit/map/CraftMapView.java
+@@ -130,6 +_,30 @@
+         return false;
+     }
+ 
++    // Weft start - maps
++    private static final weft.Switch weft$SWITCH = weft.Switch.of("mapblend", true);
++    private static final java.lang.invoke.VarHandle weft$LONGS = java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.nativeOrder());
++
++    /** Whether the server's own renderer is the only one. */
++    public boolean weft$isVanilla() {
++        return this.renderers.size() == 1 && this.renderers.get(0).getClass() == CraftMapRenderer.class;
++    }
++
++    /** Copies all bytes but the transparent ones (-8 to -1), eight at a time. */
++    static void weft$blend(byte[] from, byte[] to) {
++        for (int i = 0; i < from.length; i += 8) {
++            final long colors = (long) weft$LONGS.get(from, i);
++            // the upper five bits of a transparent byte are all set, so nothing is left of them here
++            final long opaque = (((~colors >>> 3 & 0x1F1F1F1F1F1F1F1FL) + 0x7F7F7F7F7F7F7F7FL & 0x8080808080808080L) >>> 7) * 0xFFL;
++            if (opaque == -1L) {
++                weft$LONGS.set(to, i, colors);
++            } else if (opaque != 0L) {
++                weft$LONGS.set(to, i, (long) weft$LONGS.get(to, i) & ~opaque | colors & opaque);
++            }
++        }
++    }
++    // Weft end - maps
++
+     public RenderData render(CraftPlayer player) {
+         boolean context = this.isContextual();
+         RenderData render = this.renderCache.get(context ? player : null);
+@@ -161,7 +_,20 @@
+             }
+ 
+             byte[] buf = canvas.getBuffer();
+-            for (int i = 0; i < buf.length; ++i) {
++            // Weft start - maps
++            final boolean weftBlend = weft$SWITCH.on() && buf.length % 8 == 0 && buf.length == render.buffer.length;
++            if (weftBlend) {
++                final byte[] before = weft.Weft.VERIFY ? render.buffer.clone() : null;
++                weft$blend(buf, render.buffer);
++                if (before != null) {
++                    for (int i = 0; i < buf.length; ++i) {
++                        if (buf[i] >= 0 || buf[i] <= -9) before[i] = buf[i];
++                    }
++                    weft.Verify.check("mapblend", Arrays.equals(before, render.buffer), () -> renderer.getClass().getName());
++                }
++            }
++            // Weft end - maps
++            for (int i = 0; !weftBlend && i < buf.length; ++i) { // Weft - maps
+                 byte color = buf[i];
+                 // There are 248 valid color id's, 0 -> 127 and -128 -> -9
+                 if (color >= 0 || color <= -9) render.buffer[i] = color;

@@ -1,0 +1,18 @@
+--- a/net/minecraft/world/inventory/InventoryMenu.java
++++ b/net/minecraft/world/inventory/InventoryMenu.java
+@@ -56,6 +_,15 @@
+         // CraftBukkit end
+         this.active = active;
+         this.owner = owner;
++        // Weft start - baggage
++        if (this.getClass() == InventoryMenu.class && playerInventory.weft$baggage != null) {
++            this.weft$inventory = playerInventory;
++            this.resultSlots.weft$belongTo(playerInventory.weft$baggage);
++            playerInventory.weft$baggage.own(this.slots);
++            playerInventory.weft$baggage.own(this.lastSlots);
++            playerInventory.weft$baggage.own(this.remoteSlots);
++        }
++        // Weft end - baggage
+         this.addResultSlot(owner, 154, 28);
+         this.addCraftingGridSlots(98, 18);
+ 

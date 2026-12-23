@@ -1,0 +1,24 @@
+--- a/net/minecraft/stats/Stats.java
++++ b/net/minecraft/stats/Stats.java
+@@ -94,6 +_,21 @@
+     public static final ResourceLocation TARGET_HIT = makeCustomStat("target_hit", StatFormatter.DEFAULT);
+     public static final ResourceLocation INTERACT_WITH_SMITHING_TABLE = makeCustomStat("interact_with_smithing_table", StatFormatter.DEFAULT);
+ 
++    // Weft start - count without a search
++    /** What players count all the time and what no plugin hears of, see CraftEventFactory.handleStatisticsIncrease. */
++    public static final Stat<?>[] weft$CLOCKS = java.util.stream.Stream.of(
++        PLAY_TIME, TOTAL_WORLD_TIME, TIME_SINCE_DEATH, TIME_SINCE_REST, CROUCH_TIME,
++        WALK_ONE_CM, CROUCH_ONE_CM, SPRINT_ONE_CM, WALK_ON_WATER_ONE_CM, FALL_ONE_CM, CLIMB_ONE_CM, FLY_ONE_CM, WALK_UNDER_WATER_ONE_CM,
++        MINECART_ONE_CM, BOAT_ONE_CM, PIG_ONE_CM, HORSE_ONE_CM, SWIM_ONE_CM, AVIATE_ONE_CM, STRIDER_ONE_CM
++    ).map(CUSTOM::get).toArray(Stat<?>[]::new);
++
++    static {
++        for (int i = 0; i < weft$CLOCKS.length; ++i) {
++            weft$CLOCKS[i].weft$clock = i;
++        }
++    }
++    // Weft end - count without a search
++
+     private static ResourceLocation makeCustomStat(String key, StatFormatter formatter) {
+         ResourceLocation resourceLocation = ResourceLocation.withDefaultNamespace(key);
+         Registry.register(BuiltInRegistries.CUSTOM_STAT, key, resourceLocation);

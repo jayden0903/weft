@@ -315,7 +315,7 @@
          boolean isStateClimbable = this.isStateClimbable(blockState);
          this.moveDist += isStateClimbable ? f1 : f2;
          this.flyDist += f1;
-@@ -1261,18 +_,26 @@
+@@ -1261,18 +_,25 @@
  
      public void applyEffectsFromBlocks(Vec3 oldPosition, Vec3 position) {
          if (this.isAffectedByBlocks()) {
@@ -329,8 +329,7 @@
  
 +            // Weft start - passive blocks
 +            boolean flag = false;
-+            if (!weft.entity.InsideBlocks.SWITCH.on() || !this.weft$classInfo.plainInside() || this.weft$hasTraces
-+                || !weft.entity.InsideBlocks.isStillPassive(this, oldPosition, position) && !weft.entity.InsideBlocks.allPassive(this, oldPosition, position, this.makeBoundingBox(position))) {
++            if (!this.weft$isInsideNothing(oldPosition, position)) {
 +            this.weft$hasTraces = true;
 +            // Weft end - passive blocks
              this.movementThisTick.add(new Entity.Movement(oldPosition, position));
@@ -468,14 +467,52 @@
  
          for (final float step : calculateStepHeights(collidedYBox, stepVoxels, stepAABBs, (float)stepHeight, (float)collided.y)) {
              final Vec3 stepResult = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.performCollisions(new Vec3(movement.x, (double)step, movement.z), collidedYBox, stepVoxels, stepAABBs);
-@@ -1614,6 +_,7 @@
+@@ -1614,7 +_,44 @@
  
      public void recordMovementThroughBlocks(Vec3 oldPosition, Vec3 position) {
          this.movementThisTick.add(new Entity.Movement(oldPosition, position));
+-    }
 +        this.weft$hasTraces = true; // Weft - passive blocks
-     }
++    }
++
++    // Weft start - passive blocks
++    /** Which passive blocks do something for this entity when it is inside, see {@link weft.entity.InsideBlocks}. */
++    protected int weft$passiveBlocksAsked() {
++        return this.weft$classInfo.plainInside() ? weft.entity.InsideBlocks.NONE : weft.entity.InsideBlocks.ALL;
++    }
++
++    /** Whether checkInsideBlocks would do nothing for all movements of this tick. Forgets them then. */
++    private boolean weft$isInsideNothing(Vec3 oldPosition, Vec3 position) {
++        if (!weft.entity.InsideBlocks.SWITCH.on()) {
++            return false;
++        }
++        final boolean plain = this.weft$classInfo.plainInside();
++        if ((!plain || this.weft$hasTraces) && !weft.entity.InsideBlocks.PLAYERS.on() || !this.visitedBlocks.isEmpty()) {
++            return false;
++        }
++        final int asked = this.weft$passiveBlocksAsked();
++        if (asked == weft.entity.InsideBlocks.ALL) {
++            return false;
++        }
++        for (int i = 0, size = this.movementThisTick.size(); i < size; ++i) {
++            final Entity.Movement movement = this.movementThisTick.get(i);
++            final AABB box = this.makeBoundingBox(movement.to());
++            if (!weft.entity.InsideBlocks.allPassive(this, movement.from(), movement.to(), box) || !weft.entity.InsideBlocks.noneAsked(this, movement.from(), movement.to(), box, asked)) {
++                return false;
++            }
++        }
++        if (!weft.entity.InsideBlocks.isStillPassive(this, oldPosition, position) && !weft.entity.InsideBlocks.allPassive(this, oldPosition, position, this.makeBoundingBox(position))
++            || !plain && !weft.entity.InsideBlocks.noneAsked(this, oldPosition, position, this.makeBoundingBox(position), asked)) {
++            return false;
++        }
++        this.movementThisTick.clear();
++        this.weft$hasTraces = false;
++        return true;
++    }
++    // Weft end - passive blocks
  
      private void checkInsideBlocks(List<Entity.Movement> movements, Set<BlockState> blocksInside) {
+         if (this.isAffectedByBlocks()) {
 @@ -1767,6 +_,7 @@
      }
  

@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/inventory/ResultContainer.java
++++ b/net/minecraft/world/inventory/ResultContainer.java
+@@ -9,7 +_,13 @@
+ import net.minecraft.world.item.crafting.RecipeHolder;
+ 
+ public class ResultContainer implements Container, RecipeCraftingHolder {
+-    private final NonNullList<ItemStack> itemStacks = NonNullList.withSize(1, ItemStack.EMPTY);
++    // Weft start - baggage
++    private NonNullList<ItemStack> itemStacks = NonNullList.withSize(1, ItemStack.EMPTY); // only replaced while the menu is made
++
++    void weft$belongTo(weft.player.Baggage baggage) {
++        this.itemStacks = weft.player.Baggage.items(baggage, 1);
++    }
++    // Weft end - baggage
+     @Nullable
+     private RecipeHolder<?> recipeUsed;
+     // CraftBukkit start

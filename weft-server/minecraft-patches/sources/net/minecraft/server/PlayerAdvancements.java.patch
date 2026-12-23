@@ -1,5 +1,18 @@
 --- a/net/minecraft/server/PlayerAdvancements.java
 +++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -61,6 +_,12 @@
+     private boolean isFirstPacket = true;
+     private final Codec<PlayerAdvancements.Data> codec;
+     public final Map<net.minecraft.advancements.critereon.SimpleCriterionTrigger<?>, Set<CriterionTrigger.Listener<?>>> criterionData = new java.util.IdentityHashMap<>(); // Paper - fix advancement data player leakage
++    // Weft start - passive blocks - which of them the criteria for entered blocks ask for, see InsideBlocks
++    public int weft$asked = -1;
++    @Nullable
++    public Set<CriterionTrigger.Listener<?>> weft$askedBy;
++    public int weft$askedByCount;
++    // Weft end - passive blocks
+ 
+     public PlayerAdvancements(DataFixer dataFixer, PlayerList playerList, ServerAdvancementManager manager, Path playerSavePath, ServerPlayer player) {
+         this.playerList = playerList;
 @@ -168,6 +_,7 @@
      }
  
