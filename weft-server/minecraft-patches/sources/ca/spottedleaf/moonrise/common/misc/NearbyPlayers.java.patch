@@ -8,7 +8,7 @@
  import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
  import net.minecraft.core.BlockPos;
  import net.minecraft.server.level.ServerLevel;
-@@ -59,20 +_,84 @@
+@@ -59,48 +_,120 @@
      public static final int GENERAL_REALLY_SMALL_AREA_VIEW_DISTANCE_BLOCKS = (GENERAL_REALLY_SMALL_VIEW_DISTANCE << 4);
  
      private final ServerLevel world;
@@ -96,7 +96,10 @@
          final TrackedPlayer[] newTrackers = new TrackedPlayer[TOTAL_MAP_TYPES];
          if (this.players.putIfAbsent(player, newTrackers) != null) {
              throw new IllegalStateException("Already have player " + player);
-@@ -82,25 +_,31 @@
+         }
++        if (weft.net.ViewTracker.enabled()) this.world.getChunkSource().chunkMap.weft$view.join(player); // Weft - audiences
+ 
+         final ChunkPos chunk = player.chunkPosition();
  
          for (int i = 0; i < TOTAL_MAP_TYPES; ++i) {
              // use 0 for default, will be updated by tickPlayer
@@ -120,6 +123,7 @@
          for (final TrackedPlayer tracker : players) {
              tracker.remove();
          }
++        if (weft.net.ViewTracker.enabled()) this.world.getChunkSource().chunkMap.weft$view.leave(player); // Weft - audiences
 +        } // Weft - state
      }
  
@@ -212,7 +216,7 @@
          return this.directByChunk[type.ordinal()].get(CoordinateUtils.getChunkKey(blockX >> 4, blockZ >> 4));
      }
  
-@@ -163,6 +_,17 @@
+@@ -163,6 +_,28 @@
          private final ReferenceList<ServerPlayer>[] players = new ReferenceList[TOTAL_MAP_TYPES];
          private int nonEmptyLists;
          private long updateCount;
@@ -223,6 +227,17 @@
 +         */
 +        public int weft$version;
 +
++        /** Null unless many players are near, see there. */
++        public weft.net.ChunkAudience weft$audience;
++
++        public int weft$chunkX() {
++            return CoordinateUtils.getChunkX(this.chunkKey);
++        }
++
++        public int weft$chunkZ() {
++            return CoordinateUtils.getChunkZ(this.chunkKey);
++        }
++
 +        public boolean weft$contains(final double x, final double z) {
 +            return this.chunkKey == CoordinateUtils.getChunkKey(net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4);
 +        }
@@ -230,7 +245,7 @@
  
          public TrackedChunk(final long chunkKey, final NearbyPlayers nearbyPlayers) {
              this.chunkKey = chunkKey;
-@@ -178,35 +_,57 @@
+@@ -178,55 +_,83 @@
          }
  
          public ReferenceList<ServerPlayer> getPlayers(final NearbyMapType type) {
@@ -273,6 +288,7 @@
                  players.add(player);
 +                this.weft$put(idx, players); // Weft - state
 +                this.weft$changed(type); // Weft - state
++                if (this.weft$audience != null && type == NearbyMapType.VIEW_DISTANCE) this.weft$audience.changed(player, true); // Weft - audiences
                  return;
              }
  
@@ -282,6 +298,7 @@
              }
 +            if (list != old) this.weft$put(idx, list); // Weft - state
 +            this.weft$changed(type); // Weft - state
++            if (this.weft$audience != null && type == NearbyMapType.VIEW_DISTANCE) this.weft$audience.changed(player, true); // Weft - audiences
          }
  
          public void removePlayer(final ServerPlayer player, final NearbyMapType type) {
@@ -298,7 +315,10 @@
  
              if (!list.remove(player)) {
                  throw new IllegalStateException("Does not contain player " + player);
-@@ -216,17 +_,20 @@
+             }
++            if (this.weft$audience != null && type == NearbyMapType.VIEW_DISTANCE) this.weft$audience.changed(player, false); // Weft - audiences
+ 
+             if (list.size() == 0) {
                  this.players[idx] = null;
                  this.nearbyPlayers.directByChunk[idx].remove(this.chunkKey);
                  --this.nonEmptyLists;

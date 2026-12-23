@@ -1,11 +1,28 @@
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -195,6 +_,8 @@
+@@ -195,6 +_,25 @@
      private static final AttributeModifier CREATIVE_ENTITY_INTERACTION_RANGE_MODIFIER = new AttributeModifier(
          ResourceLocation.withDefaultNamespace("creative_mode_entity_range"), 2.0, AttributeModifier.Operation.ADD_VALUE
      );
 +    private static final weft.Switch weft$HELD_MAPS = weft.Switch.of("heldmaps", true); // Weft - look for maps without searching for the list of every slot
 +    public final weft.net.ViewerState weft$viewerState = new weft.net.ViewerState(); // Weft - skip unchanged viewers in the entity tracker
++
++    // Weft start - ask only who hides somebody
++    private static final weft.Switch WEFT_CAN_SEE = weft.Switch.of("cansee", true);
++
++    /** {@code getBukkitEntity().canSee(entity.getBukkitEntity())}. Most players have nothing hidden, and most entities are visible by default. */
++    public final boolean weft$canSee(final Entity entity) {
++        if (WEFT_CAN_SEE.on() && entity.visibleByDefault && this.getBukkitEntityRaw() instanceof final org.bukkit.craftbukkit.entity.CraftPlayer own
++            && own.getClass() == org.bukkit.craftbukkit.entity.CraftPlayer.class && !own.weft$hasHidden()) {
++            final org.bukkit.craftbukkit.entity.CraftEntity other = entity.getBukkitEntityRaw();
++            if (other == null || weft.entity.ClassInfo.isVanilla(other.getClass())) {
++                if (weft.Weft.VERIFY) weft.Verify.check("cansee", own.canSee(entity.getBukkitEntity()), () -> this + " does not see " + entity);
++                return true;
++            }
++        }
++        return this.getBukkitEntity().canSee(entity.getBukkitEntity());
++    }
++    // Weft end - ask only who hides somebody
      public ServerGamePacketListenerImpl connection;
      public final MinecraftServer server;
      public final ServerPlayerGameMode gameMode;

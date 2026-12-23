@@ -20,7 +20,12 @@ public final class SeenBySet extends ReferenceOpenHashSet<ServerPlayerConnection
 
     /** What a {@code TrackedEntity} uses for its viewers. */
     public static Set<ServerPlayerConnection> create(final TrackedViewers owner) {
-        return ViewTracker.SWITCH.enabled() ? new SeenBySet(owner) : new ReferenceOpenHashSet<>();
+        return ViewTracker.enabled() ? new SeenBySet(owner) : new ReferenceOpenHashSet<>();
+    }
+
+    /** Whether this set tells the tracker about every change. */
+    static boolean reportsTo(final TrackedViewers owner, final Set<ServerPlayerConnection> viewers) {
+        return viewers instanceof final SeenBySet set && set.owner == owner;
     }
 
     /**

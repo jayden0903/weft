@@ -893,7 +893,7 @@
          // Paper start - rewrite chunk system
          if (!((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this.level).moonrise$getEntityLookup().canRemoveEntity((Entity)(Object)this)) {
              LOGGER.warn("Entity " + this + " is currently prevented from being removed from the world since it is processing section status updates", new Throwable());
-@@ -4971,8 +_,18 @@
+@@ -4971,8 +_,19 @@
      }
  
      public void setLevel(Level level) {
@@ -901,6 +901,7 @@
          this.level = level;
 -    }
 +        this.weft$surroundings = null; // Weft - surroundings
++        if (this instanceof ServerPlayer player && player.server.getPlayerList() != null && player.server.getPlayerList().players instanceof weft.entity.OnlinePlayers online) online.changed(); // Weft - receivers by place
 +    }
 +
 +    // Weft start - surroundings

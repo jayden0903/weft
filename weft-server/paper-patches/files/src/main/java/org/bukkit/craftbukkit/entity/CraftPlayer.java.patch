@@ -1,6 +1,6 @@
 --- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-@@ -211,6 +_,14 @@
+@@ -211,6 +_,19 @@
      private final ConversationTracker conversationTracker = new ConversationTracker();
      private final Set<String> channels = new HashSet<String>();
      private final Map<UUID, Set<WeakReference<Plugin>>> invertedVisibilityEntities = new HashMap<>();
@@ -10,6 +10,11 @@
 +
 +    public boolean weft$hasHidden() {
 +        return !this.invertedVisibilityEntities.isEmpty();
++    }
++
++    /** The entities for which {@code canSee} does not say what their {@code isVisibleByDefault} does. */
++    public Set<UUID> weft$hidden() {
++        return this.invertedVisibilityEntities.keySet();
 +    }
 +    // Weft end - skip unchanged viewers in the entity tracker
      private final Set<UUID> unlistedEntities = new HashSet<>(); // Paper - Add Listing API for Player

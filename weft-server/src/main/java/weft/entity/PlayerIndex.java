@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
-import javax.annotation.Nullable;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,6 +16,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
+import org.jspecify.annotations.Nullable;
 import weft.Switch;
 import weft.Verify;
 import weft.Weft;
@@ -39,6 +39,10 @@ import weft.area.Gate;
 public final class PlayerIndex {
 
     public static final Switch SWITCH = Switch.of("players", true);
+    /** Searches look at the cells around the place instead of all players. */
+    public static final Switch CELLS = Switch.of("playercells", true);
+    /** Packets for everybody near a place, see {@link #receivers}. */
+    public static final Switch RECEIVERS = Switch.of("receivers", true);
 
     private final Players list = new Players();
     private Slots slots = Slots.EMPTY;
@@ -55,6 +59,8 @@ public final class PlayerIndex {
     /** The slots of areas that have been used since the front. */
     private final ConcurrentLinkedQueue<Slots> views = new ConcurrentLinkedQueue<>();
     private boolean listChanged;
+    /** Of the list, when the slots of the areas were emptied the last time. */
+    private int usedVersion;
 
     @Nullable
     public static PlayerIndex create() {
@@ -120,6 +126,7 @@ public final class PlayerIndex {
             return;
         }
         final Slots front = new Slots(this, slots.version, slots.players.length, this.clock);
+        slots.cells(); // so that no area has to do without them
         front.copy(slots);
         this.front = front;
     }
@@ -130,7 +137,14 @@ public final class PlayerIndex {
         for (final Slots view : this.views) {
             reset |= this.clock.join(view.clock);
             view.source = null;
-            Arrays.fill(view.players, null); // keeps nobody in memory
+        }
+        if (this.listChanged || this.usedVersion != this.list.version()) { // else the same players are in there in the next tick
+            for (final AreaState area : this.level.weft$areaStates) {
+                if (area.players != null) {
+                    Arrays.fill(area.players.players, null); // keeps nobody in memory
+                }
+            }
+            this.usedVersion = this.list.version();
         }
         if (reset) {
             this.clock.reset(this.slots.players.length);
@@ -178,6 +192,9 @@ public final class PlayerIndex {
             clock.reset(view.players.length);
         } else {
             clock.follow(front.clock, view.players.length);
+            if (front.changed) {
+                clock.reset(view.players.length); // what the mobs of this area remember are places in the list before it changed
+            }
             this.views.add(view);
         }
         area.players = view;
@@ -214,6 +231,7 @@ public final class PlayerIndex {
         }
         final Slots front = new Slots(this, this.list.version(), this.list.size(), before.clock);
         front.round = before.round;
+        front.changed = true;
         front.usable = !this.list.leaked;
         for (int i = 0; i < front.players.length; ++i) {
             final ServerPlayer player = this.list.get(i);
@@ -233,6 +251,98 @@ public final class PlayerIndex {
     }
 
     // ----
+
+    /**
+     * The players of the level who stand nearer to a place than this, in the order of the server's list, for a packet that goes
+     * to all of them.
+     *
+     * @param online the list of the server, whose players Paper asks for their level and place one by one
+     * @return null if Paper's loop has to be used
+     */
+    public ServerPlayer @Nullable [] receivers(final ServerLevel level, final OnlinePlayers online, final double x, final double y, final double z, final double radius) {
+        final Slots slots = TickThread.isTickThread() ? level.weft$playerSlots(null) : null;
+        if (slots == null) {
+            return null;
+        }
+        Order known = slots.order;
+        if (known == null || known.online != online.version()) {
+            slots.order = known = this.order(level, online, slots);
+        }
+        final int[] order = known.order;
+        final int[] places = known.places;
+        if (order == null) {
+            return null;
+        }
+        final double squared = radius * radius;
+        final int[] around = slots.around(x, z, Math.abs(radius));
+        // first their places in the order
+        int[] found = Slots.NONE;
+        int size = 0;
+        for (int i = 0, end = around == null ? order.length : around.length; i < end; ++i) {
+            final int place = around == null ? i : places[around[i]];
+            if (place >= 0 && slots.squared(order[place], x, y, z) < squared) {
+                if (size == found.length) {
+                    found = Arrays.copyOf(found, Math.max(16, size * 2));
+                }
+                found[size++] = place;
+            }
+        }
+        if (around != null && size > 1) {
+            Arrays.sort(found, 0, size);
+        }
+        final ServerPlayer[] receivers = new ServerPlayer[size];
+        for (int i = 0; i < size; ++i) {
+            receivers[i] = slots.players[order[found[i]]];
+        }
+        if (Weft.VERIFY) {
+            final List<ServerPlayer> expected = new ArrayList<>();
+            for (final ServerPlayer player : online) {
+                final double dx = x - player.getX();
+                final double dy = y - player.getY();
+                final double dz = z - player.getZ();
+                if (player.level().dimension() == level.dimension() && dx * dx + dy * dy + dz * dz < radius * radius) {
+                    expected.add(player);
+                }
+            }
+            Verify.check("receivers", expected.equals(Arrays.asList(receivers)), () -> expected + " and " + Arrays.toString(receivers));
+        }
+        return receivers;
+    }
+
+    /**
+     * For {@link #receivers}. Never changed, so that all areas can use the one of the front.
+     *
+     * @param online the version of the server's list
+     * @param order  the slots in the order of the server's list. Null if somebody from there is missing here
+     * @param places where a slot is in {@code order}, or -1
+     */
+    private record Order(int online, int @Nullable [] order, int @Nullable [] places) {
+    }
+
+    /** Finds out which players of the server's list are in this level, and whether the level's list has all of them. */
+    private Order order(final ServerLevel level, final OnlinePlayers online, final Slots slots) {
+        final int version = online.version();
+        final Order nobody = new Order(version, null, null);
+        if (slots.source != null && slots.source.changed) {
+            return nobody; // the players know their places in the list as it was before
+        }
+        final Slots live = slots.source == null ? slots : this.slots;
+        final int[] order = new int[slots.players.length];
+        final int[] places = new int[order.length];
+        Arrays.fill(places, -1); // plugins have players who are not in the server's list
+        int size = 0;
+        for (final ServerPlayer player : online) {
+            if (player.level().dimension() == level.dimension()) {
+                final Slot slot = player.weft$playerSlot;
+                if (slot == null || slot.slots != live || slots.players[slot.index] != player || places[slot.index] >= 0) {
+                    return nobody;
+                }
+                places[slot.index] = size;
+                order[size++] = slot.index;
+            }
+        }
+        return new Order(version, Arrays.copyOf(order, size), places);
+    }
 
     private Slots rebuild() {
         this.release();
@@ -347,6 +457,63 @@ public final class PlayerIndex {
         }
     }
 
+    /**
+     * In which cell of 16 by 16 blocks each player was at one moment. Never changed: players who have moved since then are
+     * found because a search looks farther by the way that any of them can have made ({@link DistanceClock}).
+     */
+    private static final class Cells {
+
+        private static final int SHIFT = 4;
+        private static final int SIZE = 1 << SHIFT;
+        /**
+         * With fewer players it is faster to look at all of them: that takes 130 ns for 200 players, and the cells 90 ns if the
+         * players stand close together, but 260 ns if they are 400 blocks apart.
+         */
+        private static final int WORTH = Integer.getInteger("weft.playercells.min", 256);
+        /** Farther than so many cells {@link Slots#nearest} does not look, but at all players. */
+        private static final int RINGS = 3;
+        /** After such a way of the fastest player the cells are made again. */
+        private static final double OUTDATED = 8.0;
+
+        private final double since;
+        private final int mask;
+        /** Where the slots of a bucket start in {@link #slots}. Cells far from each other can share a bucket. */
+        private final int[] starts;
+        private final int[] slots;
+        private final int[] x;
+        private final int[] z;
+
+        private Cells(final Slots players) {
+            final int size = players.x.length;
+            players.clock().nextInterval(); // from now on
+            this.since = players.clock().start();
+            this.mask = Integer.highestOneBit(size) * 4 - 1;
+            this.starts = new int[this.mask + 2];
+            this.slots = new int[size];
+            this.x = new int[size];
+            this.z = new int[size];
+            final int[] buckets = new int[size];
+            for (int i = 0; i < size; ++i) {
+                this.x[i] = Mth.floor(players.x[i]) >> SHIFT;
+                this.z[i] = Mth.floor(players.z[i]) >> SHIFT;
+                buckets[i] = this.bucket(this.x[i], this.z[i]);
+                ++this.starts[buckets[i] + 1];
+            }
+            for (int i = 0; i <= this.mask; ++i) {
+                this.starts[i + 1] += this.starts[i];
+            }
+            final int[] next = this.starts.clone();
+            for (int i = 0; i < size; ++i) {
+                this.slots[next[buckets[i]]++] = i;
+            }
+        }
+
+        private int bucket(final int x, final int z) {
+            final int hash = x * 73856093 ^ z * 19349663;
+            return (hash ^ hash >>> 15) & this.mask;
+        }
+    }
+
     /** The players of one version of the list. */
     public static final class Slots {
 
@@ -355,9 +522,9 @@ public final class PlayerIndex {
         public static final int UNKNOWN = -2;
 
         private static final Slots EMPTY = new Slots(null, -1, 0, null);
+        private static final int[] NONE = {};
 
-        @Nullable
-        private final PlayerIndex owner;
+        private final @Nullable PlayerIndex owner;
         private final int version;
         @Nullable
         private final DistanceClock clock;
@@ -366,6 +533,8 @@ public final class PlayerIndex {
         private Slots source;
         /** Which front this is, or was made from. */
         private int round;
+        /** The list has changed since the front. */
+        private boolean changed;
         private boolean usable;
         /** No player object belongs to a plugin class. */
         public boolean allServerClasses = true;
@@ -374,6 +543,10 @@ public final class PlayerIndex {
         private final double[] x;
         private final double[] y;
         private final double[] z;
+        @Nullable
+        private Cells cells;
+        @Nullable
+        private volatile Order order;
 
         private Slots(@Nullable final PlayerIndex owner, final int version, final int size, @Nullable final DistanceClock clock) {
             this.owner = owner;
@@ -389,6 +562,8 @@ public final class PlayerIndex {
             this.usable = from.usable;
             this.allServerClasses = from.allServerClasses;
             this.allValid = from.allValid;
+            this.cells = from.cells; // still right: the clock goes on from the one they were made with
+            this.order = from.order;
             this.round = from.source == null && from.round == 0 ? MinecraftServer.currentTick : from.round;
             final int size = this.players.length;
             System.arraycopy(from.players, 0, this.players, 0, size);
@@ -458,6 +633,107 @@ public final class PlayerIndex {
             return true;
         }
 
+        /** The current cells, or null if it is better to look at all players. */
+        @Nullable
+        private Cells cells() {
+            if (this.x.length < Cells.WORTH || !CELLS.on()) {
+                return null;
+            }
+            Cells cells = this.cells;
+            if (cells == null || !(this.clock.now() - cells.since < Cells.OUTDATED)) {
+                if (this.source != null || Shared.isShared() || !TickThread.isTickThread()) {
+                    return null; // an area has those of the front, and its clock must keep the interval in which the front made it
+                }
+                this.cells = cells = new Cells(this);
+            }
+            return cells;
+        }
+
+        /**
+         * The first of the nearest players, without two of them.
+         *
+         * @param distance the caller does not need players who are farther away, no limit if negative
+         * @return a slot; {@link #NOBODY}: nobody within the distance; {@link #UNKNOWN}: nobody within the cells that were looked at
+         */
+        private int nearestInCells(final Cells cells, final double x, final double y, final double z, final double distance, final int without0, final int without1) {
+            if (!(Math.abs(x) < 1.0e8 && Math.abs(z) < 1.0e8)) {
+                return UNKNOWN;
+            }
+            final int cellX = Mth.floor(x) >> Cells.SHIFT;
+            final int cellZ = Mth.floor(z) >> Cells.SHIFT;
+            final double inX = x - (cellX << Cells.SHIFT);
+            final double inZ = z - (cellZ << Cells.SHIFT);
+            // how far away the players of the next cells are at least
+            double reach = Math.min(Math.min(inX, Cells.SIZE - inX), Math.min(inZ, Cells.SIZE - inZ))
+                - (this.clock.now() - cells.since) - DistanceClock.SLACK;
+            double best = Double.POSITIVE_INFINITY;
+            int found = NOBODY;
+            for (int ring = 0; ring <= Cells.RINGS; ++ring) {
+                for (int dz = -ring; dz <= ring; ++dz) {
+                    final int step = dz == -ring || dz == ring || ring == 0 ? 1 : 2 * ring;
+                    for (int dx = -ring; dx <= ring; dx += step) {
+                        final int bucket = cells.bucket(cellX + dx, cellZ + dz);
+                        for (int i = cells.starts[bucket], end = cells.starts[bucket + 1]; i < end; ++i) {
+                            final int slot = cells.slots[i];
+                            final double squared = this.squared(slot, x, y, z);
+                            if ((squared < best || squared == best && slot < found) && slot != without0 && slot != without1) {
+                                best = squared;
+                                found = slot;
+                            }
+                        }
+                    }
+                }
+                if (reach > 0.0 && (best < reach * reach || distance >= 0.0 && reach > distance)) {
+                    return found;
+                }
+                reach += Cells.SIZE;
+            }
+            return UNKNOWN;
+        }
+
+        /**
+         * The slots of all players who can be within a horizontal distance of this place, in order, and perhaps some others.
+         *
+         * @return null if it is better to look at all players
+         */
+        private int @Nullable [] around(final double x, final double z, final double distance) {
+            final Cells cells = distance < 256.0 && Math.abs(x) < 1.0e8 && Math.abs(z) < 1.0e8 ? this.cells() : null;
+            if (cells == null) {
+                return null;
+            }
+            final double reach = distance + (this.clock.now() - cells.since) + DistanceClock.SLACK;
+            final int minX = Mth.floor(x - reach) >> Cells.SHIFT;
+            final int maxX = Mth.floor(x + reach) >> Cells.SHIFT;
+            final int minZ = Mth.floor(z - reach) >> Cells.SHIFT;
+            final int maxZ = Mth.floor(z + reach) >> Cells.SHIFT;
+            if ((maxX - minX + 1) * (maxZ - minZ + 1) * 2 > this.x.length) {
+                return null;
+            }
+            int[] found = NONE;
+            int size = 0;
+            for (int cellZ = minZ; cellZ <= maxZ; ++cellZ) {
+                for (int cellX = minX; cellX <= maxX; ++cellX) {
+                    final int bucket = cells.bucket(cellX, cellZ);
+                    for (int i = cells.starts[bucket], end = cells.starts[bucket + 1]; i < end; ++i) {
+                        final int slot = cells.slots[i];
+                        if (cells.x[slot] == cellX && cells.z[slot] == cellZ) {
+                            if (size == found.length) {
+                                found = Arrays.copyOf(found, Math.max(16, size * 2));
+                            }
+                            found[size++] = slot;
+                        }
+                    }
+                }
+            }
+            if (size != found.length) {
+                found = Arrays.copyOf(found, size);
+            }
+            if (size > 1) {
+                Arrays.sort(found);
+            }
+            return found;
+        }
+
         /**
          * The slot Paper's loop would pick: the first of the nearest players for whom the predicate holds.
          *
@@ -470,30 +746,21 @@ public final class PlayerIndex {
          * @param predicate one that {@link #isPure}
          */
         public int nearest(final double x, final double y, final double z, final double distance, @Nullable final Predicate<Entity> predicate) {
-            final double[] xs = this.x;
-            final double[] ys = this.y;
-            final double[] zs = this.z;
-            final int size = xs.length;
             int rejected0 = -1;
             int rejected1 = -1;
+            final Cells cells = this.cells();
             for (int attempt = 0; attempt < 3; ++attempt) {
-                double best = Double.POSITIVE_INFINITY;
-                int slot = -1;
-                for (int i = 0; i < size; ++i) {
-                    // the same operations as Entity.distanceToSqr
-                    final double dx = xs[i] - x;
-                    final double dy = ys[i] - y;
-                    final double dz = zs[i] - z;
-                    final double squared = dx * dx + dy * dy + dz * dz;
-                    if (squared < best && i != rejected0 && i != rejected1) {
-                        best = squared;
-                        slot = i;
-                    }
+                int slot = cells == null ? UNKNOWN : this.nearestInCells(cells, x, y, z, distance, rejected0, rejected1);
+                if (slot == NOBODY) {
+                    return NOBODY; // within the distance
+                }
+                if (slot == UNKNOWN) {
+                    slot = this.nearestOfAll(x, y, z, rejected0, rejected1);
                 }
                 if (slot < 0) {
-                    return attempt == size ? NOBODY : UNKNOWN; // unknown: a distance that is infinite or NaN
+                    return attempt == this.x.length ? NOBODY : UNKNOWN; // unknown: a distance that is infinite or NaN
                 }
-                if (!(distance < 0.0 || best < distance * distance)) {
+                if (!(distance < 0.0 || this.squared(slot, x, y, z) < distance * distance)) {
                     return NOBODY;
                 }
                 if (predicate == null || predicate.test(this.players[slot])) {
@@ -524,6 +791,33 @@ public final class PlayerIndex {
             return slot;
         }
 
+        /** The same operations as in {@code Entity.distanceToSqr}. */
+        private double squared(final int slot, final double x, final double y, final double z) {
+            final double dx = this.x[slot] - x;
+            final double dy = this.y[slot] - y;
+            final double dz = this.z[slot] - z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        private int nearestOfAll(final double x, final double y, final double z, final int without0, final int without1) {
+            final double[] xs = this.x;
+            final double[] ys = this.y;
+            final double[] zs = this.z;
+            double best = Double.POSITIVE_INFINITY;
+            int found = NOBODY;
+            for (int i = 0; i < xs.length; ++i) {
+                final double dx = xs[i] - x;
+                final double dy = ys[i] - y;
+                final double dz = zs[i] - z;
+                final double squared = dx * dx + dy * dy + dz * dz;
+                if (squared < best && i != without0 && i != without1) {
+                    best = squared;
+                    found = i;
+                }
+            }
+            return found;
+        }
+
         /** {@code ServerEntityGetter.getNearestEntity} for the players, without those beyond the limit of {@link Targeting#limit}. */
         @Nullable
         public ServerPlayer nearestTarget(
@@ -535,7 +829,9 @@ public final class PlayerIndex {
             final double sourceZ = source.getZ();
             double nearest = -1.0;
             ServerPlayer target = null;
-            for (int i = 0; i < this.players.length; ++i) {
+            final int[] around = this.around(sourceX, sourceZ, Math.sqrt(limit) + DistanceClock.SLACK);
+            for (int next = 0, size = around == null ? this.players.length : around.length; next < size; ++next) {
+                final int i = around == null ? next : around[next];
                 final double dx = sourceX - this.x[i];
                 final double dy = sourceY - this.y[i];
                 final double dz = sourceZ - this.z[i];

@@ -76,13 +76,16 @@ public abstract class IdleTracking extends TrackedViewers {
             return now == this.weft$emptyChunk && (now == null || this.weft$version == now.weft$version)
                 && !entity.moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING) ? NOT_CALLED : BUSY;
         }
-        if (this.weft$callsLeft < 0 || this.weft$epoch == 0L || chunk == null) {
+        if (this.weft$callsLeft < 0 || !this.weft$knows() || chunk == null) {
             return BUSY;
         }
         view.refresh();
-        if (this.weft$epoch != view.epoch || this.weft$isCheck(view) || entity.weft$dataDirty || entity.hasImpulse || entity.hurtMarked
-            || entity.moonrise$getChunkData().nearbyPlayers != chunk
-            || !this.weft$sameViewers(entity, chunk, view)) {
+        if (this.weft$isCheck(view) || entity.weft$dataDirty || entity.hasImpulse || entity.hurtMarked
+            || entity.moonrise$getChunkData().nearbyPlayers != chunk) {
+            return BUSY;
+        }
+        if (this.weft$range != null ? !ChunkAudience.SWITCH.on() || !this.weft$sameAudience(entity, chunk, view, view.different())
+            : this.weft$epoch != view.epoch || !this.weft$sameViewers(entity, chunk, view)) {
             return BUSY;
         }
         if (!this.weft$seen && !entity.moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
@@ -106,9 +109,9 @@ public abstract class IdleTracking extends TrackedViewers {
         return result;
     }
 
-    /** Reads a field at each end of this object. */
+    /** Reads a field at each end of this object, and the viewers. */
     final int weft$touch() {
-        return this.weft$callsLeft + (int) this.weft$epoch + (this.weft$seen ? 1 : 0);
+        return this.weft$callsLeft + (int) this.weft$epoch + (this.weft$seen ? 1 : 0) + this.weft$touchBits();
     }
 
     private boolean weft$looksAsSent(final Entity entity) {
@@ -138,8 +141,8 @@ public abstract class IdleTracking extends TrackedViewers {
 
     /** The tracker has done everything for this entity. Find out for how long that is enough. */
     public final void weft$rest(final Entity entity, final ServerEntity sender) {
-        // Without an epoch the viewers are looked at in every tick anyway. That includes all entities of a plugin's class.
-        if (this.weft$epoch == 0L || this.weft$skipped != 0 || entity instanceof ServerPlayer || sender.weft$tracker != this
+        // Without them the viewers are looked at in every tick anyway. That includes all entities of a plugin's class.
+        if (!this.weft$knows() || this.weft$skipped != 0 || entity instanceof ServerPlayer || sender.weft$tracker != this
             || entity instanceof ItemFrame frame && this.weft$seen && frame.getItem().getItem() instanceof MapItem) {
             return;
         }

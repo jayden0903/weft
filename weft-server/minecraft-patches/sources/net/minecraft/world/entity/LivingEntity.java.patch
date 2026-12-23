@@ -744,7 +744,7 @@
                  this.numCollisions = Math.max(0, this.numCollisions - this.level().paperConfig().collisions.maxEntityCollisions);
                  for (Entity entity1 : entities) {
                      if (this.numCollisions >= this.level().paperConfig().collisions.maxEntityCollisions) {
-@@ -3618,6 +_,63 @@
+@@ -3618,6 +_,65 @@
          }
      }
  
@@ -780,6 +780,7 @@
 +        }
 +
 +        if (cramming) {
++            scan.outdated(); // Weft - one search for pushing and touching
 +            this.hurtServer(level, this.damageSources().cramming(), 6.0F);
 +        }
 +
@@ -791,6 +792,7 @@
 +
 +            entity.numCollisions++;
 +            this.numCollisions++;
++            if (!entity.weft$classInfo.serverClass()) scan.outdated(); // Weft - one search for pushing and touching
 +            this.doPush(entity);
 +        }
 +    }

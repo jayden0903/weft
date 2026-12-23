@@ -12,6 +12,7 @@ public final class IdleScan {
     private static final int BLOCK = 64;
 
     private final IdleTracking[] trackers = new IdleTracking[BLOCK];
+    private final ChunkAudience.Range[] ranges = new ChunkAudience.Range[BLOCK];
     /** Only written, so that the reads of {@link #touch} are not optimized away. */
     public int touched;
     private Entity[] entities;
@@ -59,12 +60,23 @@ public final class IdleScan {
                 this.trackers[i - from] = entity.moonrise$getTrackedEntity();
             }
         }
+        int ranges = 0;
         for (int i = 0; i < to - from; ++i) {
             final IdleTracking tracker = this.trackers[i];
             if (tracker != null) {
                 sum += tracker.weft$touch();
                 this.trackers[i] = null;
+                if (tracker.weft$range != null) {
+                    this.ranges[ranges++] = tracker.weft$range;
+                }
             }
+        }
+        for (int i = 0; i < ranges; ++i) {
+            sum += this.ranges[i].touch();
+        }
+        for (int i = 0; i < ranges; ++i) {
+            sum += this.ranges[i].owner.touch();
+            this.ranges[i] = null;
         }
         return sum;
     }

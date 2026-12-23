@@ -16,4 +16,7 @@ public final class ViewerState {
     Entity camera;
     ServerGamePacketListenerImpl connection;
     int hiddenVersion;
+    /** Where {@link #number} is valid. Null while the player is in no level. */
+    ViewTracker numbering;
+    int number;
 }

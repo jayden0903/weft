@@ -1,5 +1,14 @@
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
+@@ -112,7 +_,7 @@
+     private static final int SEND_PLAYER_INFO_INTERVAL = 600;
+     private static final SimpleDateFormat BAN_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd 'at' HH:mm:ss z");
+     private final MinecraftServer server;
+-    public final List<ServerPlayer> players = new java.util.concurrent.CopyOnWriteArrayList(); // CraftBukkit - ArrayList -> CopyOnWriteArrayList: Iterator safety
++    public final List<ServerPlayer> players = new weft.entity.OnlinePlayers(); // CraftBukkit - ArrayList -> CopyOnWriteArrayList: Iterator safety // Weft - receivers by place - one that tells about changes
+     private final Map<UUID, ServerPlayer> playersByUUID = Maps.newHashMap();
+     private final UserBanList bans = new UserBanList(USERBANLIST_FILE);
+     private final IpBanList ipBans = new IpBanList(IPBANLIST_FILE);
 @@ -555,7 +_,7 @@
  
          player.unRide();
@@ -38,6 +47,34 @@
                  target.connection.send(new ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), com.google.common.collect.Collections2.filter(this.players, t -> target.getBukkitEntity().canSee(t.getBukkitEntity()))));
              }
              // CraftBukkit end
+@@ -898,7 +_,7 @@
+     public void broadcastAll(Packet packet, net.minecraft.world.entity.player.Player entityhuman) {
+         for (int i = 0; i < this.players.size(); ++i) {
+             ServerPlayer entityplayer =  this.players.get(i);
+-            if (entityhuman != null && !entityplayer.getBukkitEntity().canSee(entityhuman.getBukkitEntity())) {
++            if (entityhuman != null && !entityplayer.weft$canSee(entityhuman)) { // Weft - ask only who hides somebody
+                 continue;
+             }
+             ((ServerPlayer) this.players.get(i)).connection.send(packet);
+@@ -1046,6 +_,18 @@
+     }
+ 
+     public void broadcast(@Nullable Player except, double x, double y, double z, double radius, ResourceKey<Level> dimension, Packet<?> packet) {
++        // Weft start - receivers by place
++        final ServerLevel weftLevel = weft.entity.PlayerIndex.RECEIVERS.on() && this.players instanceof weft.entity.OnlinePlayers ? this.server.getLevel(dimension) : null;
++        final ServerPlayer[] receivers = weftLevel == null ? null : weftLevel.weft$receivers((weft.entity.OnlinePlayers)this.players, x, y, z, radius);
++        if (receivers != null) {
++            for (final ServerPlayer receiver : receivers) {
++                if (receiver != except && (except == null || receiver.weft$canSee(except))) {
++                    receiver.connection.send(packet);
++                }
++            }
++            return;
++        }
++        // Weft end - receivers by place
+         for (int i = 0; i < this.players.size(); i++) {
+             ServerPlayer serverPlayer = this.players.get(i);
+             // CraftBukkit start - Test if player receiving packet can see the source of the packet
 @@ -1216,6 +_,24 @@
          // Paper end - Configurable player collision
      }

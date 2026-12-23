@@ -80,7 +80,7 @@
          ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null); // Paper - optimise entity tracker
      }
  
-+    final weft.net.ViewTracker weft$view = new weft.net.ViewTracker(); // Weft - skip unchanged viewers
++    public final weft.net.ViewTracker weft$view = new weft.net.ViewTracker(); // Weft - skip unchanged viewers
 +    private final weft.net.IdleScan weft$idleScan = new weft.net.IdleScan(); // Weft - skip idle entities
 +    public final weft.net.ChunkShare weft$chunkShare = new weft.net.ChunkShare(); // Weft - share chunk data between players
 +
@@ -90,7 +90,7 @@
  
          final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = entityLookup.trackerEntities;
          final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
-+        if (weft.net.ViewTracker.SWITCH.enabled()) this.weft$view.begin(this.level); // Weft - skip unchanged viewers
++        if (weft.net.ViewTracker.enabled()) this.weft$view.begin(this.level); // Weft - skip unchanged viewers
 +        this.weft$chunkShare.tick(); // Weft - share chunk data between players
 +        final boolean weftIdle = weft.net.IdleTracking.SWITCH.on(); // Weft - skip idle entities
 +        if (weftIdle) this.weft$idleScan.start(trackerEntitiesRaw, trackerEntities.size(), this.weft$view); // Weft - skip idle entities
@@ -130,7 +130,7 @@
  
          // Paper start - optimise entity tracker
          private long lastChunkUpdate = -1L;
-@@ -1090,13 +_,24 @@
+@@ -1090,13 +_,25 @@
          public final void moonrise$tick(final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk) {
              if (chunk == null) {
                  this.moonrise$clearPlayers();
@@ -141,6 +141,7 @@
 +            }
 +            // Weft start - skip unchanged viewers
 +            final weft.net.ViewTracker weftView = ChunkMap.this.weft$view;
++            if (weft.net.ChunkAudience.SWITCH.on() && this.weft$tickAudience(chunk, weftView)) return; // audiences
 +            if (weft.net.ViewTracker.SWITCH.on() && chunk == this.lastTrackedChunk
 +                && this.weft$unchanged(this.entity, this.seenBy, chunk, weftView)) {
 +                if (weft.Weft.VERIFY) this.weft$verifyUnchanged(chunk);
@@ -157,7 +158,7 @@
                  return;
              }
  
-@@ -1122,7 +_,48 @@
+@@ -1122,7 +_,112 @@
                      }
                  }
              }
@@ -165,11 +166,68 @@
 +            // Weft start - skip unchanged viewers
 +            if (weft.net.ViewTracker.SWITCH.on()) {
 +                this.weft$remember(this.entity, this.seenBy, chunk, players, this.getEffectiveRange(), weftView, weftMainEpoch);
-+            } else if (weft.net.ViewTracker.SWITCH.enabled()) {
++            } else if (weft.net.ViewTracker.enabled()) {
 +                this.weft$forget();
 +            }
 +            // Weft end - skip unchanged viewers
 +        }
++
++        // Weft start - audiences
++        /**
++         * The rest of moonrise$tick where many players are near: calls updatePlayer only for those whose answer has changed.
++         *
++         * @return false if everybody has to be looked at
++         */
++        private boolean weft$tickAudience(final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk, final weft.net.ViewTracker view) {
++            final long[] different = view.different();
++            if (chunk == this.lastTrackedChunk && this.weft$unchangedAudience(this.entity, this.seenBy, chunk, view, different)) {
++                if (weft.Weft.VERIFY) this.weft$verifyViewers("audience", chunk);
++                return true;
++            }
++            final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
++            if (players == null) {
++                return false;
++            }
++            final weft.net.ChunkAudience.Range range = this.weft$look(this.entity, this.seenBy, chunk, players.size(), this.getEffectiveRange(), view, different);
++            if (range == null) {
++                return false;
++            }
++            final int mainEpoch = weft.MainEpoch.now();
++            final long lastChunkUpdate = this.lastChunkUpdate;
++            final long currChunkUpdate = chunk.getUpdateCount();
++            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk lastTrackedChunk = this.lastTrackedChunk;
++            this.lastChunkUpdate = currChunkUpdate;
++            this.lastTrackedChunk = chunk;
++            if (weft.net.ViewTracker.any(different)) {
++                // the order of the list, events can show it
++                final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
++                for (int i = 0, len = players.size(); i < len; ++i) {
++                    final ServerPlayer player = playersRaw[i];
++                    if (view.contains(different, player) || weft.MainEpoch.now() != mainEpoch) { // a listener may have changed what the others see
++                        this.updatePlayer(player);
++                    }
++                }
++                if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
++                    // need to purge any players possible not in the chunk list
++                    for (final ServerPlayerConnection conn : new java.util.ArrayList<>(this.seenBy)) {
++                        final ServerPlayer player = conn.getPlayer();
++                        if (!players.contains(player)) {
++                            this.removePlayer(player);
++                        }
++                    }
++                }
++            }
++            this.weft$settle(this.entity, this.seenBy, range, view, different, weft.MainEpoch.now() != mainEpoch);
++            if (weft.Weft.VERIFY && weft.MainEpoch.now() == mainEpoch) this.weft$verifyViewers("audience", chunk);
++            return true;
++        }
++
++        /** The viewers by number, for a packet that goes to all of them. Null if it has to be sent to each of seenBy. */
++        @Nullable
++        public weft.net.Audience weft$audience() {
++            return weft.net.ViewTracker.enabled() ? this.weft$audience(this.seenBy, ChunkMap.this.weft$view) : null;
++        }
++        // Weft end - audiences
 +
 +        // Weft start - skip idle entities
 +        public int weft$skip(final Entity entity, final weft.net.ViewTracker view) {
@@ -184,10 +242,17 @@
 +
 +        // Weft start - skip unchanged viewers
 +        private void weft$verifyUnchanged(final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk) {
++            this.weft$verifyViewers("trackskip", chunk);
++        }
++
++        private void weft$verifyViewers(final String what, final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk) {
 +            final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk == null ? null : chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
 +            if (players == null) {
-+                weft.Verify.check("trackskip", this.seenBy.isEmpty(), () -> this.entity + " is seen, but nobody is near");
++                weft.Verify.check(what, this.seenBy.isEmpty(), () -> this.entity + " is seen, but nobody is near");
 +                return;
++            }
++            for (final ServerPlayerConnection viewer : this.seenBy) {
++                weft.Verify.check(what + ".listed", players.contains(viewer.getPlayer()), () -> this.entity + " is still seen by " + viewer.getPlayer());
 +            }
 +            for (final ServerPlayer player : players) {
 +                if (player == this.entity) {
@@ -200,7 +265,7 @@
 +                final boolean sees = dx * dx + dz * dz <= range * range && this.entity.broadcastToPlayer(player)
 +                    && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x, this.entity.chunkPosition().z)
 +                    && player.getBukkitEntity().canSee(this.entity.getBukkitEntity());
-+                weft.Verify.check("trackskip", sees == this.seenBy.contains(player.connection), () -> this.entity + " seen by " + player + " should be " + sees);
++                weft.Verify.check(what, sees == this.seenBy.contains(player.connection), () -> this.entity + " seen by " + player + " should be " + sees);
 +            }
 +        }
 +        // Weft end - skip unchanged viewers
@@ -227,3 +292,12 @@
              for (ServerPlayerConnection serverPlayerConnection : this.seenBy) {
                  serverPlayerConnection.send(packet);
              }
+@@ -1232,7 +_,7 @@
+                 flag = flag && this.entity.broadcastToPlayer(player) && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x, this.entity.chunkPosition().z);
+                 // Paper end - Configurable entity tracking range by Y
+                 // CraftBukkit start - respect vanish API
+-                if (flag && !player.getBukkitEntity().canSee(this.entity.getBukkitEntity())) { // Paper - only consider hits
++                if (flag && !player.weft$canSee(this.entity)) { // Paper - only consider hits // Weft - ask only who hides somebody
+                     flag = false;
+                 }
+                 // CraftBukkit end

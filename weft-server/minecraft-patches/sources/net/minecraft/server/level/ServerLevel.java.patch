@@ -50,7 +50,7 @@
      @Override
      public ResourceKey<LevelStem> getTypeKey() {
          return this.levelStorageAccess.dimensionType;
-@@ -288,6 +_,131 @@
+@@ -288,6 +_,136 @@
          return player != null && player.level() == this ? player : null;
      }
      // Paper end - optimise getPlayerByUUID
@@ -151,6 +151,11 @@
 +    public boolean weft$indexPlayers() {
 +        final weft.entity.PlayerIndex.Slots slots = this.weft$playerSlots(null);
 +        return slots != null && slots.allServerClasses;
++    }
++
++    /** See PlayerIndex.receivers. */
++    public final ServerPlayer @org.jspecify.annotations.Nullable [] weft$receivers(final weft.entity.OnlinePlayers online, final double x, final double y, final double z, final double radius) {
++        return this.weft$playerIndex == null ? null : this.weft$playerIndex.receivers(this, online, x, y, z, radius);
 +    }
 +    // Weft end - player index
 +
@@ -654,6 +659,25 @@
              if (captureDrops != null && entity instanceof net.minecraft.world.entity.item.ItemEntity) {
                  captureDrops.add((net.minecraft.world.entity.item.ItemEntity) entity);
                  return true;
+@@ -1606,6 +_,18 @@
+                 .callEvent();
+         }
+         // Paper end - Add BlockBreakProgressUpdateEvent
++        // Weft start - receivers by place
++        final ServerPlayer[] receivers = weft.entity.PlayerIndex.RECEIVERS.on() && this.server.getPlayerList().getPlayers() instanceof weft.entity.OnlinePlayers online
++            ? this.weft$receivers(online, pos.getX(), pos.getY(), pos.getZ(), 32.0) : null;
++        if (receivers != null) {
++            for (final ServerPlayer receiver : receivers) {
++                if (receiver.getId() != breakerId && (breakerPlayer == null || receiver.weft$canSee(breakerPlayer))) {
++                    receiver.connection.send(new ClientboundBlockDestructionPacket(breakerId, pos, progress));
++                }
++            }
++            return;
++        }
++        // Weft end - receivers by place
+         for (ServerPlayer serverPlayer : this.server.getPlayerList().getPlayers()) {
+             if (serverPlayer != null && serverPlayer.level() == this && serverPlayer.getId() != breakerId) {
+                 double d = pos.getX() - serverPlayer.getX();
 @@ -1694,6 +_,18 @@
          this.gameEventDispatcher.post(gameEvent, pos, context);
      }
@@ -773,6 +797,15 @@
      }
      public <T extends ParticleOptions> int sendParticlesSource(
          List<ServerPlayer> receivers,
+@@ -1989,7 +_,7 @@
+ 
+         for (int i1 = 0; i1 < receivers.size(); i1++) { // Paper - particle API
+             ServerPlayer serverPlayer = receivers.get(i1); // Paper - particle API
+-            if (sender != null && !serverPlayer.getBukkitEntity().canSee(sender.getBukkitEntity())) continue; // CraftBukkit
++            if (sender != null && !serverPlayer.weft$canSee(sender)) continue; // CraftBukkit // Weft - ask only who hides somebody
+             if (this.sendParticles(serverPlayer, overrideLimiter, posX, posY, posZ, clientboundLevelParticlesPacket)) {
+                 i++;
+             }
 @@ -2035,12 +_,12 @@
      @Nullable
      @Override
