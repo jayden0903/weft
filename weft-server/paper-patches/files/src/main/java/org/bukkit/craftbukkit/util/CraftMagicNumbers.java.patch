@@ -1,10 +1,11 @@
 --- a/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
 +++ b/src/main/java/org/bukkit/craftbukkit/util/CraftMagicNumbers.java
-@@ -399,6 +_,7 @@
+@@ -399,6 +_,8 @@
  
      @Override
      public byte[] processClass(PluginDescriptionFile pdf, String path, byte[] clazz) {
 +        if (weft.lane.PluginCount.ON) clazz = weft.lane.PluginWeave.weave(pdf.getName(), clazz); // Weft - lane - count what plugins do
++        weft.save.FileReaders.look(clazz); // Weft - files of players on a thread of their own
          // Paper start
          if (DISABLE_OLD_API_SUPPORT) {
              // Make sure we still go through our reflection rewriting if needed

@@ -1,0 +1,10 @@
+--- a/src/main/java/io/papermc/paper/pluginremap/reflect/ReflectionRemapper.java
++++ b/src/main/java/io/papermc/paper/pluginremap/reflect/ReflectionRemapper.java
+@@ -43,6 +_,7 @@
+     }
+ 
+     public static byte[] processClass(final byte[] bytes) {
++        weft.save.FileReaders.look(bytes); // Weft - files of players on a thread of their own
+         if (MappingEnvironment.DISABLE_PLUGIN_REMAPPING) {
+             return bytes;
+         }

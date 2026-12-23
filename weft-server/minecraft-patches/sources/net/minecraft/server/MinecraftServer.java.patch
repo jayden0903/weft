@@ -61,6 +61,14 @@
          Commands.COMMAND_SENDING_POOL.shutdownNow(); // Paper - Perf: Async command map building; Shutdown and don't bother finishing
          // CraftBukkit start
          if (this.server != null) {
+@@ -1015,6 +_,7 @@
+             LOGGER.info("Saving players");
+             this.playerList.saveAll();
+             this.playerList.removeAll(this.isRestarting); // Paper
++            weft.save.PlayerFiles.awaitAll(); // Weft - files of players on a thread of their own
+             try { Thread.sleep(100); } catch (InterruptedException ex) {} // CraftBukkit - SPIGOT-625 - give server at least a chance to send packets
+         }
+ 
 @@ -1163,6 +_,8 @@
              if (!this.initServer()) {
                  throw new IllegalStateException("Failed to initialize server");

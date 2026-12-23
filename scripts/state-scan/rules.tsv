@@ -154,6 +154,9 @@ main	ChunkMap|ChunkMap$*|PlayerMap|ServerEntity	*	the tracker runs when the area
 area	ServerPlayer	enderPearls	under the monitor of the set, a pearl can be in another area than its thrower
 area	ChunkHolder	*	the blocks that have changed belong to the area of the chunk, the rest to the chunk system
 area	ServerPlayer|ServerPlayerGameMode|DemoMode|BlockDestructionProgress	*	belongs to the area of the player
+locked	weft/save/PlayerFiles	*	under its lock, the writer takes what others give. given and done are also read without it: they only grow, and who reads an older done only takes the lock
+locked	weft/save/FileReaders	kinds	bits that are only ever set, under the lock of the class; read without it by whoever saves
+tool	weft/save/SaveCount	*	numbers for who measures with -Dweft.saves.log
 main	weft/net/JoinQueue|weft/net/JoinQueue$*|weft/net/TrackerBatch|weft/net/ViewTracker|weft/net/ViewerState|weft/net/IdleScan|weft/net/ChunkShare|weft/net/ChunkShare$*|weft/net/RegistryCache	*	joins, tracker and chunk sending: the server thread alone
 area	weft/net/IdleTracking|weft/net/TrackedViewers	weft$*	belongs to the entity. weft$foreign is only ever set to true; weft$broadcasts counts in the verify mode
 safe	weft/net/LazySend|weft/net/SharedFrame|weft/net/SharedPacket	*	of one connection or packet; what several threads read is written before they get it
