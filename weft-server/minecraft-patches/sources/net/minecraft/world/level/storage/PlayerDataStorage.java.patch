@@ -1,0 +1,47 @@
+--- a/net/minecraft/world/level/storage/PlayerDataStorage.java
++++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
+@@ -37,6 +_,7 @@
+         try {
+             CompoundTag compoundTag = player.saveWithoutId(new CompoundTag());
+             Path path = this.playerDir.toPath();
++            weft.save.PlayerFiles.await(path.resolve(player.getStringUUID() + ".dat")); // Weft - files of players on a thread of their own
+             Path path1 = Files.createTempFile(path, player.getStringUUID() + "-", ".dat");
+             NbtIo.writeCompressed(compoundTag, path1);
+             Path path2 = path.resolve(player.getStringUUID() + ".dat");
+@@ -47,6 +_,20 @@
+         }
+     }
+ 
++    // Weft start - files of players on a thread of their own
++    /** The first half of {@link #save}: what is to be written. Null if there is nothing, or if it failed. */
++    @javax.annotation.Nullable
++    public weft.save.PlayerFiles.Write weft$take(Player player) {
++        if (org.spigotmc.SpigotConfig.disablePlayerDataSaving) return null; // Spigot
++        try {
++            return weft.save.PlayerData.of(this.playerDir.toPath(), player);
++        } catch (Exception var7) {
++            LOGGER.warn("Failed to save player data for {}", player.getScoreboardName(), var7); // Paper - Print exception
++            return null;
++        }
++    }
++    // Weft end - files of players on a thread of their own
++
+     private void backup(String name, String stringUuid, String suffix) { // CraftBukkit
+         Path path = this.playerDir.toPath();
+         Path path1 = path.resolve(stringUuid + suffix); // CraftBukkit
+@@ -108,6 +_,7 @@
+ 
+     public Optional<CompoundTag> load(String name, String uuid) {
+         // CraftBukkit end
++        weft.save.PlayerFiles.await(this.playerDir.toPath().resolve(uuid + ".dat")); // Weft - files of players on a thread of their own
+         Optional<CompoundTag> optional = this.load(name, uuid, ".dat"); // CraftBukkit
+         if (optional.isEmpty()) {
+             this.backup(name, uuid, ".dat"); // CraftBukkit
+@@ -123,6 +_,7 @@
+ 
+     // CraftBukkit start
+     public File getPlayerDir() {
++        weft.save.PlayerFiles.awaitAll(); // Weft - files of players on a thread of their own
+         return this.playerDir;
+     }
+     // CraftBukkit end

@@ -175,6 +175,9 @@ safe	weft/net/TapeConnection	waiting|closed	volatile, or only on the event loop 
 safe	weft/net/TapeConnection|weft/net/TapeConnection$*|weft/net/WriteCollector	*	only the event loop of the connection
 locked	weft/net/TapeReader	ALL|cursors|added	under a lock; cursors is replaced
 safe	weft/net/TapeReader|weft/net/TapeReader$Cursor	*	only its event loop. noted only says that nothing has to be noted again: an old value adds a task that finds nothing to do
+locked	weft/save/PlayerFiles	*	under its lock, the writer takes what others give. given and done are also read without it: they only grow, and who reads an older done only takes the lock
+locked	weft/save/FileReaders	kinds	bits that are only ever set, under the lock of the class; read without it by whoever saves
+tool	weft/save/SaveCount	*	numbers for who measures with -Dweft.saves.log
 main	weft/net/JoinQueue|weft/net/JoinQueue$*|weft/net/TrackerBatch|weft/net/ViewTracker|weft/net/ViewerState|weft/net/IdleScan|weft/net/ChunkShare|weft/net/ChunkShare$*|weft/net/RegistryCache	*	joins, tracker and chunk sending: the server thread alone
 area	weft/net/IdleTracking|weft/net/TrackedViewers	weft$*	belongs to the entity. weft$foreign is only ever set to true; weft$broadcasts counts in the verify mode
 safe	weft/net/LazySend|weft/net/SharedFrame|weft/net/SharedPacket	*	of one connection or packet; what several threads read is written before they get it

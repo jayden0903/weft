@@ -1,6 +1,6 @@
 --- a/net/minecraft/stats/ServerStatsCounter.java
 +++ b/net/minecraft/stats/ServerStatsCounter.java
-@@ -38,6 +_,47 @@
+@@ -38,10 +_,52 @@
      private final MinecraftServer server;
      private final File file;
      private final Set<Stat<?>> dirty = Sets.newHashSet();
@@ -48,7 +48,34 @@
  
      public ServerStatsCounter(MinecraftServer server, File file) {
          this.server = server;
-@@ -79,9 +_,20 @@
+         this.file = file;
++        weft.save.PlayerFiles.await(file.toPath()); // Weft - files of players on a thread of their own
+         if (file.isFile()) {
+             try {
+                 this.parseLocal(server.getFixerUpper(), FileUtils.readFileToString(file));
+@@ -66,6 +_,7 @@
+ 
+     public void save() {
+         if (org.spigotmc.SpigotConfig.disableStatSaving) return; // Spigot
++        weft.save.PlayerFiles.await(this.file.toPath()); // Weft - files of players on a thread of their own
+         try {
+             FileUtils.writeStringToFile(this.file, this.toJson());
+         } catch (IOException var2) {
+@@ -73,15 +_,34 @@
+         }
+     }
+ 
++    // Weft start - files of players on a thread of their own
++    /** The first half of {@link #save}: what is to be written. Null if there is nothing. */
++    @javax.annotation.Nullable
++    public weft.save.PlayerFiles.Write weft$take() {
++        return org.spigotmc.SpigotConfig.disableStatSaving ? null : weft.save.PlayerFiles.checked(weft.save.PlayerStatistics.of(this.file, this.stats), "statistics", out -> out.write(this.toJson().getBytes(java.nio.charset.Charset.defaultCharset())));
++    }
++    // Weft end - files of players on a thread of their own
++
+     @Override
+     public void setValue(Player player, Stat<?> stat, int i) {
+         if (org.spigotmc.SpigotConfig.disableStatSaving) return; // Spigot
          if (stat.getType() == Stats.CUSTOM && stat.getValue() instanceof final ResourceLocation resourceLocation && org.spigotmc.SpigotConfig.forcedStats.get(resourceLocation) != null) return; // Paper - disable saving forced stats
          super.setValue(player, stat, i);
          this.dirty.add(stat);

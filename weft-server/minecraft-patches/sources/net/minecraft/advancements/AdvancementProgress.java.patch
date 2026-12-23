@@ -1,0 +1,32 @@
+--- a/net/minecraft/advancements/AdvancementProgress.java
++++ b/net/minecraft/advancements/AdvancementProgress.java
+@@ -76,6 +_,29 @@
+         return false;
+     }
+ 
++    // Weft start - files of players on a thread of their own
++    /** What the codec writes of it, unchangeable: the criteria that are done, in their order. Null without progress. */
++    @Nullable
++    public AdvancementProgress weft$copyOfProgress() {
++        Map<String, CriterionProgress> done = null;
++        for (final Entry<String, CriterionProgress> entry : this.criteria.entrySet()) {
++            final Instant obtained = entry.getValue().getObtained();
++            if (obtained != null) {
++                if (done == null) {
++                    done = new java.util.LinkedHashMap<>(4);
++                }
++                done.put(entry.getKey(), new CriterionProgress(obtained));
++            }
++        }
++        if (done == null) {
++            return null;
++        }
++        final AdvancementProgress copy = new AdvancementProgress(done);
++        copy.requirements = this.requirements;
++        return copy;
++    }
++    // Weft end - files of players on a thread of their own
++
+     public boolean grantProgress(String criterionName) {
+         CriterionProgress criterionProgress = this.criteria.get(criterionName);
+         if (criterionProgress != null && !criterionProgress.isDone()) {

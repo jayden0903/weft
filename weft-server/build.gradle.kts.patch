@@ -49,6 +49,14 @@
      implementation("ca.spottedleaf:concurrentutil:0.0.3")
      implementation("org.jline:jline-terminal-ffm:3.27.1") // use ffm on java 22+
      implementation("org.jline:jline-terminal-jni:3.27.1") // fall back to jni on java 21
+@@ -143,6 +_,7 @@
+     implementation("io.netty:netty-codec-haproxy:4.1.115.Final") // Add support for proxy protocol
+     implementation("org.apache.logging.log4j:log4j-iostreams:2.24.1")
+     implementation("org.ow2.asm:asm-commons:9.7.1")
++    implementation("org.ow2.asm:asm:9.10.1") // Weft - reads classes of Java 25, 9.7.1 stops at 24; the other parts of ASM only use its visitors and stay as they are
+     implementation("org.spongepowered:configurate-yaml:4.2.0-20250225.064233-199")
+     implementation("org.spongepowered:configurate-core:4.2.0-20250225.064233-204") // Pinned dependency of above pinned yaml snapshot.
+     implementation("commons-lang:commons-lang:2.6")
 @@ -189,14 +_,14 @@
          val gitBranch = git.exec(providers, "rev-parse", "--abbrev-ref", "HEAD").get().trim()
          attributes(

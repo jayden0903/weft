@@ -192,6 +192,7 @@ public final class Timings {
         }
         final long took = System.nanoTime() - start;
         CURRENT[Phase.TICK.ordinal()] = took;
+        weft.save.SaveCount.endTick(took);
         long areas = 0L;
         long named = 0L;
         for (final Phase phase : PHASES) {

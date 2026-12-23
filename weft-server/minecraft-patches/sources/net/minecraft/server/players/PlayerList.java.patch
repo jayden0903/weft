@@ -9,7 +9,7 @@
      private final Map<UUID, ServerPlayer> playersByUUID = Maps.newHashMap();
      private final UserBanList bans = new UserBanList(USERBANLIST_FILE);
      private final IpBanList ipBans = new IpBanList(IPBANLIST_FILE);
-@@ -480,6 +_,23 @@
+@@ -480,9 +_,27 @@
          return optional;
      }
  
@@ -33,6 +33,10 @@
      protected void save(ServerPlayer player) {
          if (!player.getBukkitEntity().isPersistent()) return; // CraftBukkit
          player.lastSave = MinecraftServer.currentTick; // Paper - Incremental chunk and player saving
++        if (weft.save.PlayerFiles.save(this.playerIo, player)) return; // Weft - files of players on a thread of their own
+         this.playerIo.save(player);
+         ServerStatsCounter serverStatsCounter = player.getStats(); // CraftBukkit
+         if (serverStatsCounter != null) {
 @@ -555,7 +_,7 @@
  
          player.unRide();
@@ -42,6 +46,22 @@
              // Paper start - Allow using old ender pearl behavior
              if (!thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) {
                  thrownEnderpearl.setRemoved(Entity.RemovalReason.UNLOADED_WITH_PLAYER, org.bukkit.event.entity.EntityRemoveEvent.Cause.PLAYER_QUIT); // CraftBukkit - add Bukkit remove cause
+@@ -596,6 +_,7 @@
+         // This removes the scoreboard (and player reference) for the specific player in the manager
+         this.cserver.getScoreboardManager().removePlayer(player.getBukkitEntity());
+         // CraftBukkit end
++        weft.save.PlayerFiles.left(); // Weft - files of players on a thread of their own
+         return playerQuitEvent.quitMessage(); // Paper - Adventure
+     }
+ 
+@@ -841,6 +_,7 @@
+         // Save player file again if they were disconnected
+         if (player.connection.isDisconnected()) {
+             this.save(player);
++            weft.save.PlayerFiles.left(); // Weft - files of players on a thread of their own
+         }
+ 
+         // Paper start - Add PlayerPostRespawnEvent
 @@ -883,10 +_,28 @@
  
      public void tick() {
@@ -102,6 +122,14 @@
          for (int i = 0; i < this.players.size(); i++) {
              ServerPlayer serverPlayer = this.players.get(i);
              // CraftBukkit start - Test if player receiving packet can see the source of the packet
+@@ -1067,6 +_,7 @@
+     public void saveAll() {
+         // Paper start - Incremental chunk and player saving
+         this.saveAll(-1);
++        weft.save.PlayerFiles.awaitAll(); // Weft - files of players on a thread of their own
+     }
+ 
+     public void saveAll(final int interval) {
 @@ -1076,6 +_,7 @@
          for (int i = 0; i < this.players.size(); i++) {
              final ServerPlayer player = this.players.get(i);

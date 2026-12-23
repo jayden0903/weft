@@ -8,6 +8,14 @@
          // Paper start
          this.commandMap = new CraftCommandMap(this);
          this.pluginManager = new SimplePluginManager(this, commandMap);
+@@ -624,6 +_,7 @@
+     }
+ 
+     public void disablePlugins() {
++        weft.save.PlayerFiles.awaitAll(); // Weft - files of players on a thread of their own
+         this.pluginManager.disablePlugins();
+     }
+ 
 @@ -1011,6 +_,7 @@
  
      @Override

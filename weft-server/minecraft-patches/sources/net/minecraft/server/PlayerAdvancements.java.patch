@@ -13,6 +13,72 @@
  
      public PlayerAdvancements(DataFixer dataFixer, PlayerList playerList, ServerAdvancementManager manager, Path playerSavePath, ServerPlayer player) {
          this.playerList = playerList;
+@@ -111,6 +_,7 @@
+     }
+ 
+     private void load(ServerAdvancementManager manager) {
++        weft.save.PlayerFiles.await(this.playerSavePath); // Weft - files of players on a thread of their own
+         if (Files.isRegularFile(this.playerSavePath)) {
+             try (JsonReader jsonReader = new JsonReader(Files.newBufferedReader(this.playerSavePath, StandardCharsets.UTF_8))) {
+                 jsonReader.setLenient(false);
+@@ -130,6 +_,7 @@
+ 
+     public void save() {
+         if (org.spigotmc.SpigotConfig.disableAdvancementSaving) return; // Spigot
++        weft.save.PlayerFiles.await(this.playerSavePath); // Weft - files of players on a thread of their own
+         JsonElement jsonElement = this.codec.encodeStart(JsonOps.INSTANCE, this.asData()).getOrThrow();
+ 
+         try {
+@@ -143,6 +_,49 @@
+         }
+     }
+ 
++    // Weft start - files of players on a thread of their own
++    /** The first half of {@link #save}: what is to be written. Null if there is nothing. */
++    @Nullable
++    public weft.save.PlayerFiles.Write weft$take() {
++        if (org.spigotmc.SpigotConfig.disableAdvancementSaving) return null; // Spigot
++        final Map<ResourceLocation, AdvancementProgress> map = new LinkedHashMap<>(); // asData, but with progress that does not change any more
++        this.progress.forEach((advancementHolder, progress) -> {
++            final AdvancementProgress copy = progress.weft$copyOfProgress();
++            if (copy != null) {
++                map.put(advancementHolder.id(), copy);
++            }
++        });
++        return weft.save.PlayerFiles.checked(new weft.save.PlayerFiles.Write() {
++            @Override
++            public Path path() {
++                return PlayerAdvancements.this.playerSavePath;
++            }
++
++            @Override
++            public void write() {
++                PlayerAdvancements.weft$write(PlayerAdvancements.this.codec, new PlayerAdvancements.Data(map), this.path());
++            }
++        }, "advancements", out -> {
++            try (Writer writer = new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8)) {
++                GSON.toJson(this.codec.encodeStart(JsonOps.INSTANCE, this.asData()).getOrThrow(), GSON.newJsonWriter(writer));
++            }
++        });
++    }
++
++    /** The second half. Any thread. */
++    private static void weft$write(final Codec<PlayerAdvancements.Data> codec, final PlayerAdvancements.Data data, final Path path) {
++        final JsonElement json = codec.encodeStart(JsonOps.INSTANCE, data).getOrThrow();
++        try {
++            FileUtil.createDirectoriesSafe(path.getParent());
++            try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
++                GSON.toJson(json, GSON.newJsonWriter(writer));
++            }
++        } catch (JsonIOException | IOException e) {
++            LOGGER.error("Couldn't save player advancements to {}", path, e);
++        }
++    }
++    // Weft end - files of players on a thread of their own
++
+     private void applyFrom(ServerAdvancementManager advancementManager, PlayerAdvancements.Data data) {
+         data.forEach((path, progress) -> {
+             AdvancementHolder advancementHolder = advancementManager.get(path);
 @@ -168,6 +_,8 @@
      }
  
