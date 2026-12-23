@@ -94,13 +94,17 @@
      // CraftBukkit start
      public boolean forceDrops;
      public boolean persist = true;
-@@ -322,6 +_,54 @@
+@@ -322,6 +_,58 @@
      public boolean lastDamageCancelled; // SPIGOT-5339, SPIGOT-6252, SPIGOT-6777: Keep track if the event was canceled
      public boolean persistentInvisibility = false;
      public BlockPos lastLavaContact;
 +    public final weft.entity.ClassInfo weft$classInfo = weft.entity.ClassInfo.of(this.getClass()); // Weft - class info
 +    /** To whom this entity belongs, see {@code AreaMap.placed}. Null until it is in a level for the first time: then it belongs to whoever created it. Stays after its removal. */
 +    @Nullable public weft.area.Area weft$area; // Weft - areas
++    /** Its place in the list of those that tick, when the lists of two areas become one. */
++    public long weft$tickNumber; // Weft - areas
++    /** The tick of its last turn: it can go to another area before that has had its tick, or after it. */
++    public int weft$lastTurn; // Weft - areas
 +    @Nullable public weft.entity.PlayerIndex.Slot weft$playerSlot; // Weft - player index
 +    @Nullable public weft.entity.Surroundings weft$surroundings; // Weft - surroundings
 +    // Weft start - crowd - where this entity is counted, only for the class of that name
@@ -919,12 +923,24 @@
  
      public DamageSources damageSources() {
          return this.level().damageSources();
-@@ -5071,6 +_,8 @@
+@@ -5071,8 +_,20 @@
  
      // Paper start - Expose entity id counter
      public static int nextEntityId() {
 +        weft.area.Gate.outside(weft.area.Cause.NEW_ENTITY); // Weft - areas - ids are given out in the order of the turns
-+        if (weft.lane.LevelsAtOnce.ON) return weft.lane.LevelsAtOnce.nextEntityId(ENTITY_COUNTER); // Weft - lane - to try the lane
++        // Weft start - areas - an area has some of its own, so that they do not depend on what others do meanwhile
++        final weft.area.Here here = weft.area.Areas.isRunning() ? weft.area.Here.orNull() : null;
++        if (here != null && here.area != null && here.area.ownsLists()) return here.area.nextEntityId();
++        // Weft end - areas
          return ENTITY_COUNTER.incrementAndGet();
      }
++
++    // Weft start - areas
++    /** The next ids are for the caller. Returns the first one that is not. */
++    public static int weft$takeIds(final int count) {
++        return ENTITY_COUNTER.addAndGet(count) + 1;
++    }
++    // Weft end - areas
  
+     public boolean isTicking() {
+         return ((ServerLevel) this.level).isPositionEntityTicking(this.blockPosition());

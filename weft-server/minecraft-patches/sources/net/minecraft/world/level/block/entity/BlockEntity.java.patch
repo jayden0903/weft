@@ -52,7 +52,7 @@
 +
 +    /** Call it at any time. */
 +    public final void weft$wake() {
-+        if (this.weft$sleepSlot >= 0) ((net.minecraft.server.level.ServerLevel)this.level).weft$sleepingBlockEntities.wake(this);
++        if (this.weft$sleepSlot >= 0) ((net.minecraft.server.level.ServerLevel)this.level).weft$areas.sleeping(this.worldPosition).wake(this); // Weft - areas - was that of the level
 +    }
 +    // Weft end - sleeping block entities
 +    // Weft start - read ahead

@@ -4,6 +4,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import weft.Switch;
 import weft.Timings;
+import weft.area.Area;
 
 /**
  * Work that has to be done now and then, but not in the tick: a server that keeps up waits after each tick for the next one. If there
@@ -29,11 +30,23 @@ public final class Pause {
                 continue;
             }
             if (SWITCH.on()) {
-                level.getChunkSource().weft$prepareSpawns(until);
-                level.weft$tickTable.checkAhead();
+                if (level.weft$areas.isDivided()) {
+                    for (final Area area : level.weft$areas.all()) {
+                        area.spawnLoop().prepare(area.table(), until);
+                        area.table().checkAhead();
+                    }
+                } else {
+                    level.getChunkSource().weft$prepareSpawns(until);
+                    level.weft$tickTable.checkAhead();
+                }
             }
-            while (LiveTicks.SWITCH.enabled() && System.nanoTime() < until && level.weft$tickTable.findLive()) {
-                // the next chunk
+            if (!LiveTicks.SWITCH.enabled()) {
+                continue;
+            }
+            for (final Area area : level.weft$areas.all()) {
+                while (System.nanoTime() < until && area.table().findLive()) {
+                    // the next chunk
+                }
             }
         }
         Timings.endPause(time);

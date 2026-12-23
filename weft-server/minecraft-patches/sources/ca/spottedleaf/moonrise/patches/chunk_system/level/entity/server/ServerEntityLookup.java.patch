@@ -1,11 +1,12 @@
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
-@@ -87,14 +_,14 @@
+@@ -87,14 +_,16 @@
      @Override
      protected void entityStartLoaded(final Entity entity) {
          // Moonrise start - entity tracker
 -        this.trackerEntities.add(entity);
 +        synchronized (this) { this.trackerEntities.add(entity); } // Weft - state
++        if (this.serverWorld.weft$areas.isDivided()) entity.weft$area.current().tracked().add(entity); // Weft - areas
          // Moonrise end - entity tracker
      }
  
@@ -14,6 +15,7 @@
          // Moonrise start - entity tracker
 -        this.trackerEntities.remove(entity);
 +        synchronized (this) { this.trackerEntities.remove(entity); } // Weft - state
++        if (this.serverWorld.weft$areas.isDivided()) entity.weft$area.current().tracked().remove(entity); // Weft - areas
          // Moonrise end - entity tracker
      }
  

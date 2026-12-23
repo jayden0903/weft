@@ -85,7 +85,7 @@
                          }
                      }
 +                    savedData.weft$endFrame(); // Weft - one pass over the holders for all viewers of a framed map
-+                    this.level.getChunkSource().chunkMap.weft$view.foreignCode(); // Weft - skip unchanged viewers; map renderers of plugins have run
++                    this.level.getChunkSource().chunkMap.weft$view(this.entity).foreignCode(); // Weft - skip unchanged viewers; map renderers of plugins have run
                  }
              }
  

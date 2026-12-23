@@ -3,6 +3,8 @@ package weft.area;
 import ca.spottedleaf.moonrise.common.util.TickThread;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.chunk.LevelChunk;
+import weft.net.TrackerBatch;
 import weft.turn.Turn;
 
 /**
@@ -44,6 +46,9 @@ public final class Here {
 
     /** How many locks this thread holds, see {@link weft.lane.Locks}. Has to be 0 at a call. */
     public int locks;
+
+    /** The packets of the tracker that this thread has not handed over yet. */
+    public final TrackerBatch.Open trackerBatches = new TrackerBatch.Open();
 
     /** The turn has borrowed another area, see {@link weft.lane.Lane.Loan}. Written by the main thread while this one stands at the call. */
     @Nullable
@@ -96,6 +101,11 @@ public final class Here {
         return Thread.currentThread() instanceof AreaThread;
     }
 
+    /** The one server thread. For work that Paper gives to it and that others must leave to it: tasks, chunks that change their status. */
+    public static boolean onServerThread() {
+        return TickThread.isTickThread() && !onAreaThread();
+    }
+
     /** Whether the server's own checks let this thread write: the server thread always, an area thread while it has an area. */
     public boolean isTicking() {
         return !this.ofAreaThread || this.area != null;
@@ -117,6 +127,12 @@ public final class Here {
         }
         final Area area = player == null ? null : player.weft$area;
         return area == here.area || area == null && !here.ofAreaThread || area != null && here.area != null && area.current() == here.area.current();
+    }
+
+    /** Whether the area that this thread runs has the chunk. Always true for the server thread while it runs none. */
+    public static boolean ownsChunk(final LevelChunk chunk) {
+        final Here here = orNull();
+        return here == null || here.area == null || !here.area.ownsLists() || chunk.weft$area != null && chunk.weft$area.current() == here.area.current();
     }
 
     /** From now on this thread does the work of the area. Waits while the main thread wants the area at rest. */

@@ -49,7 +49,7 @@ class LaneTest {
             final Area[] areas = new Area[AREAS];
             final Land[] lands = new Land[AREAS];
             for (int i = 0; i < AREAS; ++i) {
-                areas[i] = new Area(null, i);
+                areas[i] = new Area(null, i, false);
                 lands[i] = new Land();
             }
             final long[] ofServer = new long[1]; // only the main thread may write it
@@ -134,7 +134,7 @@ class LaneTest {
         onMain(() -> {
             Crew.start(1);
             Areas.begin(true);
-            final Area area = new Area(null, 0);
+            final Area area = new Area(null, 0, false);
             final AtomicReference<Throwable> thrown = new AtomicReference<>();
             final AtomicInteger left = new AtomicInteger(1);
             Crew.publish(new Work() {
@@ -152,7 +152,7 @@ class LaneTest {
                         assertThrows(IllegalStateException.class, () -> Lane.call(here, () -> {}));
                         Locks.released();
                         Lane.call(here, () -> {});
-                        assertThrows(IllegalStateException.class, () -> Lane.reach(new Area(null, 1)));
+                        assertThrows(IllegalStateException.class, () -> Lane.reach(new Area(null, 1, false)));
                         here.leave();
                     } catch (final Throwable failure) {
                         thrown.set(failure);
@@ -182,7 +182,7 @@ class LaneTest {
                 @Override
                 protected void work() {
                     try {
-                        assertThrows(IllegalStateException.class, () -> Here.now().enter(new Area(null, 0)));
+                        assertThrows(IllegalStateException.class, () -> Here.now().enter(new Area(null, 0, false)));
                         assertNull(Here.now().area);
                     } catch (final Throwable failure) {
                         thrown.set(failure);
@@ -204,9 +204,9 @@ class LaneTest {
     @Test
     void aJoinedAreaIsTheOther() throws InterruptedException {
         onMain(() -> {
-            final Area a = new Area(null, 0);
-            final Area b = new Area(null, 1);
-            final Area c = new Area(null, 2);
+            final Area a = new Area(null, 0, false);
+            final Area b = new Area(null, 1, false);
+            final Area c = new Area(null, 2, false);
             a.join(b);
             b.join(c);
             assertSame(c, a.current());

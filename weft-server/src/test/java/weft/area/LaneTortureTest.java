@@ -41,7 +41,7 @@ class LaneTortureTest {
         long visits;
 
         Land(final int id) {
-            this.area = new Area(null, id);
+            this.area = new Area(null, id, false);
         }
 
         void write(final Object who, final long change) {

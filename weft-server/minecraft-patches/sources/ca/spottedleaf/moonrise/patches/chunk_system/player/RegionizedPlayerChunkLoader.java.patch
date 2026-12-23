@@ -1,5 +1,37 @@
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -303,6 +_,7 @@
+ 
+     public void tick() {
+         TickThread.ensureTickThread("Cannot tick player chunk loader async");
++        if (this.world.weft$areas.isDivided()) return; // Weft - areas - each area does it for its players
+         long currTime = System.nanoTime();
+         for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
+             final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
+@@ -315,6 +_,23 @@
+         }
+     }
+ 
++    // Weft start - areas
++    /** The same for the players of an area. Which chunks become or stop being loaded because of it is up to the server thread, when no area runs. */
++    public void weft$tick(final java.util.List<ServerPlayer> players) {
++        if (players.isEmpty()) {
++            return;
++        }
++        final long time = System.nanoTime();
++        for (int i = 0; i < players.size(); ++i) {
++            final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)players.get(i)).moonrise$getChunkLoader();
++            if (loader != null && !loader.removed && loader.world == this.world) {
++                loader.update();
++                loader.updateQueues(time);
++            }
++        }
++    }
++    // Weft end - areas
++
+     public static final class PlayerChunkLoaderData {
+ 
+         private static final AtomicLong ID_GENERATOR = new AtomicLong();
 @@ -413,6 +_,7 @@
  
          private void sendChunk(final int chunkX, final int chunkZ) {
@@ -8,7 +40,7 @@
                  ((ChunkSystemChunkHolder)((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager
                          .getChunkHolder(chunkX, chunkZ).vanillaChunkHolder).moonrise$addReceivedChunk(this.player);
  
-@@ -432,7 +_,19 @@
+@@ -432,7 +_,20 @@
              this.sendUnloadChunkRaw(chunkX, chunkZ);
          }
  
@@ -24,7 +56,26 @@
 +        // Weft end - skip unchanged viewers in the entity tracker
 +
          private void sendUnloadChunkRaw(final int chunkX, final int chunkZ) {
++            weft.lane.Lane.touches(weft.area.Here.now(), this.world, new net.minecraft.core.BlockPos(chunkX << 4, 0, chunkZ << 4), this.player); // Weft - areas - after a teleport it can be another one's
 +            this.weft$sentChanged(chunkX, chunkZ); // Weft - skip unchanged viewers in the entity tracker; the callers have just removed it from sentChunks
              PlatformHooks.get().onChunkUnWatch(this.world, new ChunkPos(chunkX, chunkZ), this.player);
              // Note: Check PlayerChunkSender#dropChunk for other logic
              // Note: drop isAlive() check so that chunks properly unload client-side when the player dies
+@@ -704,7 +_,7 @@
+                 // load - only generate ticket levels start anything, but they start generation...
+                 // propagate levels
+                 // Note: this CAN call plugin logic, so it is VITAL that our bookkeeping logic is completely done by the time this is invoked
+-                ((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager.processTicketUpdates();
++                ((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager.weft$processTicketUpdates(!weft.area.AreaRun.isBeside()); // Weft - areas
+ 
+                 if (this.removed) {
+                     // process ticket updates may invoke plugin logic, which may remove this player
+@@ -825,7 +_,7 @@
+                 final int pendingSendX = CoordinateUtils.getChunkX(pendingSend);
+                 final int pendingSendZ = CoordinateUtils.getChunkZ(pendingSend);
+                 final LevelChunk chunk = ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(pendingSendX, pendingSendZ);
+-                if (!this.areNeighboursGenerated(pendingSendX, pendingSendZ, 1) || !TickThread.isTickThreadFor(this.world, pendingSendX, pendingSendZ)) {
++                if (!this.areNeighboursGenerated(pendingSendX, pendingSendZ, 1) || !TickThread.isTickThreadFor(this.world, pendingSendX, pendingSendZ) || !weft.area.Here.ownsChunk(chunk)) { // Weft - areas
+                     // nothing to do
+                     // the target chunk may not be owned by this region, but this should be resolved in the future
+                     break;

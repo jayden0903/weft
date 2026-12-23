@@ -1,0 +1,31 @@
+--- a/net/minecraft/world/level/PotentialCalculator.java
++++ b/net/minecraft/world/level/PotentialCalculator.java
+@@ -7,6 +_,20 @@
+ public class PotentialCalculator {
+     private final List<PotentialCalculator.PointCharge> charges = Lists.newArrayList();
+ 
++    // Weft start - areas
++    /** Those of the whole level, for the one of an area. */
++    @javax.annotation.Nullable
++    private final PotentialCalculator weft$before;
++
++    public PotentialCalculator() {
++        this.weft$before = null;
++    }
++
++    public PotentialCalculator(final PotentialCalculator before) {
++        this.weft$before = before;
++    }
++    // Weft end - areas
++
+     public void addCharge(BlockPos pos, double charge) {
+         if (charge != 0.0) {
+             this.charges.add(new PotentialCalculator.PointCharge(pos, charge));
+@@ -19,6 +_,7 @@
+         } else {
+             double d = 0.0;
+ 
++            if (this.weft$before != null) for (PotentialCalculator.PointCharge pointCharge : this.weft$before.charges) d += pointCharge.getPotentialChange(pos); // Weft - areas
+             for (PotentialCalculator.PointCharge pointCharge : this.charges) {
+                 d += pointCharge.getPotentialChange(pos);
+             }

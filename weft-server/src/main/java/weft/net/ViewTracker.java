@@ -43,6 +43,7 @@ public final class ViewTracker {
 
     public static final Switch SWITCH = Switch.of("trackskip", true);
 
+    /** The levels and the areas count together: an entity that gets into another area never finds the number of its last tracker there. */
     private static final AtomicLong LAST = new AtomicLong();
     private static final AtomicInteger LAST_LAYOUT = new AtomicInteger();
 

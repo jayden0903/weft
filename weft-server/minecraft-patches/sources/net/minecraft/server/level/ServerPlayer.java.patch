@@ -251,7 +251,7 @@
 +
 +    // Weft start - count client ticks
 +    private void weft$catchUpWithClient() {
-+        if (this.connection != null && this.server.isSameThread()) this.connection.weft$clientTicks(this.connection.weft$clientTicks.untilNow());
++        if (this.connection != null && weft.area.Here.owns(this)) this.connection.weft$clientTicks(this.connection.weft$clientTicks.untilNow());
 +    }
 +
 +    public void weft$setKnownMovement(Vec3 knownMovement) {

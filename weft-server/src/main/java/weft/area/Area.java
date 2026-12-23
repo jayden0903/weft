@@ -1,18 +1,28 @@
 package weft.area;
 
+import ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet;
 import ca.spottedleaf.moonrise.common.list.ReferenceList;
+import ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom;
 import ca.spottedleaf.moonrise.common.util.WorldUtil;
 import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 import javax.annotation.Nullable;
+import net.minecraft.network.Connection;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkHolder;
-import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -21,6 +31,13 @@ import net.minecraft.world.level.entity.EntityTickList;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.ticks.LevelTicks;
+import weft.net.ChunkShare;
+import weft.net.IdleScan;
+import weft.net.ViewTracker;
+import weft.spawn.SpawnLoop;
+import weft.state.AreaState;
+import weft.world.RandomTicks;
+import weft.world.TickTable;
 
 /**
  * Cells of 4 x 4 chunks that touch, with everything in them. Nothing in it can reach another area within a tick. One thread at a
@@ -31,7 +48,8 @@ import net.minecraft.world.ticks.LevelTicks;
  * #atCall}). The main thread asks for it with {@link weft.lane.Lane#reach(Area)}. Handshake: the runner writes its state and then looks whether somebody wants the
  * area at rest, the main thread writes that and then looks at the state. Both are volatile, so one of them sees the other.</p>
  *
- * <p>For now there is one for each level, and its lists are those of the level.</p>
+ * <p><b>Its lists</b> are its own while the level is divided ({@link AreaMap#isDivided}): nobody splits or joins them in a tick, they change with each entity and
+ * chunk that comes or goes. An undivided level is one area, whose lists are those of the level.</p>
  */
 public final class Area {
 
@@ -78,9 +96,189 @@ public final class Area {
     /** Nanoseconds of the last tick: the dearest areas start first. */
     public long cost;
 
-    Area(final ServerLevel level, final int id) {
+    // ---- its own, null in the area that is a whole level
+
+    /** The loaded cells. Server thread. */
+    final ArrayList<AreaMap.Cell> cells = new ArrayList<>();
+    @Nullable
+    final EntityTickList entities;
+    @Nullable
+    final ReferenceList<Entity> tracked;
+    @Nullable
+    final Tickers tickers;
+    @Nullable
+    private final LevelTicks<Block> blockTicks;
+    @Nullable
+    private final LevelTicks<Fluid> fluidTicks;
+    @Nullable
+    private final ObjectLinkedOpenHashSet<BlockEventData> blockEvents;
+    /** Block events of chunks that do not tick yet. */
+    public final ArrayList<BlockEventData> waitingEvents = new ArrayList<>(0);
+    @Nullable
+    private final Set<ChunkHolder> changedChunks;
+    /** Its players, in the order of the level. Replaced, not changed. */
+    List<ServerPlayer> players = List.of();
+    @Nullable
+    private final TickTable table;
+    @Nullable
+    final AreaState caches;
+    @Nullable
+    final IdleScan idleScan;
+    /** What its tracker knows about its players. */
+    @Nullable
+    private final ViewTracker view;
+    @Nullable
+    private final ChunkShare chunkShare;
+    @Nullable
+    private SpawnLoop spawnLoop;
+    @Nullable
+    private SimpleThreadUnsafeRandom simpleRandom;
+    /** The connections whose players it has in this tick, in the order in which Paper ticks them. */
+    public final ArrayList<Connection> connections = new ArrayList<>(0);
+    /** Chunks and players that are due to be saved, for the end of its next tick. Filled by the server thread while no area runs, see {@link AreaRun#saveLater}. */
+    final ArrayList<Runnable> saves = new ArrayList<>(0);
+    /** The part of what is limited for the whole level. */
+    public final Budgets budgets = new Budgets();
+    /** It has not come to its entities yet, see {@code ServerLevel.isHandlingTick}. */
+    public boolean handlingTick;
+    /** Entities got into the list out of order. */
+    boolean unsorted;
+    /** Land was unloaded, so it may have fallen apart. */
+    boolean mayHaveParts;
+    /** Since when it has parts that do not touch, or -1. */
+    int partsSince = -1;
+    /** Its cell with the smallest coordinates: seeds and the order of the areas do not depend on what was loaded first. */
+    long place;
+    boolean landChanged;
+    /** For all random numbers of this tick. */
+    long seed;
+    private int steps;
+    private int randomPlace;
+    private long lastNumber;
+    long subTicks;
+    private int nextEntityId;
+    private int endEntityId;
+    private int usedEntityIds;
+
+    Area(final ServerLevel level, final int id, final boolean ownsLists) {
         this.level = level;
         this.id = id;
+        if (!ownsLists) {
+            this.entities = null;
+            this.tracked = null;
+            this.tickers = null;
+            this.blockTicks = null;
+            this.fluidTicks = null;
+            this.blockEvents = null;
+            this.changedChunks = null;
+            this.table = null;
+            this.caches = null;
+            this.idleScan = null;
+            this.view = null;
+            this.chunkShare = null;
+            return;
+        }
+        this.entities = new EntityTickList();
+        this.tracked = new ReferenceList<>(new Entity[0]);
+        this.tickers = new Tickers(level);
+        this.blockTicks = level.getBlockTicks().weft$forArea();
+        this.fluidTicks = level.getFluidTicks().weft$forArea();
+        this.blockEvents = new ObjectLinkedOpenHashSet<>();
+        this.changedChunks = new ReferenceOpenHashSet<>();
+        this.simpleRandom = new SimpleThreadUnsafeRandom(id);
+        this.table = level.weft$tickTable == null ? null : new TickTable(level, new RandomTicks(level, this.simpleRandom), true);
+        this.caches = new AreaState(level);
+        this.idleScan = new IdleScan();
+        this.view = new ViewTracker(level.getChunkSource().chunkMap.weft$numbers);
+        this.chunkShare = new ChunkShare();
+    }
+
+    /** Whether it has lists of its own: then it is a part of a divided level. */
+    public boolean ownsLists() {
+        return this.entities != null;
+    }
+
+    /** @return whether it is another one now */
+    boolean findPlace() {
+        this.landChanged = false;
+        final long before = this.place;
+        this.place = Long.MAX_VALUE;
+        for (final AreaMap.Cell cell : this.cells) {
+            this.place = Math.min(this.place, ((long)cell.x << 32) + cell.z); // signed: from west to east
+        }
+        return this.place != before;
+    }
+
+    // ---- numbers
+
+    /** Grows with each call, also from tick to tick over all areas: the place of an entity or block entity in a list when two areas join. */
+    long nextNumber() {
+        return this.lastNumber = Math.max(this.lastNumber + 1L, (long)MinecraftServer.currentTick << 24);
+    }
+
+    void countFrom(final Area other) {
+        this.lastNumber = Math.max(this.lastNumber, other.lastNumber);
+    }
+
+    public long nextSubTick() {
+        return this.subTicks++;
+    }
+
+    /** As {@code Level.randValue}. */
+    public int nextRandomPlace() {
+        return this.randomPlace = this.randomPlace * 3 + 1013904223;
+    }
+
+    /** Server thread at the front: ids for the entities that this area may create, so that they do not depend on what other areas do meanwhile. */
+    void fillEntityIds() {
+        final int wanted = Math.max(16, 2 * this.usedEntityIds);
+        this.usedEntityIds = 0;
+        if (this.endEntityId - this.nextEntityId < wanted) {
+            this.endEntityId = Entity.weft$takeIds(wanted);
+            this.nextEntityId = this.endEntityId - wanted;
+        }
+    }
+
+    /** By whoever runs the area. */
+    public int nextEntityId() {
+        ++this.usedEntityIds;
+        return this.nextEntityId < this.endEntityId ? this.nextEntityId++ : Entity.weft$takeIds(1) - 1;
+    }
+
+    /** Server thread at the front. */
+    void prepare() {
+        this.fillEntityIds();
+        this.subTicks = this.level.weft$subTicks();
+    }
+
+    /** For {@link AreaMap#nowhere}: whether nothing is in its lists that could tick there. Block entities can not without a FULL chunk. */
+    boolean isIdle() {
+        return this.players.isEmpty() && this.entities.weft$entities().size() == 0 && this.tracked.size() == 0 && this.blockEvents.isEmpty()
+            && this.changedChunks.isEmpty();
+    }
+
+    /** Whoever runs the area. */
+    public void tickBlockEntities(final Here here) {
+        this.tickers.tick(here);
+    }
+
+    /** At the beginning of its tick, by whoever runs it. */
+    void seed(final long levelSeed) {
+        this.seed = HashCommon.murmurHash3(levelSeed + this.place * 0x9E3779B97F4A7C15L);
+        this.steps = 0;
+        this.randomPlace = (int)(this.seed >>> 32);
+        this.simpleRandom.setSeed(HashCommon.murmurHash3(this.seed));
+        this.spawnLoop().seed(HashCommon.murmurHash3(this.seed ^ 0x9E3779B97F4A7C15L));
+    }
+
+    /** For the turns of its entities: they add their ids. */
+    public long entitySeed() {
+        return this.seed;
+    }
+
+    /** The next step of its tick that is nobody's turn, with random numbers of its own. Ends with {@link weft.turn.Turn#end}. */
+    void beginWork(final Here here) {
+        here.turn.beginWork(this.seed, ++this.steps);
     }
 
     // ---- where
@@ -104,11 +302,18 @@ public final class Area {
 
     /** Whether all loaded land in this box belongs to this area. Land that is not loaded belongs to nobody and does not count. */
     public boolean contains(final Level level, final AABB box) {
-        return level == this.level; // A: cells. Up to 64 blocks beyond the cell of the turn there is nothing to ask
+        return level == this.level && (!this.ownsLists() || this.level.weft$areas.contains(this, box));
     }
 
     public boolean contains(final Level level, final int chunkX, final int chunkZ) {
-        return level == this.level; // A: cells
+        if (level != this.level) {
+            return false;
+        }
+        if (!this.ownsLists()) {
+            return true;
+        }
+        final Area area = this.level.weft$areas.at(chunkX, chunkZ);
+        return area == null || area == this || area.current() == this.current();
     }
 
     // ---- at rest
@@ -217,12 +422,12 @@ public final class Area {
 
     /** Entities that tick. */
     public EntityTickList entities() {
-        return this.level.weft$entityTickList();
+        return this.entities != null ? this.entities : this.level.weft$entityTickList();
     }
 
     /** Entities that players may see. */
     public ReferenceList<Entity> tracked() {
-        return ((ServerEntityLookup)this.level.moonrise$getEntityLookup()).trackerEntities;
+        return this.tracked != null ? this.tracked : ((ServerEntityLookup)this.level.moonrise$getEntityLookup()).trackerEntities;
     }
 
     /** Entities that are loaded and visible, whether they tick or not. */
@@ -230,34 +435,126 @@ public final class Area {
         return this.tracked().size();
     }
 
+    /** Block entities that tick. */
     public List<TickingBlockEntity> tickers() {
-        return this.level.blockEntityTickers;
-    }
-
-    /** Chunks near players: random ticks and spawning. */
-    public ReferenceList<ServerChunkCache.ChunkAndHolder> tickingChunks() {
-        return this.level.moonrise$getPlayerTickingChunks();
+        return this.tickers != null ? this.tickers.list() : this.level.blockEntityTickers;
     }
 
     public List<ServerPlayer> players() {
-        return this.level.players();
+        return this.ownsLists() ? this.players : this.level.players();
     }
 
     public LevelTicks<Block> blockTicks() {
-        return this.level.getBlockTicks();
+        return this.blockTicks != null ? this.blockTicks : (LevelTicks<Block>)this.level.getBlockTicks();
     }
 
     public LevelTicks<Fluid> fluidTicks() {
-        return this.level.getFluidTicks();
+        return this.fluidTicks != null ? this.fluidTicks : (LevelTicks<Fluid>)this.level.getFluidTicks();
     }
 
     public ObjectLinkedOpenHashSet<BlockEventData> blockEvents() {
-        return this.level.weft$blockEvents();
+        return this.blockEvents != null ? this.blockEvents : this.level.weft$blockEvents();
     }
 
     /** Chunks with blocks or light that players have not been told about. */
     public Set<ChunkHolder> changedChunks() {
-        return this.level.getChunkSource().weft$changedChunks();
+        return this.changedChunks != null ? this.changedChunks : this.level.getChunkSource().weft$changedChunks();
+    }
+
+    /** Chunks near players: random ticks and spawning. Null if the server does without such a table. */
+    @Nullable
+    public TickTable table() {
+        return this.table != null ? this.table : this.level.weft$tickTable;
+    }
+
+    /** Null in the area that is a whole level: that has its state in {@code ServerLevel}. */
+    @Nullable
+    public AreaState areaState() {
+        return this.caches;
+    }
+
+    public SpawnLoop spawnLoop() {
+        if (this.spawnLoop == null) {
+            this.spawnLoop = new SpawnLoop(this.level.getChunkSource().weft$spawnLoop(), this.table, () -> this.players, this::forEachPlayer);
+        }
+        return this.spawnLoop;
+    }
+
+    public ViewTracker view() {
+        return this.view != null ? this.view : this.level.getChunkSource().chunkMap.weft$view;
+    }
+
+    public IdleScan idleScan() {
+        return this.idleScan != null ? this.idleScan : this.level.getChunkSource().chunkMap.weft$idleScan;
+    }
+
+    public ChunkShare chunkShare() {
+        return this.chunkShare != null ? this.chunkShare : this.level.getChunkSource().chunkMap.weft$chunkShare;
+    }
+
+    public void forEachPlayer(final TickTable.AroundVisitor visitor) {
+        for (final ServerPlayer player : this.players) {
+            this.level.moonrise$getNearbyPlayers().weft$visitAround(player, visitor);
+        }
+    }
+
+    // ---- entities that come and go. Whoever runs the area, or the server thread
+
+    public void startTicking(final Entity entity) {
+        entity.weft$tickNumber = this.nextNumber();
+        this.entities.add(entity);
+    }
+
+    /** Every entity that ticks, in order. */
+    void eachTicking(final Consumer<Entity> consumer) {
+        final IteratorSafeOrderedReferenceSet.Iterator<Entity> all = this.entities().weft$entities().iterator();
+        try {
+            while (all.hasNext()) {
+                consumer.accept(all.next());
+            }
+        } finally {
+            all.finishedIterating();
+        }
+    }
+
+    /** For the area that is no land: entities whose chunk has become FULL after they were in it. */
+    void waitForLand(final Consumer<Entity> place) {
+        if (this.tracked.size() == 0 && this.entities.weft$entities().size() == 0) {
+            return;
+        }
+        final LinkedHashSet<Entity> all = new LinkedHashSet<>();
+        this.eachTicking(all::add);
+        for (int i = 0; i < this.tracked.size(); ++i) {
+            all.add(this.tracked.getUnchecked(i));
+        }
+        all.forEach(place);
+    }
+
+    /** From another area to this one, wherever it was in lists there. */
+    void take(final Entity entity, final Area from) {
+        if (from.entities.contains(entity)) {
+            from.entities.remove(entity);
+            this.entities.add(entity);
+            this.unsorted = true;
+        }
+        if (from.tracked.remove(entity)) {
+            this.tracked.add(entity);
+        }
+        if (entity instanceof final Mob mob && this.caches.navigations != null) {
+            this.caches.navigations.take(mob);
+        }
+    }
+
+    /** In the order in which they began to tick. Server thread at the front. */
+    void sort() {
+        if (this.unsorted) {
+            this.unsorted = false;
+            final ArrayList<Entity> all = new ArrayList<>();
+            this.eachTicking(all::add);
+            all.sort(Comparator.<Entity>comparingLong(entity -> entity.weft$tickNumber).thenComparingInt(Entity::getId));
+            all.forEach(this.entities::remove);
+            all.forEach(this.entities::add);
+        }
     }
 
     @Override

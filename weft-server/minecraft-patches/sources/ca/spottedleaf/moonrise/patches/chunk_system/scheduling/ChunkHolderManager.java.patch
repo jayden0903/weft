@@ -30,6 +30,15 @@
          }
  
          this.addChangedStatuses(changedFullStatus);
+@@ -244,7 +_,7 @@
+             this.autoSaveQueue.remove(holder);
+ 
+             holder.lastAutoSave = currentTick;
+-            if (holder.save(false) != null) {
++            if (holder.weft$saveLater() || holder.save(false) != null) { // Weft - areas
+                 ++autoSaved;
+             }
+ 
 @@ -409,14 +_,14 @@
      }
  
@@ -310,6 +319,15 @@
          }
  
          if (loadTask != null) {
+@@ -1031,7 +_,7 @@
+         if (changedFullStatus.isEmpty()) {
+             return;
+         }
+-        if (!TickThread.isTickThread()) {
++        if (!weft.area.Here.onServerThread()) { // Weft - areas - was isTickThread()
+             this.taskScheduler.scheduleChunkTask(() -> {
+                 final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = ChunkHolderManager.this.pendingFullLoadUpdate;
+                 for (int i = 0, len = changedFullStatus.size(); i < len; ++i) {
 @@ -1099,9 +_,9 @@
              final int sectionLowerZ = sectionRef.sectionZ() << sectionShift;
  
@@ -360,17 +378,37 @@
              }
  
              processedCount += stage1.size();
-@@ -1318,6 +_,13 @@
-     public void unblockTicketUpdates(final Boolean before) {
+@@ -1319,10 +_,24 @@
          BLOCK_TICKET_UPDATES.set(before);
      }
-+
+ 
 +    // Weft start - mid-tick precheck
 +    /** Main thread only. False proves that {@link #processTicketUpdates()} would do nothing and return false. */
 +    public boolean weft$hasTicketUpdates() {
 +        return this.ticketLevelPropagator.hasPendingUpdates() || !this.pendingFullLoadUpdate.isEmpty();
 +    }
 +    // Weft end - mid-tick precheck
- 
++
      public boolean processTicketUpdates() {
          return this.processTicketUpdates(true, null);
+     }
+ 
++    // Weft start - areas
++    /** @param now false if areas run: then the levels of the chunks are set, but what has to be loaded or unloaded because of it waits for the next time that the server thread processes updates */
++    public void weft$processTicketUpdates(final boolean now) {
++        this.processTicketUpdates(now, null);
++    }
++    // Weft end - areas
++
+     private static final ThreadLocal<List<ChunkProgressionTask>> CURRENT_TICKET_UPDATE_SCHEDULING = new ThreadLocal<>();
+ 
+     static List<ChunkProgressionTask> getCurrentTicketUpdateScheduling() {
+@@ -1339,7 +_,7 @@
+ 
+         List<NewChunkHolder> changedFullStatus = null;
+ 
+-        final boolean isTickThread = TickThread.isTickThread();
++        final boolean isTickThread = weft.area.Here.onServerThread(); // Weft - areas - was isTickThread()
+ 
+         boolean ret = false;
+         final boolean canProcessFullUpdates = processFullUpdates & isTickThread;

@@ -14,6 +14,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.network.ServerPlayerConnection;
 import weft.Switch;
 import weft.Weft;
+import weft.area.Here;
 
 /**
  * The packets that the entity tracker sends to one player, handed to the event loop as one task and written as one
@@ -30,9 +31,11 @@ public final class TrackerBatch implements Runnable {
     private static final int MAX_PACKETS = 64;
     private static final int LARGEST_LENGTH = (1 << 21) - 1; // what fits into the three bytes of the length
 
-    // main thread only
-    private static final List<TrackerBatch> OPEN = new ArrayList<>(); // and some that have been handed over already
-    private static boolean collecting;
+    /** What a thread collects. Only the one that runs the area of a player puts packets for him into a batch. */
+    public static final class Open {
+        private final List<TrackerBatch> batches = new ArrayList<>(); // and some that have been handed over already
+        private boolean collecting;
+    }
 
     private final Connection connection;
     private final SharedPacket[] packets = new SharedPacket[MAX_PACKETS];
@@ -45,7 +48,7 @@ public final class TrackerBatch implements Runnable {
 
     /** The tracker starts with the next entity, and no code of a plugin runs before {@link #interrupt} is called. */
     public static void collect() {
-        collecting = SWITCH.on();
+        Here.now().trackerBatches.collecting = SWITCH.on();
     }
 
     /** The tracker is done. */
@@ -55,18 +58,21 @@ public final class TrackerBatch implements Runnable {
 
     /** Code of a plugin is about to run. Until the next entity, every packet is sent on its own. */
     public static void interrupt() {
-        if (collecting) {
-            collecting = false;
-            for (final TrackerBatch batch : OPEN) {
+        final Here here = Here.orNull();
+        if (here != null && here.trackerBatches.collecting) {
+            final Open open = here.trackerBatches;
+            open.collecting = false;
+            for (final TrackerBatch batch : open.batches) {
                 batch.submit(false);
             }
-            OPEN.clear();
+            open.batches.clear();
         }
     }
 
     /** @return false if the caller has to send the packet */
     public static boolean broadcast(final Packet<?> packet, final Set<ServerPlayerConnection> viewers) {
-        if (!collecting || viewers.isEmpty() || !SharedPacket.isShareable(packet) || !io.papermc.paper.util.MCUtil.isMainThread()) {
+        final Here here = Here.orNull();
+        if (here == null || !here.trackerBatches.collecting || viewers.isEmpty() || !SharedPacket.isShareable(packet)) {
             return false;
         }
         final SharedPacket shared = new SharedPacket(packet);
@@ -92,7 +98,7 @@ public final class TrackerBatch implements Runnable {
         }
         final ServerGamePacketListenerImpl listener = (ServerGamePacketListenerImpl) viewer;
         final Connection connection = listener.connection;
-        if (!listener.weft$sendsWithoutFlush() || !connection.weft$sendsAtOnce()) {
+        if (!Here.owns(listener.player) || !listener.weft$sendsWithoutFlush() || !connection.weft$sendsAtOnce()) {
             return false;
         }
         TrackerBatch batch = connection.weft$batch;
@@ -101,7 +107,7 @@ public final class TrackerBatch implements Runnable {
                 return false;
             }
             connection.weft$batch = batch = new TrackerBatch(connection);
-            OPEN.add(batch);
+            Here.now().trackerBatches.batches.add(batch);
         }
         if (Weft.VERIFY) {
             batch.numbers[batch.size] = connection.weft$lazySend.number();

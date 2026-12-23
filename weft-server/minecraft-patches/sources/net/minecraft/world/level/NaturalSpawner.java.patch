@@ -96,10 +96,17 @@
              EntityType<?> type = mob.getType();
              BlockPos blockPos = mob.blockPosition();
              double d;
-@@ -636,6 +_,12 @@
+@@ -636,6 +_,19 @@
          public int getSpawnableChunkCount() {
              return this.spawnableChunkCount;
          }
++
++        // Weft start - areas
++        /** The same counts for an area, which adds what it spawns to its own ones. */
++        public SpawnState weft$forArea() {
++            return new SpawnState(this.spawnableChunkCount, this.mobCategoryCounts.clone(), new PotentialCalculator(this.spawnPotential), this.localMobCapCalculator);
++        }
++        // Weft end - areas
 +
 +        // Weft start - mob count
 +        public PotentialCalculator weft$potential() {

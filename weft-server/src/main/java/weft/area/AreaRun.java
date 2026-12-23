@@ -1,23 +1,491 @@
 package weft.area;
 
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.HashCommon;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BooleanSupplier;
+import javax.annotation.Nullable;
+import net.minecraft.CrashReport;
+import net.minecraft.ReportedException;
+import net.minecraft.network.Connection;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
+import org.slf4j.Logger;
+import weft.Switch;
 import weft.Timings;
 import weft.lane.Lane;
+import weft.lane.PluginTurns;
+import weft.net.Tape;
+import weft.state.Shared;
+import weft.state.TurnState;
 import weft.turn.Turns;
 
 /**
- * The tick of a level, cut into what the main thread does for the level and what belongs to an area. {@link #level} runs all steps in the order of {@code
- * ServerLevel.tick}, which is Paper's loop and stays next to it for {@code weft.areas=false}: whoever changes the one has to look at the other.
+ * The tick of the levels, cut into what the main thread does for a level and what belongs to an area. There are two ways through it:
  *
- * <p>For now a level is one area, and the main thread runs it between its own steps. The steps are methods of their own so that they can be put together
- * in the order of {@code areas.md} 1.3: what is marked <b>main</b> at the front of the tick or beside the areas, what is marked <b>area</b> in one go for each
- * area, on any thread. The second half of the players and sending come after all levels as in Paper ({@code MinecraftServer.tickChildren}).</p>
+ * <p>{@link #tick}, for levels that are divided: the main thread does the <b>front</b> of all levels, then every area of every level has its whole tick in one go, on any thread
+ * of the {@link Crew}, the dearest first, and there is one barrier; then comes the <b>end</b>, on the main thread again. In an area everything is in Paper's order.</p>
+ *
+ * <p>{@link #level}, for a level that is one area: all steps in the order of {@code ServerLevel.tick}, which is Paper's loop and stays next to it for
+ * {@code weft.areas=false}: whoever changes the one has to look at the other.</p>
  */
 public final class AreaRun {
 
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** Entities that came into an area while it ran, or into another level: their turn comes when everybody has had his. Main thread only. */
+    private static final List<Entity> ARRIVALS = new ArrayList<>();
+    /** Between the start of the areas of divided levels and the barrier. Written by the main thread while no area runs. */
+    private static boolean beside;
+
+    /** Off: the server thread saves chunks and players, one after the other. */
+    private static final Switch SAVES = Switch.of("areas.saves", true);
+    /** For measurements: the tables and gates work as with several threads although there is only one, so that {@code -Dweft.ab} shows what that costs. */
+    private static final Switch AS_MANY = Switch.of("areas.asmany", false);
+
     private AreaRun() {
     }
+
+    // ---- all levels
+
+    /** One tick of all levels, instead of Paper's loop over them. Main thread. */
+    public static void tick(final MinecraftServer server, final BooleanSupplier hasTimeLeft) {
+        final boolean parallel = Crew.parallelism() > 1 || AS_MANY.on();
+        final List<ServerLevel> levels = new ArrayList<>();
+        final List<ServerLevel> whole = new ArrayList<>(0);
+        if (parallel) {
+            Crew.hold();
+        }
+        try {
+            for (final ServerLevel level : server.getAllLevels()) {
+                guard(level, () -> {
+                    server.weft$beforeLevel(level);
+                    front(level);
+                });
+                (level.weft$areas.isDivided() ? levels : whole).add(level);
+            }
+            final long start = Timings.start();
+            final AreaWork work = new AreaWork(sorted(levels));
+            server.getConnection().weft$forEach(AreaRun::giveToArea);
+            Timings.end(Timings.Phase.AREA_FRONT, start);
+            Areas.begin(parallel, true);
+            if (parallel) {
+                PluginTurns.tick(server.getTickCount());
+                Shared.begin(levels);
+                Tape.handOver();
+            }
+            Timings.startAreas();
+            beside = true;
+            try {
+                work.run();
+            } finally {
+                beside = false;
+                Timings.endAreas(work.nanos(), work.longest());
+                Shared.end();
+            }
+            work.rethrow();
+        } finally {
+            Crew.release();
+        }
+        for (final ServerLevel level : levels) {
+            guard(level, () -> end(level, hasTimeLeft));
+        }
+        guard(server.overworld(), () -> arrivals(server));
+        Areas.end();
+        for (final ServerLevel level : whole) {
+            Areas.begin(false);
+            guard(level, () -> level(level, hasTimeLeft));
+            Areas.end();
+        }
+    }
+
+    private static void guard(final ServerLevel level, final Runnable task) {
+        try {
+            task.run();
+        } catch (final Throwable thrown) {
+            throw crash(level, thrown);
+        }
+    }
+
+    private static ReportedException crash(final ServerLevel level, final Throwable thrown) {
+        final CrashReport report = CrashReport.forThrowable(thrown, "Exception ticking world");
+        level.fillReportDetails(report);
+        return new ReportedException(report);
+    }
+
+    /** The areas of these levels, the dearest of the last tick first. {@link AreaMap#nowhere} is not there: it is no land, so who is in it can be near to anybody. */
+    private static Area[] sorted(final List<ServerLevel> levels) {
+        final List<Area> areas = new ArrayList<>();
+        for (final ServerLevel level : levels) {
+            final List<Area> all = level.weft$areas.all();
+            areas.addAll(all.subList(0, all.size() - 1));
+        }
+        areas.sort((a, b) -> Long.compare(b.cost, a.cost));
+        return areas.toArray(new Area[0]);
+    }
+
+    /** What happens for the whole level, before its areas. They are all at rest. */
+    private static void front(final ServerLevel level) {
+        final AreaMap map = level.weft$areas;
+        if (!Areas.divides(level)) {
+            map.front(); // all of it comes later, in Paper's order
+            return;
+        }
+        level.weft$front();
+        map.runsNormally = level.tickRateManager().runsNormally();
+        if (map.runsNormally) {
+            raids(level);
+        }
+        level.getChunkSource().weft$beforeAreas();
+        final long start = Timings.start();
+        map.front();
+        level.getChunkSource().chunkMap.weft$numbers.begin();
+        Timings.end(Timings.Phase.AREA_FRONT, start);
+        level.getChunkSource().weft$beforeChunks();
+        map.isAwake = level.weft$isAwake();
+        if (map.isAwake) {
+            if (map.runsNormally) {
+                dragonFight(level);
+            }
+            beforeEntities(level);
+        }
+        final long prepare = Timings.start();
+        final List<Area> areas = map.all();
+        map.seed = level.random.nextLong();
+        int rows = 0;
+        for (int i = 0; i < areas.size(); ++i) {
+            final Area area = areas.get(i);
+            area.prepare();
+            rows += area.table() == null ? 0 : area.table().size();
+        }
+        map.rows = rows;
+        map.nowhere().seed(map.seed); // it does not always run, but somebody can arrive there
+        Budgets.give(level, areas, MinecraftServer.currentTick);
+        Timings.end(Timings.Phase.AREA_FRONT, prepare);
+    }
+
+    /** What happens for the whole level after its areas. */
+    private static void end(final ServerLevel level, final BooleanSupplier hasTimeLeft) {
+        final AreaMap map = level.weft$areas;
+        final Area nowhere = map.nowhere();
+        nowhere.cost = 0L;
+        if (!nowhere.isIdle()) {
+            run(Here.now(), nowhere);
+        }
+        final long start = Timings.start();
+        final List<Area> areas = map.all();
+        for (int i = 0; i < areas.size(); ++i) {
+            level.weft$subTicks(areas.get(i).subTicks);
+        }
+        Budgets.takeBack(level, areas);
+        level.spigotConfig.currentPrimedTnt = 0;
+        if (!level.explosionDensityCache.isEmpty()) {
+            level.explosionDensityCache.clear();
+        }
+        level.weft$endHandling();
+        Timings.end(Timings.Phase.AREA_END, start);
+        level.getChunkSource().weft$unload(hasTimeLeft);
+        Lane.over();
+    }
+
+    /** The connection of a player ticks with his area, all others when the levels are done. */
+    private static void giveToArea(final Connection connection) {
+        if (connection.isConnected() && connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener) {
+            final Area area = listener.player.weft$area;
+            if (area != null && area.ownsLists() && !listener.player.isRemoved()) {
+                final Area now = area.current();
+                if (now.ownsLists() && now != now.level.weft$areas.nowhere()) {
+                    now.connections.add(connection);
+                }
+            }
+        }
+    }
+
+    // ---- saving
+
+    /**
+     * Something of an area is due to be saved, a chunk or a player: its area does it at the end of its next tick, so the saves of many areas run at the same time and beside
+     * everything else. Server thread, while no area runs.
+     *
+     * @param save finds out itself whether there is still something to save
+     * @return false if there is no such area: then the caller saves it now
+     */
+    public static boolean saveLater(@Nullable final Area area, final Runnable save) {
+        if (area == null || beside || !SAVES.on() || !Areas.divides()) {
+            return false;
+        }
+        final Area now = area.current();
+        if (!now.ownsLists() || !now.level.weft$areas.isDivided() || now == now.level.weft$areas.nowhere()) {
+            return false;
+        }
+        now.saves.add(save);
+        return true;
+    }
+
+    /** Whoever runs the area, or the server thread at the front. */
+    static void save(final Area area) {
+        if (area.saves.isEmpty()) {
+            return;
+        }
+        final long start = Timings.start();
+        final Here here = Here.now();
+        for (int i = 0; i < area.saves.size(); ++i) {
+            if (here.area != null) {
+                Lane.between(here);
+            }
+            area.saves.get(i).run();
+        }
+        area.saves.clear();
+        Timings.end(Timings.Phase.SAVING, start);
+    }
+
+    // ---- arrivals
+
+    /**
+     * An entity got into an area while areas run, by the main thread: into one that is not the caller's, or into another level. If its new area has had its tick, it would miss its turn, and if not, the order
+     * of the areas would decide whether it has a second one. So the area passes it over, and it has its turn at the end if Paper would give it one.
+     */
+    static void arrived(final Entity entity, final boolean again) {
+        if (entity.weft$lastTurn != MinecraftServer.currentTick || again) {
+            entity.weft$lastTurn = MinecraftServer.currentTick;
+            ARRIVALS.add(entity);
+        }
+    }
+
+    /** The entity of a turn has come into another level. Paper gives it one more turn if that level ticks after its own. */
+    public static void changedLevel(final Entity entity, final ServerLevel to) {
+        final Here here = beside ? Here.orNull() : null;
+        if (here == null || here.area == null || here.area.level == to) {
+            return;
+        }
+        for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
+            if (level == here.area.level) {
+                arrived(entity, true);
+                return;
+            }
+            if (level == to) {
+                entity.weft$lastTurn = MinecraftServer.currentTick;
+                return;
+            }
+        }
+    }
+
+    private static void arrivals(final MinecraftServer server) {
+        for (int i = 0; i < ARRIVALS.size(); ++i) { // a turn can bring more
+            final Entity entity = ARRIVALS.get(i);
+            if (entity.isRemoved() || !(entity.level() instanceof final ServerLevel level) || !level.weft$areas.isDivided() || entity.weft$area == null
+                || !level.weft$areas.isAwake || !entity.weft$area.current().entities().contains(entity)) {
+                continue;
+            }
+            final Here here = Here.now();
+            final Area area = entity.weft$area.current();
+            here.enter(area);
+            here.turn.begin(entity, HashCommon.murmurHash3(area.entitySeed()));
+            try {
+                level.weft$turn(entity);
+            } finally {
+                here.turn.end();
+                here.leave();
+            }
+        }
+        ARRIVALS.clear();
+    }
+
+    /** While areas run beside the main thread, it must not let the chunk system change them between two of its own turns. */
+    public static boolean isBeside() {
+        return beside;
+    }
+
+    // ---- an area
+
+    /** The ticks of all areas. Everybody takes the next one until none is left. */
+    private static final class AreaWork extends Work {
+
+        private final Area[] areas;
+        private final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+        private final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+        @Nullable
+        private volatile Throwable thrown;
+        @Nullable
+        private ServerLevel where;
+
+        AreaWork(final Area[] areas) {
+            this.areas = areas;
+        }
+
+        /** Main thread. Returns when all are done. */
+        void run() {
+            if (Crew.parallelism() == 1 || this.areas.length == 0) {
+                this.work();
+                return;
+            }
+            Crew.publish(this, this.areas.length - 1);
+            try {
+                this.work();
+                final long start = Timings.start();
+                Lane.serveUntil(this::isDone);
+                Timings.end(Timings.Phase.PARALLEL_WAIT, start);
+            } finally {
+                Crew.withdraw();
+            }
+        }
+
+        boolean isDone() {
+            return this.done.get() == this.areas.length;
+        }
+
+        @Override
+        protected void work() {
+            if (this.next.get() >= this.areas.length) {
+                return;
+            }
+            final Here here = Here.now();
+            while (!here.ofAreaThread || Crew.mayGoOn((AreaThread)here.thread)) {
+                if (!here.ofAreaThread) {
+                    Lane.serve();
+                }
+                final int index = this.next.getAndIncrement();
+                if (index >= this.areas.length) {
+                    return;
+                }
+                final Area area = this.areas[index];
+                try {
+                    AreaRun.run(here, area);
+                } catch (final Throwable thrown) {
+                    synchronized (this) {
+                        if (this.thrown == null) {
+                            this.where = area.level;
+                            this.thrown = thrown;
+                        } else {
+                            LOGGER.error("One more exception, in {}", area, thrown);
+                        }
+                    }
+                } finally {
+                    if (this.done.incrementAndGet() == this.areas.length) {
+                        Lane.wakeMain();
+                    }
+                }
+            }
+        }
+
+        void rethrow() {
+            if (this.thrown != null) {
+                throw crash(this.where, this.thrown);
+            }
+        }
+
+        long nanos() {
+            long sum = 0L;
+            for (final Area area : this.areas) {
+                sum += area.cost;
+            }
+            return sum;
+        }
+
+        long longest() {
+            long most = 0L;
+            for (final Area area : this.areas) {
+                most = Math.max(most, area.cost);
+            }
+            return most;
+        }
+    }
+
+    /** The whole tick of an area of a divided level. Whoever calls this runs it; whatever happens, it is at rest afterwards. */
+    private static void run(final Here here, final Area area) {
+        final long start = System.nanoTime();
+        final AreaMap map = area.level.weft$areas;
+        here.enter(area);
+        final TurnState state = Shared.isShared() ? TurnState.now() : null;
+        if (state != null) {
+            state.area = area.areaState();
+        }
+        area.handlingTick = true;
+        area.seed(map.seed);
+        try {
+            if (map.runsNormally && !area.level.isDebug()) {
+                area.beginWork(here);
+                area.scheduledTicks.run(here, () -> scheduledTicks(Here.now(), area)); // the main thread can do such a part, see Phase
+            }
+            area.beginWork(here);
+            final long loader = Timings.start();
+            area.level.moonrise$getPlayerChunkLoader().weft$tick(area.players());
+            Timings.end(Timings.Phase.CHUNK_LOADER, loader);
+            area.chunkTicks.run(here, () -> areaChunks(Here.now(), area));
+            here.turn.end();
+            final long tracker = Timings.start();
+            area.level.getChunkSource().chunkMap.weft$track(here, area);
+            Timings.end(Timings.Phase.TRACKER, tracker);
+            if (map.runsNormally) {
+                area.beginWork(here);
+                area.blockEventTicks.run(here, () -> blockEvents(Here.now(), area));
+            }
+            here.turn.end();
+            area.handlingTick = false;
+            if (map.isAwake) {
+                entities(here, area);
+                area.beginWork(here);
+                area.blockEntityTicks.run(here, () -> blockEntities(Here.now(), area));
+                here.turn.end();
+            }
+            if (!area.connections.isEmpty()) {
+                connections(here, area);
+            }
+            save(area);
+        } finally {
+            here.turn.end();
+            area.handlingTick = false;
+            area.connections.clear();
+            if (state != null) {
+                state.area = null;
+            }
+            here.leave();
+            if (!here.ofAreaThread) {
+                Lane.over();
+            }
+            area.cost = System.nanoTime() - start;
+        }
+    }
+
+    private static void areaChunks(final Here here, final Area area) {
+        long start = Timings.start();
+        area.level.getChunkSource().weft$tickArea(here, area);
+        Timings.end(Timings.Phase.CHUNK_LOOP, start);
+        start = Timings.start();
+        area.level.getChunkSource().weft$broadcast(area);
+        Timings.end(Timings.Phase.BROADCAST, start);
+    }
+
+    /** The second half of the players, as in {@code ServerConnectionListener.tick}, and what is sent to them at the end of the tick. */
+    private static void connections(final Here here, final Area area) {
+        final long start = Timings.start();
+        final long seed = HashCommon.murmurHash3(~area.entitySeed());
+        for (final Connection connection : area.connections) {
+            Lane.between(here);
+            if (!(connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener)) {
+                continue; // he was kicked or put into the configuration phase meanwhile
+            }
+            final ServerPlayer player = listener.player;
+            here.turn.begin(player, seed);
+            try {
+                connection.weft$tickedAt = MinecraftServer.currentTick;
+                MinecraftServer.getServer().getConnection().weft$tick(connection);
+                listener.chunkSender.sendNextChunks(player);
+                if (!listener.weft$resumesWithTape()) { // else he is flushed with all others when the tick is over
+                    listener.resumeFlushing();
+                }
+            } finally {
+                here.turn.end();
+            }
+        }
+        Timings.end(Timings.Phase.CONNECTIONS, start);
+    }
+
+    // ---- a level that is one area
 
     /** One tick of one level. Main thread. */
     public static void level(final ServerLevel level, final BooleanSupplier hasTimeLeft) {
@@ -118,7 +586,7 @@ public final class AreaRun {
 
     private static void blockEvents(final Here here, final Area area) {
         final long start = Timings.start();
-        area.level.weft$runBlockEvents(area);
+        area.level.weft$runBlockEvents(here, area);
         Timings.end(Timings.Phase.BLOCK_EVENTS, start);
     }
 

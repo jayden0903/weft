@@ -152,6 +152,16 @@ def evaluate(name, blocks, args):
     print(f"**Speed-up against {base} workers**, with the 95 % interval\n")
     print(table(["workers"] + head[2:], [[p] + ["{:.2f} ± {:.2f}".format(*speedup(p, n)) for n in levels[1:]] for p in shown if min(st.mean(data[p][n]) for n in levels) > 0]))
 
+    if "areas" in data:
+        mean = {p: [st.mean(data[p][n]) for n in levels] for p in ("tick", "main_alone", "areas", "area_work", "area_longest", "parallel_wait") if p in data}
+        print("**Areas**, per tick. The price is what all areas cost together against the smallest number; idle is the time between the first area and the barrier in which a thread had none\n")
+        print(table(["threads"] + [str(n + 1) for n in levels], [
+            ["tick, ms"] + [f"{v:.2f}" for v in mean["tick"]], ["speed-up"] + [f"{mean['tick'][0] / v:.2f}" for v in mean["tick"]],
+            ["main alone, ms"] + [f"{v:.3f}" for v in mean["main_alone"]], ["areas until the barrier, ms"] + [f"{v:.2f}" for v in mean["areas"]],
+            ["work of all areas, ms"] + [f"{v:.2f}" for v in mean["area_work"]], ["price"] + [f"{v / mean['area_work'][0]:.3f}" for v in mean["area_work"]],
+            ["idle"] + [f"{100 * max(0.0, 1 - w / ((n + 1) * a)):.1f} %" for n, w, a in zip(levels, mean["area_work"], mean["areas"])],
+            ["dearest area, ms"] + [f"{v:.2f}" for v in mean["area_longest"]]]))
+
     fits = {}
     rows = []
     fitted = [n for n in levels if n > 0] if len(levels) > 5 else levels

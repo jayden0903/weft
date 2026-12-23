@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/entity/TickingBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/TickingBlockEntity.java
-@@ -10,4 +_,34 @@
+@@ -10,4 +_,43 @@
      BlockPos getPos();
  
      String getType();
@@ -29,6 +29,15 @@
 +        return level.shouldTickBlocksAt(this.getPos());
 +    }
 +    // Weft end - block entity gate
++    // Weft start - areas
++    /** Grows with each one that was added to a level: the order of the list when the lists of two areas become one. */
++    default long weft$number() {
++        return 0L;
++    }
++
++    default void weft$setNumber(final long number) {
++    }
++    // Weft end - areas
 +    // Weft start - hopper precheck
 +    default boolean weft$mayRunPluginCode() {
 +        return true;

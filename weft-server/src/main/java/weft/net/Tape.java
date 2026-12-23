@@ -473,11 +473,10 @@ public final class Tape {
     // ---- handing over
 
     /**
-     * At the end of a tick, by the server thread, when no area runs: every event loop reads the rest of all tapes and flushes.
-     *
-     * @param all whether all connections have to be flushed. If their areas have done it, only those are that got something since
+     * At the end of a tick, by the server thread, when no area runs: every event loop reads the rest of all tapes and flushes. The areas leave that to it: then the network
+     * threads have most of their work between the ticks, when nobody waits for a core.
      */
-    public static void endTick(final boolean all) {
+    public static void endTick() {
         MAIN.ticking = false;
         if (!SWITCH.on()) {
             MAIN.flushNews();
@@ -499,38 +498,7 @@ public final class Tape {
             if (clean) { // those without players too
                 reader.loop.execute(reader.clean);
             } else if (reader.mayHaveConnections()) {
-                reader.loop.execute(all ? reader.flushAll : reader.flushDirty);
-            }
-        }
-    }
-
-    /** At the end of an area's tick, by its thread: flushes those of its connections for which {@link #flushes} was true. */
-    public static void flush(final List<Connection> connections) {
-        if (connections.isEmpty()) {
-            return;
-        }
-        for (final TapeReader reader : NetLoops.readers()) {
-            TapeConnection[] found = null;
-            int size = 0;
-            for (int i = 0, end = connections.size(); i < end; ++i) {
-                final Connection connection = connections.get(i);
-                final TapeConnection tape = connection.weft$tape;
-                if (tape != null && tape.reader == reader && tape.channel == connection.channel) {
-                    if (found == null) {
-                        found = new TapeConnection[end - i];
-                    }
-                    found[size++] = tape;
-                }
-            }
-            if (size != 0) {
-                final TapeConnection[] there = found;
-                reader.loop.execute(() -> {
-                    for (final TapeConnection connection : there) {
-                        if (connection != null) {
-                            connection.flush();
-                        }
-                    }
-                });
+                reader.loop.execute(reader.flushAll);
             }
         }
     }

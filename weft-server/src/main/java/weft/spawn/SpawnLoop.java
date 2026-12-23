@@ -6,6 +6,7 @@ import ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom;
 import com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -76,6 +77,10 @@ public final class SpawnLoop {
 
     private final ServerLevel level;
     private final SpawnTables tables;
+    /** Null for the whole level. Else the players of the area whose chunks this is for: only their caps count, and only their marks are written. */
+    @Nullable
+    private final Supplier<? extends Iterable<ServerPlayer>> own;
+    private final TickTable.Players squares;
     private final MobCount mobCount;
     private final PlayerGrid tickGrid = new PlayerGrid(false);
     private final PlayerGrid spawnGrid = new PlayerGrid(true);
@@ -89,6 +94,8 @@ public final class SpawnLoop {
     private final SpawnTrial trial; // only in that test
     private final Hazard hazard = new Hazard(this.random); // of the starts that do not end at once
     private final SpawnStarts.Counter counter;
+    /** The tick in which the tables and {@link #reach} were brought up to date. */
+    private int updatedAt = -1;
 
     // valid during the chunk loop of one tick
     private NaturalSpawner.SpawnState state;
@@ -117,10 +124,25 @@ public final class SpawnLoop {
     private long touched; // written so that the compiler keeps the reads
 
     public SpawnLoop(final ServerLevel level) {
+        this(level, new SpawnTables(level), null, visitor -> level.moonrise$getNearbyPlayers().weft$forEachAround(visitor), null);
+    }
+
+    /**
+     * For an area. What is read of the whole level, the spawn tables and which biomes have changed, is brought up to date by the one of the level, at the front.
+     *
+     * @param home that of the level
+     */
+    public SpawnLoop(final SpawnLoop home, final TickTable table, final Supplier<? extends Iterable<ServerPlayer>> own, final TickTable.Players squares) {
+        this(home.level, home.tables, own, squares, table);
+    }
+
+    private SpawnLoop(final ServerLevel level, final SpawnTables tables, @Nullable final Supplier<? extends Iterable<ServerPlayer>> own, final TickTable.Players squares, @Nullable final TickTable ofArea) {
         this.level = level;
-        this.tables = new SpawnTables(level);
+        this.tables = tables;
+        this.own = own;
+        this.squares = squares;
         this.mobCount = new MobCount(level);
-        this.reach = new SpawnReach(level, this.tables);
+        this.reach = new SpawnReach(level, this.tables, ofArea);
         this.walk = new SpawnWalk(level, this.random, level.random);
         this.seededWalk = new SpawnWalk(level, this.seeded, this.seeded);
         this.walkCheck = Weft.VERIFY ? new WalkCheck(level) : null;
@@ -134,6 +156,7 @@ public final class SpawnLoop {
         final NaturalSpawner.SpawnState state;
         if (MobLedger.SWITCH.on()) {
             this.reach.update();
+            this.updatedAt = net.minecraft.server.MinecraftServer.currentTick;
             state = this.level.weft$mobLedger.createState(spawnableChunks, this.tables, this.reach);
         } else {
             state = this.mobCount.createState(spawnableChunks, this.tables);
@@ -142,6 +165,19 @@ public final class SpawnLoop {
             this.mobCount.verify(state, chunks);
         }
         return state;
+    }
+
+    /** Server thread, before the areas run: what a plugin has changed about the spawns of the level. */
+    public void front() {
+        if (this.updatedAt != net.minecraft.server.MinecraftServer.currentTick) { // else it was done to count the mobs, a moment ago
+            this.tables.update();
+            this.reach.update();
+        }
+    }
+
+    /** The random numbers of an area must not depend on what others have drawn. */
+    public void seed(final long seed) {
+        this.random.setSeed(seed);
     }
 
     /** The chunks that are close enough to a player for block ticks. */
@@ -226,10 +262,10 @@ public final class SpawnLoop {
         }
         final NearbyPlayers nearbyPlayers = this.level.moonrise$getNearbyPlayers();
         if (this.capsUsable) {
-            for (final ServerPlayer player : nearbyPlayers.weft$players()) {
+            for (final ServerPlayer player : this.own == null ? nearbyPlayers.weft$players() : this.own.get()) {
                 player.weft$fullCategories = this.fullCategories(player);
             }
-            if (START.on() || SpawnReach.SWITCH.on()) {
+            if (this.own == null && (START.on() || SpawnReach.SWITCH.on())) {
                 this.tables.update();
             }
         }
@@ -240,11 +276,11 @@ public final class SpawnLoop {
         if (this.table == null) {
             this.spawnGrid.update(nearbyPlayers);
         } else {
-            this.updateTable(nearbyPlayers);
+            this.updateTable();
         }
     }
 
-    private void updateTable(final NearbyPlayers nearbyPlayers) {
+    private void updateTable() {
         if (this.tablesVersion != this.tables.version()) {
             this.tablesVersion = this.tables.version();
             this.table.forgetSpawns(this.tablesVersion);
@@ -257,7 +293,7 @@ public final class SpawnLoop {
         this.layered = !LAYERS.on() ? 0 : (axolotls == null || hasAnyHeight(axolotls) ? 1 << MobCategory.AXOLOTLS.ordinal() : 0)
             | (canWalk(fish) && hasAnyHeight(fish) ? 1 << MobCategory.WATER_AMBIENT.ordinal() : 0);
         this.table.setSpawning(this.wanted, this.startIndex, this.layered, !this.capsUsable || !this.useReach);
-        this.table.updateSpawns(nearbyPlayers);
+        this.table.updateSpawns(this.squares);
     }
 
     /** Null if a plugin may see an attempt that starts at the wrong height, or if the limits are not known. */

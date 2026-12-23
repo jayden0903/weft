@@ -119,6 +119,9 @@ public final class MobLedger {
     /** Call this after writing anything that decides whether a mob counts, see {@link #counts}. Any mob, also one that is in no level yet. */
     public static void changed(final Mob mob) {
         if (mob.weft$ledger != UNKNOWN && mob.level() instanceof ServerLevel level) {
+            if (level.weft$mobLedger.counts(mob) != (mob.weft$ledger == COUNTED)) {
+                weft.area.Gate.outside(weft.area.Cause.LEDGER); // here, because the others have the lock already
+            }
             level.weft$mobLedger.update(mob);
         }
     }
@@ -127,7 +130,6 @@ public final class MobLedger {
         if (this.counts(mob) == (mob.weft$ledger == COUNTED)) {
             return;
         }
-        weft.area.Gate.outside(weft.area.Cause.LEDGER);
         synchronized (this.lock()) {
             if (mob.weft$ledger == COUNTED) {
                 this.leave(mob);

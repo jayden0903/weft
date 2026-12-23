@@ -1,12 +1,12 @@
 --- a/io/papermc/paper/entity/activation/ActivationRange.java
 +++ b/io/papermc/paper/entity/activation/ActivationRange.java
-@@ -46,27 +_,42 @@
+@@ -46,28 +_,44 @@
          Activity.PANIC
      };
  
 +    // Weft start - state
      private static int checkInactiveWakeup(final Entity entity) {
-+        if (!weft.state.Shared.isShared()) {
++        if (!weft.state.Shared.isShared() || weft.area.Budgets.of(entity) != null) { // Weft - areas - or an area has some for itself
 +            return weft$checkInactiveWakeup(entity);
 +        }
 +        synchronized (entity.level().spigotConfig) { // all areas of a level take from the same numbers
@@ -19,30 +19,40 @@
          final Level world = entity.level();
          final SpigotWorldConfig config = world.spigotConfig;
          final long inactiveFor = MinecraftServer.currentTick - entity.activatedTick;
++        final weft.area.Budgets budgets = weft.area.Budgets.of(entity); // Weft - areas - null: that of the level
          if (entity.activationType == ActivationType.VILLAGER) {
-             if (inactiveFor > config.wakeUpInactiveVillagersEvery && world.wakeupInactiveRemainingVillagers > 0) {
-+                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
-                 world.wakeupInactiveRemainingVillagers--;
+-            if (inactiveFor > config.wakeUpInactiveVillagersEvery && world.wakeupInactiveRemainingVillagers > 0) {
+-                world.wakeupInactiveRemainingVillagers--;
++            if (inactiveFor > config.wakeUpInactiveVillagersEvery && (budgets != null ? budgets.take(weft.area.Budgets.VILLAGERS) : world.wakeupInactiveRemainingVillagers > 0)) {
++                if (budgets == null) weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
++                if (budgets == null) world.wakeupInactiveRemainingVillagers--;
                  return config.wakeUpInactiveVillagersFor;
              }
          } else if (entity.activationType == ActivationType.ANIMAL) {
-             if (inactiveFor > config.wakeUpInactiveAnimalsEvery && world.wakeupInactiveRemainingAnimals > 0) {
-+                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
-                 world.wakeupInactiveRemainingAnimals--;
+-            if (inactiveFor > config.wakeUpInactiveAnimalsEvery && world.wakeupInactiveRemainingAnimals > 0) {
+-                world.wakeupInactiveRemainingAnimals--;
++            if (inactiveFor > config.wakeUpInactiveAnimalsEvery && (budgets != null ? budgets.take(weft.area.Budgets.ANIMALS) : world.wakeupInactiveRemainingAnimals > 0)) {
++                if (budgets == null) weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
++                if (budgets == null) world.wakeupInactiveRemainingAnimals--;
                  return config.wakeUpInactiveAnimalsFor;
              }
          } else if (entity.activationType == ActivationType.FLYING_MONSTER) {
-             if (inactiveFor > config.wakeUpInactiveFlyingEvery && world.wakeupInactiveRemainingFlying > 0) {
-+                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
-                 world.wakeupInactiveRemainingFlying--;
+-            if (inactiveFor > config.wakeUpInactiveFlyingEvery && world.wakeupInactiveRemainingFlying > 0) {
+-                world.wakeupInactiveRemainingFlying--;
++            if (inactiveFor > config.wakeUpInactiveFlyingEvery && (budgets != null ? budgets.take(weft.area.Budgets.FLYING) : world.wakeupInactiveRemainingFlying > 0)) {
++                if (budgets == null) weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
++                if (budgets == null) world.wakeupInactiveRemainingFlying--;
                  return config.wakeUpInactiveFlyingFor;
              }
          } else if (entity.activationType == ActivationType.MONSTER || entity.activationType == ActivationType.RAIDER) {
-             if (inactiveFor > config.wakeUpInactiveMonstersEvery && world.wakeupInactiveRemainingMonsters > 0) {
-+                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
-                 world.wakeupInactiveRemainingMonsters--;
+-            if (inactiveFor > config.wakeUpInactiveMonstersEvery && world.wakeupInactiveRemainingMonsters > 0) {
+-                world.wakeupInactiveRemainingMonsters--;
++            if (inactiveFor > config.wakeUpInactiveMonstersEvery && (budgets != null ? budgets.take(weft.area.Budgets.MONSTERS) : world.wakeupInactiveRemainingMonsters > 0)) {
++                if (budgets == null) weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
++                if (budgets == null) world.wakeupInactiveRemainingMonsters--;
                  return config.wakeUpInactiveMonstersFor;
              }
+         }
 @@ -135,6 +_,37 @@
          maxRange = Math.max(maxRange, villagerActivationRange);
          maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);

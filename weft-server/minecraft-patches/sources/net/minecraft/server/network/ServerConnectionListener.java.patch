@@ -13,3 +13,43 @@
      );
      final MinecraftServer server;
      public volatile boolean running;
+@@ -237,6 +_,31 @@
+         }
+     }
+ 
++    // Weft start - areas
++    /** Main thread, while no area runs. */
++    public void weft$forEach(final java.util.function.Consumer<Connection> consumer) {
++        synchronized (this.connections) {
++            this.connections.forEach(consumer);
++        }
++    }
++
++    /** One connection, with what {@link #tick} does about exceptions. */
++    public void weft$tick(final Connection connection) {
++        try {
++            connection.tick();
++        } catch (Exception var7) {
++            if (connection.isMemoryConnection()) {
++                throw new ReportedException(CrashReport.forThrowable(var7, "Ticking memory connection"));
++            }
++
++            LOGGER.warn("Failed to handle packet for {}", connection.getLoggableAddress(this.server.logIPs()), var7);
++            Component component = Component.literal("Internal server error");
++            connection.send(new ClientboundDisconnectPacket(component), PacketSendListener.thenRun(() -> connection.disconnect(component)));
++            connection.setReadOnly();
++        }
++    }
++    // Weft end - areas
++
+     public void tick() {
+         synchronized (this.connections) {
+             // Spigot start
+@@ -250,6 +_,7 @@
+ 
+             while (iterator.hasNext()) {
+                 Connection connection = iterator.next();
++                if (connection.weft$tickedAt == MinecraftServer.currentTick) { connection.weft$afterArea(); continue; } // Weft - areas
+                 if (!connection.isConnecting()) {
+                     if (connection.isConnected()) {
+                         try {

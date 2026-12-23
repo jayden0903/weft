@@ -27,6 +27,15 @@
      public boolean executeMainThreadTask() {
          TickThread.ensureTickThread("Cannot execute main thread task off-main");
          return this.mainThreadExecutor.executeTask();
+@@ -364,7 +_,7 @@
+                                      final Consumer<LevelChunk> onComplete) {
+         final int radius = toStatus.ordinal() - 1; // 0 -> BORDER, 1 -> TICKING, 2 -> ENTITY_TICKING
+ 
+-        if (!TickThread.isTickThreadFor(this.world, chunkX, chunkZ, Math.max(0, radius))) {
++        if (weft.area.Here.onAreaThread() || !TickThread.isTickThreadFor(this.world, chunkX, chunkZ, Math.max(0, radius))) { // Weft - areas - only the server thread
+             this.scheduleChunkTask(chunkX, chunkZ, () -> {
+                 ChunkTaskScheduler.this.scheduleTickingState(chunkX, chunkZ, toStatus, addTicket, priority, onComplete);
+             }, priority);
 @@ -405,9 +_,9 @@
  
          final boolean scheduled;
@@ -77,6 +86,24 @@
          }
  
          for (int i = 0, len = tasks.size(); i < len; ++i) {
+@@ -526,7 +_,7 @@
+             throw new IllegalArgumentException("Status: " + status);
+         }
+ 
+-        if (!TickThread.isTickThread()) {
++        if (!weft.area.Here.onServerThread()) { // Weft - areas - was isTickThread()
+             return this.world.getChunkSource().getChunk(chunkX, chunkZ, status, true);
+         }
+ 
+@@ -568,7 +_,7 @@
+ 
+     public void scheduleChunkLoad(final int chunkX, final int chunkZ, final ChunkStatus toStatus, final boolean addTicket,
+                                   final Priority priority, final Consumer<ChunkAccess> onComplete) {
+-        if (!TickThread.isTickThreadFor(this.world, chunkX, chunkZ)) {
++        if (weft.area.Here.onAreaThread() || !TickThread.isTickThreadFor(this.world, chunkX, chunkZ)) { // Weft - areas - only the server thread
+             this.scheduleChunkTask(chunkX, chunkZ, () -> {
+                 ChunkTaskScheduler.this.scheduleChunkLoad(chunkX, chunkZ, toStatus, addTicket, priority, onComplete);
+             }, priority);
 @@ -612,9 +_,9 @@
  
          final boolean scheduled;

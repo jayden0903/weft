@@ -51,6 +51,8 @@ public final class Timings {
         RAIDS(Kind.ALONE),
         /** Tickets, status changes, the chunk loaders of players, unloading. */
         CHUNK_SYSTEM(Kind.BESIDE),
+        /** Which chunks the players see, in their areas. Part of {@link #CHUNK_SYSTEM} for a level that is one area. */
+        CHUNK_LOADER(Kind.AREA),
         CHUNK_LIST(Kind.AREA), SPAWN_COUNT(Kind.AREA), CHUNK_LOOP(Kind.AREA), SPAWN(Kind.DETAIL),
         /** Phantoms, patrols, cats, sieges, traders. */
         CUSTOM_SPAWNERS(Kind.ALONE),
@@ -68,6 +70,12 @@ public final class Timings {
         SAVING(Kind.BESIDE),
         /** The answer to pings, and tasks that other threads gave to the main thread during the tick. */
         TASKS(Kind.ALONE),
+        /** Which land belongs together, seeds, ids and budgets of the areas; and what is left when they are done. */
+        AREA_FRONT(Kind.ALONE), AREA_END(Kind.ALONE),
+        /** All areas of all levels: from the moment when the others may begin to the barrier. What the main thread itself does in them is in the phases above as well. */
+        AREAS(Kind.AREA),
+        /** The sum of the ticks of all areas on all threads, and the longest one. */
+        AREA_WORK(Kind.NESTED), AREA_LONGEST(Kind.NESTED),
         /** What plugins do in ServerTickEndEvent: subtract it from TICK for the time of the server itself. */
         END_LISTENERS(Kind.ALONE),
 
@@ -89,7 +97,12 @@ public final class Timings {
     private static final int WINDOW = Integer.getInteger("weft.timings.window", 600);
 
     private static final long[] CURRENT = new long[PHASES.length];
+    /** While areas of divided levels run: they are inside of {@link Phase#AREAS}. */
+    private static final long[] INSIDE = new long[PHASES.length];
+    private static long areasSince;
     private static final long[] TOTALS = new long[PHASES.length];
+    /** The phases of kind {@link Kind#AREA} that ran outside of the areas although levels are divided: what they add to {@link Phase#MAIN_ALONE}. */
+    private static final long[] LEFT = new long[PHASES.length];
     private static final long[] TICKS = new long[WINDOW];
     private static int ticks;
     private static long pause; // since the last tick
@@ -122,8 +135,23 @@ public final class Timings {
 
     /** Main thread only. */
     public static void end(final Phase phase, final long start) {
+        if (Weft.TIMINGS && !Here.onAreaThread()) {
+            (areasSince != 0L ? INSIDE : CURRENT)[phase.ordinal()] += System.nanoTime() - start;
+        }
+    }
+
+    /** Main thread: from now on areas of divided levels run. */
+    public static void startAreas() {
+        areasSince = start();
+    }
+
+    /** Main thread: all are done. */
+    public static void endAreas(final long work, final long longest) {
         if (Weft.TIMINGS) {
-            CURRENT[phase.ordinal()] += System.nanoTime() - start;
+            CURRENT[Phase.AREAS.ordinal()] += System.nanoTime() - areasSince;
+            CURRENT[Phase.AREA_WORK.ordinal()] += work;
+            CURRENT[Phase.AREA_LONGEST.ordinal()] += longest;
+            areasSince = 0L;
         }
     }
 
@@ -133,6 +161,8 @@ public final class Timings {
             return 0L;
         }
         Arrays.fill(CURRENT, 0L);
+        Arrays.fill(INSIDE, 0L);
+        areasSince = 0L;
         CURRENT[Phase.PAUSE.ordinal()] = pause;
         pause = 0L;
         if (Weft.AB) {
@@ -154,11 +184,20 @@ public final class Timings {
         long areas = 0L;
         long named = 0L;
         for (final Phase phase : PHASES) {
-            areas += phase.kind == Kind.AREA ? CURRENT[phase.ordinal()] : 0L;
+            // if levels are divided, the main thread is alone with all that is not inside
+            areas += phase.kind == Kind.AREA && (phase == Phase.AREAS || CURRENT[Phase.AREAS.ordinal()] == 0L) ? CURRENT[phase.ordinal()] : 0L;
             named += phase.kind == Kind.AREA || phase.kind == Kind.ALONE || phase.kind == Kind.BESIDE ? CURRENT[phase.ordinal()] : 0L;
         }
         CURRENT[Phase.MAIN_ALONE.ordinal()] = took - areas;
         CURRENT[Phase.UNNAMED.ordinal()] = took - named;
+        for (final Phase phase : PHASES) {
+            if (phase.kind == Kind.AREA && phase != Phase.AREAS && CURRENT[Phase.AREAS.ordinal()] != 0L) {
+                LEFT[phase.ordinal()] += CURRENT[phase.ordinal()];
+            }
+        }
+        for (int i = 0; i < CURRENT.length; ++i) {
+            CURRENT[i] += INSIDE[i];
+        }
         if (Weft.AB) {
             AbTest.endTick(CURRENT);
         }
@@ -185,6 +224,16 @@ public final class Timings {
         }
         last = out.append('}').toString();
         LOGGER.info("[weft-timings] {}", last);
+        final StringBuilder left = new StringBuilder();
+        for (final Phase phase : PHASES) {
+            if (LEFT[phase.ordinal()] / ticks > 500L) {
+                left.append(' ').append(phase.name().toLowerCase(Locale.ROOT)).append(' ').append(ms(LEFT[phase.ordinal()] / ticks));
+            }
+        }
+        if (!left.isEmpty()) {
+            LOGGER.info("[weft-left] phases of areas outside of them:{}", left);
+        }
+        Arrays.fill(LEFT, 0L);
         Arrays.fill(TOTALS, 0L);
         ticks = 0;
     }

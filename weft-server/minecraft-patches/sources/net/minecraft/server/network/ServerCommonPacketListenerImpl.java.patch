@@ -25,12 +25,16 @@
      public void suspendFlushing() {
          this.suspendFlushingOnServerThread = true;
      }
-@@ -299,6 +_,13 @@
-         boolean flag = !this.suspendFlushingOnServerThread || !this.server.isSameThread();
+@@ -296,9 +_,16 @@
+             this.close();
+         }
+ 
+-        boolean flag = !this.suspendFlushingOnServerThread || !this.server.isSameThread();
++        boolean flag = !this.suspendFlushingOnServerThread || !weft.area.Here.owns(this.player); // Weft - areas
  
          try {
 +            // Weft start - flush rule between ticks
-+            if (flag && listener == null && !this.suspendFlushingOnServerThread && weft.net.News.SWITCH.on() && this.server.isSameThread() && !packet.isTerminal() && weft.net.News.mayWait(this)) {
++            if (flag && listener == null && !this.suspendFlushingOnServerThread && weft.net.News.SWITCH.on() && weft.area.Here.onServerThread() && !packet.isTerminal() && weft.net.News.mayWait(this)) {
 +                this.connection.send(packet, null, false);
 +                weft.net.News.add(this.connection);
 +                return;
