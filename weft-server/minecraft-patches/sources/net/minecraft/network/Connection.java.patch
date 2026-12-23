@@ -94,7 +94,7 @@
              }
  
              this.flushQueue();
-@@ -462,25 +_,148 @@
+@@ -462,25 +_,149 @@
          }
      }
  
@@ -132,22 +132,17 @@
 +        this.weft$lazySend.execute(this.channel, null, wake || !this.weft$isMine(), task); // Weft - areas
 +    }
 +
-+    /** On the event loop. */
-+    public void weft$write(Packet<?> packet) {
-+        this.doSendPacket(this.channel, packet, null, false);
-+    }
-+
 +    // Weft start - heavy
-+    /** On the event loop. */
++    /** On the event loop. With two parameters: plugins look for the public method that takes one packet, and that is {@link #send}. */
 +    public void weft$write(Channel channel, Packet<?> packet) {
 +        this.doSendPacket(channel, packet, null, false);
 +    }
 +
 +    /** Verify mode, any thread but the event loop. */
-+    private void weft$sendNumbered(Packet<?> packet, @Nullable PacketSendListener sendListener, boolean flush) {
++    private void weft$sendNumbered(Packet<?> packet, @Nullable PacketSendListener sendListener, boolean flush, int kept) {
 +        final boolean mine = this.weft$isMine();
 +        // ProtocolLib's listeners run before the task is in the queue, and what they send comes first: no number then
-+        final int number = mine && weft.net.StockPipeline.isStockChannel(this.channel) ? this.weft$lazySend.numberFor(false) : 0;
++        final int number = kept != 0 ? kept : mine && weft.net.StockPipeline.isStockChannel(this.channel) && !weft.lane.PluginChannels.isAhead() ? this.weft$lazySend.numberFor(false) : 0;
 +        this.weft$lazySend.execute(this.channel, packet, flush || !mine, () -> {
 +            this.weft$lazySend.writtenIfNumbered(number);
 +            this.doSendPacket(this.channel, packet, sendListener, flush);
@@ -155,19 +150,19 @@
 +    }
 +
 +    /** Any thread but the event loop: sends a packet that ProtocolLib has nothing to do with, or no longer. */
-+    public void weft$sendPast(weft.compat.protocollib.Injection injection, Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, @Nullable Runnable after) {
++    public void weft$sendPast(weft.compat.protocollib.Injection injection, Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, @Nullable Runnable after, int kept) {
 +        if (weft.Weft.VERIFY && weft.team.Team.isRunning()) {
 +            synchronized (this.weft$lazySend) {
-+                this.weft$sendPast0(injection, packet, listener, flush, after);
++                this.weft$sendPast0(injection, packet, listener, flush, after, kept);
 +            }
 +        } else {
-+            this.weft$sendPast0(injection, packet, listener, flush, after);
++            this.weft$sendPast0(injection, packet, listener, flush, after, kept);
 +        }
 +    }
 +
-+    private void weft$sendPast0(weft.compat.protocollib.Injection injection, Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, @Nullable Runnable after) {
++    private void weft$sendPast0(weft.compat.protocollib.Injection injection, Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, @Nullable Runnable after, int kept) {
 +        final boolean mine = this.weft$isMine(); // Weft - areas - only then there will be a flush, and only then the numbers and the counter in there are its own
-+        final int number = weft.Weft.VERIFY && mine ? this.weft$lazySend.numberFor(true) : 0;
++        final int number = kept != 0 ? kept : weft.Weft.VERIFY && mine && !weft.lane.PluginChannels.isAhead() ? this.weft$lazySend.numberFor(true) : 0;
 +        this.weft$lazySend.execute(injection.real, packet, flush || !mine, () -> {
 +            if (weft.Weft.VERIFY) this.weft$lazySend.writtenIfNumbered(number);
 +            injection.beforePacket();
@@ -201,16 +196,22 @@
 +    }
 +
 +    /** Main thread: what {@link weft.lane.PluginChannels} has kept. Without a packet a flush. */
-+    public void weft$sendKept(@Nullable Packet<?> packet, @Nullable PacketSendListener listener, boolean flush) {
++    public void weft$sendKept(@Nullable Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, int number) {
 +        if (packet == null) {
 +            this.flush();
 +        } else {
-+            this.sendPacket(packet, listener, flush);
++            this.weft$sendPacket(packet, listener, flush, number);
          }
      }
  
      private void sendPacket(Packet<?> packet, @Nullable PacketSendListener sendListener, boolean flush) {
++        this.weft$sendPacket(packet, sendListener, flush, 0);
++    }
++
++    /** @param kept verify mode: the number that the packet has got already, or 0 */
++    private void weft$sendPacket(Packet<?> packet, @Nullable PacketSendListener sendListener, boolean flush, int kept) { // Weft - lane
 +        if (this.channel.eventLoop().inEventLoop()) {
++            if (weft.lane.PluginChannels.keep(this, false, packet, sendListener, flush)) return; // Weft - lane - for the channels of players that a plugin makes up every thread is the event loop
 +            this.sentPackets++;
 +            this.doSendPacket(this.channel, packet, sendListener, flush);
 +            return; // Weft - heavy
@@ -222,14 +223,14 @@
 -        if (this.channel.eventLoop().inEventLoop()) {
 -            this.doSendPacket(packet, sendListener, flush);
 +        if (past != null) {
-+            this.weft$sendPast(past, packet, sendListener, flush, null);
++            this.weft$sendPast(past, packet, sendListener, flush, null, kept);
 +        } else if (weft.Weft.VERIFY) { // ProtocolLib has to find the packet in the task
 +            if (weft.team.Team.isRunning()) {
 +                synchronized (this.weft$lazySend) { // several threads send to one player, number and place in the queue belong together
-+                    this.weft$sendNumbered(packet, sendListener, flush);
++                    this.weft$sendNumbered(packet, sendListener, flush, kept);
 +                }
 +            } else {
-+                this.weft$sendNumbered(packet, sendListener, flush);
++                this.weft$sendNumbered(packet, sendListener, flush, kept);
 +            }
 +        // Weft end - heavy
 +        // Weft start - send without waking up the event loop
@@ -274,7 +275,7 @@
          channelFuture.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
          } catch (final Exception e) {
              LOGGER.error("NetworkException: {}", player, e);
-@@ -522,23 +_,81 @@
+@@ -522,23 +_,82 @@
              this.flush();
          } else {
              this.pendingActions.add(new WrappedConsumer(Connection::flush)); // Paper - Optimize network
@@ -284,6 +285,7 @@
  
      private void flush() {
          if (this.channel.eventLoop().inEventLoop()) {
++            if (weft.lane.PluginChannels.keep(this, false, null, null, true)) return; // Weft - lane - see sendPacket
              this.channel.flush();
 +            return; // Weft - heavy
 +        }

@@ -6,10 +6,13 @@ import javax.annotation.Nullable;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
+import weft.Weft;
 import weft.area.Areas;
 import weft.area.Here;
 import weft.net.StockPipeline;
 import weft.net.TapeConnection;
+import weft.team.Team;
+import weft.turn.Turn;
 
 /**
  * Connections whose channel a plugin has replaced, as ProtocolLib does: whoever sends a packet runs its listeners, so only the main thread may. An area thread puts its packets down here and goes on.
@@ -19,7 +22,7 @@ import weft.net.TapeConnection;
  */
 public final class PluginChannels {
 
-    private record Sent(Connection connection, @Nullable Packet<?> packet, @Nullable PacketSendListener listener, boolean flush) {
+    private record Sent(Connection connection, @Nullable Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, int number) {
     }
 
     /** So many are sent before the main thread looks again whether somebody waits. */
@@ -29,8 +32,9 @@ public final class PluginChannels {
     /** The class that all channels of the server have. Whoever finds it null or another one looks closer. */
     @Nullable
     private static Class<?> stock;
-    /** Main thread only. */
-    private static boolean sending;
+    /** Main thread only: the turn in which it sends what lies here, null if it does not. A listener can reach for an area then, and until that rests the turns of others go on inside. */
+    @Nullable
+    private static Turn sending;
 
     private PluginChannels() {
     }
@@ -62,13 +66,17 @@ public final class PluginChannels {
         if (past && !connection.weft$door.hasKept()) {
             return false;
         }
-        if (here.ofAreaThread || !sending && here.area != null && here.area.team != null) { // no code of a plugin while a team runs
+        final boolean own = sending == here.turn; // from here, or from a listener that was called from here
+        if (here.ofAreaThread || !own && (here.area != null && here.area.team != null // no code of a plugin while a team runs
+            || sending != null && connection.weft$door.hasKept())) { // a turn inside of the sending: what its area has put down is still here
             TapeConnection.keep(connection);
-            QUEUE.add(new Sent(connection, packet, listener, flush));
+            // The check of the order: listeners may drop the packet or send another one, but it must not come later than one that was sent after it.
+            final int number = Weft.VERIFY && packet != null && !Team.isRunning() && Here.owns(connection.getPlayer()) ? connection.weft$lazySend.numberFor(true) : 0;
+            QUEUE.add(new Sent(connection, packet, listener, flush, number));
             Lane.wakeMain();
             return true;
         }
-        if (!sending) {
+        if (sending == null) {
             send(Integer.MAX_VALUE);
         }
         return false;
@@ -85,7 +93,13 @@ public final class PluginChannels {
 
     /** Server thread: whether it sends for others now. Then the event loop has to read their tapes first. */
     public static boolean isSending() {
-        return sending;
+        return sending != null;
+    }
+
+    /** Verify mode, any tick thread: whether a listener that was called for a packet from here is what sends now. As in Paper that goes before the packet, so before those that lie here. */
+    public static boolean isAhead() {
+        final Here here = Here.orNull();
+        return here != null && !here.ofAreaThread && sending == here.turn;
     }
 
     static boolean isWaiting() {
@@ -104,19 +118,20 @@ public final class PluginChannels {
             return 0;
         }
         final int[] count = new int[1];
-        sending = true;
+        final Turn outer = sending; // null, but for the end of the areas or a team inside of a turn
+        sending = Here.now().turn;
         try {
             Lane.own(() -> {
                 for (Sent sent; count[0] < most && (sent = QUEUE.poll()) != null; ++count[0]) {
                     try {
-                        sent.connection.weft$sendKept(sent.packet, sent.listener, sent.flush);
+                        sent.connection.weft$sendKept(sent.packet, sent.listener, sent.flush, sent.number);
                     } finally {
                         TapeConnection.given(sent.connection);
                     }
                 }
             });
         } finally {
-            sending = false;
+            sending = outer;
         }
         LaneStats.packets(count[0]);
         return count[0];

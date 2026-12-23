@@ -22,7 +22,7 @@
 +
 +    /** Player of another area: only its own area may look into its inventory, which it does in each tick in which the player has the map. */
 +    private static boolean weft$holds(final MapItemSavedData.HoldingPlayer holding, final Predicate<ItemStack> map) {
-+        if (weft.state.Shared.isShared() && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(holding.player)) {
++        if (weft.state.Shared.isShared() && !weft.area.Here.runs(holding.player)) {
 +            return net.minecraft.server.MinecraftServer.currentTick - holding.weft$seen <= 1;
 +        }
 +        return holding.player.getInventory().contains(map);
@@ -467,7 +467,7 @@
 +
 +        /** {@code player.getInventory().contains(predicate)} for the predicate of this item and map */
 +        private boolean weft$carries(net.minecraft.world.item.Item item, @Nullable MapId mapId, Predicate<ItemStack> predicate) {
-+            if (weft.state.Shared.isShared() && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.player)) return weft$holds(this, predicate); // the holder of another area
++            if (weft.state.Shared.isShared() && !weft.area.Here.runs(this.player)) return weft$holds(this, predicate); // the holder of another area
 +            final int stamp = weft.player.Baggage.stamp(this.player.getInventory());
 +            if (stamp == 0) {
 +                return this.player.getInventory().contains(predicate);

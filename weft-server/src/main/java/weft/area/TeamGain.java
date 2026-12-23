@@ -31,6 +31,9 @@ final class TeamGain {
     /** What one thread needed in the last trial. */
     private long cost;
     private int left;
+    /** The last costs. Only a whole cycle is compared with a trial: its ticks differ by more than {@link #OTHER} among themselves. */
+    private final long[] recent = new long[CYCLE];
+    private int seen;
     private int pause = AGAIN;
 
     /** Once per tick, before {@link #expected}. */
@@ -38,8 +41,16 @@ final class TeamGain {
         if (this.trial || FIXED != 0.0) {
             return;
         }
-        if (--this.left <= 0 || costNow > this.cost * OTHER || costNow * OTHER < this.cost) {
+        this.recent[this.seen++] = costNow;
+        boolean other = false;
+        if (this.seen == CYCLE) {
+            this.seen = 0;
+            final long now = middle(this.recent);
+            other = now > this.cost * OTHER || now * OTHER < this.cost;
+        }
+        if (--this.left <= 0 || other) {
             this.trial = true;
+            this.seen = 0;
             this.missing = 2 * CYCLE;
             Arrays.fill(this.alone, 0L);
             Arrays.fill(this.together, 0L);
@@ -88,12 +99,16 @@ final class TeamGain {
         }
         Arrays.sort(quotients);
         this.gain = (quotients[CYCLE / 2 - 1] + quotients[CYCLE / 2]) / 2.0;
-        final long[] sorted = this.alone.clone();
-        Arrays.sort(sorted);
-        this.cost = sorted[CYCLE / 2];
+        this.cost = middle(this.alone);
         this.trial = false;
         this.pause = this.gain < 1.05 ? Math.min(SELDOM, this.pause * 2) : AGAIN;
         this.left = this.pause;
+    }
+
+    private static long middle(final long[] costs) {
+        final long[] sorted = costs.clone();
+        Arrays.sort(sorted);
+        return sorted[CYCLE / 2];
     }
 
     @Override

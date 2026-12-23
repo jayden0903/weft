@@ -97,6 +97,58 @@
      public CompoundTag save() {
          final int len = this.entities.size();
          if (len == 0) {
+@@ -204,17 +_,51 @@
+     }
+ 
+     private boolean preventStatusUpdates;
++    // Weft start - areas
++    /**
++     * While several areas or a team run: the turns that are in the middle of an update here. One of them can stand at a listener, and then another one may bring or take
++     * its own entity: in the way is only a turn that is inside of its own update, which is what Paper's flag means when there is one thread.
++     */
++    private java.util.ArrayList<weft.turn.Turn> weft$updating;
++
++    private static weft.turn.Turn weft$turn() {
++        final weft.area.Here here = weft.area.Here.orNull();
++        return here == null ? null : here.turn;
++    }
++    // Weft end - areas
+     public boolean startPreventingStatusUpdates() {
++        // Weft start - areas
++        final weft.turn.Turn turn = weft.area.Areas.isAsking() ? weft$turn() : null;
++        if (turn != null) {
++            if (this.isPreventingStatusUpdates()) {
++                return true;
++            }
++            if (this.weft$updating == null) {
++                this.weft$updating = new java.util.ArrayList<>(2);
++            }
++            this.weft$updating.add(turn);
++            return false;
++        }
++        // Weft end - areas
+         final boolean ret = this.preventStatusUpdates;
+         this.preventStatusUpdates = true;
+         return ret;
+     }
+ 
+     public boolean isPreventingStatusUpdates() {
++        if (this.weft$updating != null && this.weft$updating.contains(weft$turn())) return true; // Weft - areas
+         return this.preventStatusUpdates;
+     }
+ 
+     public void stopPreventingStatusUpdates(final boolean prev) {
++        // Weft start - areas
++        if (this.weft$updating != null && this.weft$updating.remove(weft$turn())) {
++            if (this.weft$updating.isEmpty()) {
++                this.weft$updating = null;
++            }
++            return;
++        }
++        // Weft end - areas
+         this.preventStatusUpdates = prev;
+     }
+ 
 @@ -238,6 +_,7 @@
          if (!this.entities.add(entity)) {
              return false;

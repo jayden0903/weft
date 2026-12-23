@@ -108,8 +108,9 @@ public final class LazySend {
 
     /** Verify mode, event loop: this packet is written now, which must happen in the order in which they were sent. */
     void written(final int number) {
-        this.written = this.gaps && number > this.written ? number : this.written + 1; // Weft - heavy: gaps
-        Verify.check("lazysend.order", this.written == number, () -> "packet " + number + " is written as number " + this.written);
+        final int before = this.written;
+        this.written = this.gaps ? Math.max(number, before) : before + 1; // Weft - heavy: gaps
+        Verify.check("lazysend.order", this.gaps ? number > before : number == before + 1, () -> "packet " + number + " is written after number " + before);
     }
 
     /** Verify mode, main thread: a flush must find every packet sent before it already written. */

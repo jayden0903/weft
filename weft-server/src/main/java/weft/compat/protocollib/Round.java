@@ -94,7 +94,7 @@ public final class Round {
         }
         final Object marker = calls.markerOf(event);
         if (result != this.packet || marker != null) {
-            connection.weft$sendPast(injection, (Packet<?>) result, null, false, marker == null ? null : () -> calls.sent(injection.processor, event, marker));
+            connection.weft$sendPast(injection, (Packet<?>) result, null, false, marker == null ? null : () -> calls.sent(injection.processor, event, marker), 0);
             return;
         }
         if (!this.content.sameAs(this.packet)) {

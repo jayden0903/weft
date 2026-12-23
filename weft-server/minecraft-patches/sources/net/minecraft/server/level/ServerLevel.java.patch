@@ -808,7 +808,7 @@
 +        synchronized (this.navigatingMobs) {
 +            mobs = new java.util.ArrayList<>(this.navigatingMobs);
 +        }
-+        mobs.removeIf(mob -> !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(mob));
++        mobs.removeIf(mob -> !weft.area.Here.runs(mob));
 +        return mobs;
 +    }
 +    // Weft end - state

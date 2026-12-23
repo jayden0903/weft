@@ -141,6 +141,9 @@ class LaneTest {
                 @Override
                 protected void work() {
                     final Here here = Here.now();
+                    if (Crew.slot() != 1) {
+                        return; // a spare thread, awake because the first one waits for the main thread
+                    }
                     try {
                         assertTrue(!TickThread.isTickThread(), "without an area it is no tick thread");
                         here.enter(area);

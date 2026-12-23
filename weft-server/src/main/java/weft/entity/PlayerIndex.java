@@ -20,11 +20,12 @@ import org.jspecify.annotations.Nullable;
 import weft.Switch;
 import weft.Verify;
 import weft.Weft;
+import weft.area.Area;
+import weft.area.Cause;
+import weft.area.Gate;
 import weft.state.AreaState;
 import weft.state.Shared;
 import weft.state.TurnState;
-import weft.area.Cause;
-import weft.area.Gate;
 
 /**
  * The positions of a level's players in flat arrays, in list order. The nearest player is found by position alone, and only that
@@ -183,7 +184,7 @@ public final class PlayerIndex {
             // the area has begun already: its own players are not where they were at the front
             for (int i = 0; i < view.players.length; ++i) {
                 final ServerPlayer player = view.players[i];
-                if (player != null && TickThread.isTickThreadFor(player)) {
+                if (player != null && isIn(player, area)) { // where the others are now depends on how far their threads are
                     view.x[i] = player.getX();
                     view.y[i] = player.getY();
                     view.z[i] = player.getZ();
@@ -199,6 +200,11 @@ public final class PlayerIndex {
         }
         area.players = view;
         return view;
+    }
+
+    private static boolean isIn(final ServerPlayer player, @Nullable final AreaState area) {
+        final Area own = player.weft$area;
+        return own != null && own.current().areaState() == area;
     }
 
     /** Before the player's position changes. By the thread of his area, or by the server thread while that is at rest. */
@@ -857,7 +863,7 @@ public final class PlayerIndex {
             int wrong = -1;
             for (int i = 0; i < this.players.length; ++i) {
                 final ServerPlayer player = this.players[i];
-                if (this.source != null && !TickThread.isTickThreadFor(player)) {
+                if (this.source != null && !isIn(player, TurnState.now().area)) {
                     continue;
                 }
                 if (player.getX() != this.x[i] || player.getY() != this.y[i] || player.getZ() != this.z[i]) {

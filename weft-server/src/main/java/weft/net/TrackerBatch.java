@@ -149,7 +149,7 @@ public final class TrackerBatch implements Runnable {
             if (body == null || body.length >= (threshold < 0 ? LARGEST_LENGTH : threshold)) {
                 write(pipeline, out);
                 out = null;
-                this.connection.weft$write(shared.packet);
+                this.connection.weft$write(channel, shared.packet);
                 continue;
             }
             if (Weft.VERIFY) {
