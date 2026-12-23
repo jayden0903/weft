@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHanging.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHanging.java
+@@ -59,6 +_,7 @@
+ 
+     @Override
+     public HangingEntity getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (HangingEntity) this.entity;
+     }
+ 

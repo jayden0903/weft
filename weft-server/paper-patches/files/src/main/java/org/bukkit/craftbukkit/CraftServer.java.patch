@@ -8,6 +8,104 @@
          // Paper start
          this.commandMap = new CraftCommandMap(this);
          this.pluginManager = new SimplePluginManager(this, commandMap);
+@@ -1011,6 +_,7 @@
+ 
+     @Override
+     public boolean dispatchCommand(CommandSender sender, String commandLine) {
++        weft.lane.Api.everything(); // Weft - lane
+         Preconditions.checkArgument(sender != null, "sender cannot be null");
+         Preconditions.checkArgument(commandLine != null, "commandLine cannot be null");
+         org.spigotmc.AsyncCatcher.catchOp("Command Dispatched Async: " + commandLine); // Spigot // Paper - Include command in error message
+@@ -1023,6 +_,7 @@
+     }
+ 
+     public boolean dispatchCommand(CommandSourceStack sourceStack, String commandLine) {
++        weft.lane.Api.everything(); // Weft - lane
+         net.minecraft.commands.Commands commands = this.getHandle().getServer().getCommands();
+         com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher = commands.getDispatcher();
+         com.mojang.brigadier.ParseResults<CommandSourceStack> results = dispatcher.parse(commandLine, sourceStack);
+@@ -1050,6 +_,7 @@
+ 
+     @Override
+     public void reload() {
++        weft.lane.Api.everything(); // Weft - lane
+         // Paper start - lifecycle events
+         if (io.papermc.paper.plugin.lifecycle.event.LifecycleEventRunner.INSTANCE.blocksPluginReloading()) {
+             throw new IllegalStateException(org.bukkit.command.defaults.ReloadCommand.RELOADING_DISABLED_MESSAGE);
+@@ -1189,17 +_,20 @@
+ 
+     @Override
+     public void reloadData() {
++        weft.lane.Api.everything(); // Weft - lane
+         ReloadCommand.reload(this.console);
+     }
+ 
+     // Paper start - API for updating recipes on clients
+     @Override
+     public void updateResources() {
++        weft.lane.Api.everything(); // Weft - lane
+         this.playerList.reloadResources();
+     }
+ 
+     @Override
+     public void updateRecipes() {
++        weft.lane.Api.everything(); // Weft - lane
+         this.playerList.reloadRecipes();
+     }
+     // Paper end - API for updating recipes on clients
+@@ -1596,18 +_,21 @@
+ 
+     @Override
+     public void savePlayers() {
++        weft.lane.Api.everything(); // Weft - lane
+         this.checkSaveState();
+         this.playerList.saveAll();
+     }
+ 
+     @Override
+     public boolean addRecipe(Recipe recipe) {
++        weft.lane.Api.everything(); // Weft - lane
+         // Paper start - API for updating recipes on clients
+         return this.addRecipe(recipe, false);
+     }
+ 
+     @Override
+     public boolean addRecipe(Recipe recipe, boolean resendRecipes) {
++        weft.lane.Api.everything(); // Weft - lane
+         // Paper end - API for updating recipes on clients
+         CraftRecipe toAdd;
+         if (recipe instanceof CraftRecipe) {
+@@ -1816,6 +_,7 @@
+ 
+     @Override
+     public void clearRecipes() {
++        weft.lane.Api.everything(); // Weft - lane
+         this.console.getRecipeManager().clearRecipes();
+     }
+ 
+@@ -1826,12 +_,14 @@
+ 
+     @Override
+     public boolean removeRecipe(NamespacedKey recipeKey) {
++        weft.lane.Api.everything(); // Weft - lane
+         // Paper start - API for updating recipes on clients
+         return this.removeRecipe(recipeKey, false);
+     }
+ 
+     @Override
+     public boolean removeRecipe(NamespacedKey recipeKey, boolean resendRecipes) {
++        weft.lane.Api.everything(); // Weft - lane
+         // Paper end - API for updating recipes on clients
+         Preconditions.checkArgument(recipeKey != null, "recipeKey == null");
+ 
+@@ -2069,6 +_,7 @@
+ 
+     @Override
+     public void shutdown() {
++        weft.lane.Api.everything(); // Weft - lane
+         this.console.halt(false);
+     }
+ 
 @@ -2094,7 +_,7 @@
              }
          }
@@ -26,3 +124,11 @@
      }
  
      // Paper start - Adventure
+@@ -2712,6 +_,7 @@
+ 
+     @Override
+     public void setIdleTimeout(int threshold) {
++        weft.lane.Api.everything(); // Weft - lane
+         this.console.setPlayerIdleTimeout(threshold);
+     }
+ 

@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftChest.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftChest.java
+@@ -40,6 +_,7 @@
+ 
+     @Override
+     public Inventory getInventory() {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         CraftInventory inventory = (CraftInventory) this.getBlockInventory();
+         if (!this.isPlaced() || this.isWorldGeneration()) {
+             return inventory;

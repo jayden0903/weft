@@ -1,0 +1,11 @@
+--- a/src/main/java/io/papermc/paper/potion/PaperPotionMix.java
++++ b/src/main/java/io/papermc/paper/potion/PaperPotionMix.java
+@@ -14,7 +_,7 @@
+ 
+     static Predicate<ItemStack> convert(final RecipeChoice choice) {
+         if (choice instanceof PredicateRecipeChoice predicateRecipeChoice) {
+-            return stack -> predicateRecipeChoice.test(CraftItemStack.asBukkitCopy(stack));
++            return stack -> weft.lane.Lane.ask(() -> predicateRecipeChoice.test(CraftItemStack.asBukkitCopy(stack))); // Weft - lane
+         }
+         return CraftRecipe.toIngredient(choice, true);
+     }

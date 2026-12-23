@@ -1,5 +1,13 @@
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
+@@ -567,6 +_,7 @@
+     }
+ 
+     private void interactWithBlocks(List<BlockPos> blocks) {
++        if (!blocks.isEmpty() && (weft.lane.Steps.isStep(org.bukkit.event.block.BlockPhysicsEvent.getHandlerList(), org.bukkit.event.entity.EntityExplodeEvent.getHandlerList()) || weft.lane.Steps.isStep(org.bukkit.event.block.BlockExplodeEvent.getHandlerList()))) { weft.lane.Lane.call(() -> this.interactWithBlocks(blocks)); return; } // Weft - lane
+         List<ServerExplosion.StackCollector> list = new ArrayList<>();
+         Util.shuffle(blocks, this.level.random);
+ 
 @@ -653,6 +_,7 @@
              return;
          }

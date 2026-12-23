@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryAbstractHorse.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryAbstractHorse.java
+@@ -26,6 +_,7 @@
+ 
+     // Paper start - combine both horse inventories
+     public Container getMainInventory() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return this.inventory;
+     }
+ 

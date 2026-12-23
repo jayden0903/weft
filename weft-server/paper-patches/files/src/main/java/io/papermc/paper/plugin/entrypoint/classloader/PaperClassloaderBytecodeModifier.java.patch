@@ -4,7 +4,8 @@
  
      @Override
      public byte[] modify(PluginMeta configuration, byte[] bytecode) {
+-        return io.papermc.paper.pluginremap.reflect.ReflectionRemapper.processClass(bytecode);
 +        if (weft.lane.PluginCount.ON) bytecode = weft.lane.PluginWeave.weave(configuration.getName(), bytecode); // Weft - lane - count what plugins do
-         return io.papermc.paper.pluginremap.reflect.ReflectionRemapper.processClass(bytecode);
++        return weft.lane.PluginClasses.weave(configuration.getName(), io.papermc.paper.pluginremap.reflect.ReflectionRemapper.processClass(bytecode)); // Weft - lane
      }
  }

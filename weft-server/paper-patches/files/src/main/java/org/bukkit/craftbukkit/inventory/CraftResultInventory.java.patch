@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftResultInventory.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftResultInventory.java
+@@ -13,6 +_,7 @@
+     }
+ 
+     public Container getResultInventory() {
++        weft.lane.Api.container(this.resultInventory); // Weft - lane
+         return this.resultInventory;
+     }
+ 

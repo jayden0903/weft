@@ -1,0 +1,81 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
+@@ -105,12 +_,14 @@
+ 
+     @Override
+     public BlockState getBlockState(int x, int y, int z) {
++        weft.lane.Api.at(this.getHandle(), x, z); // Weft - lane
+         return CraftBlock.at(this.getHandle(), new BlockPos(x, y, z)).getState();
+     }
+ 
+     // Paper start - FluidState API
+     @Override
+     public io.papermc.paper.block.fluid.FluidData getFluidData(final int x, final int y, final int z) {
++        weft.lane.Api.at(this.getHandle(), x, z); // Weft - lane
+         return io.papermc.paper.block.fluid.PaperFluidData.createData(getHandle().getFluidState(new BlockPos(x, y, z)));
+     }
+     // Paper end
+@@ -136,6 +_,7 @@
+     }
+ 
+     private net.minecraft.world.level.block.state.BlockState getData(int x, int y, int z) {
++        weft.lane.Api.at(this.getHandle(), x, z); // Weft - lane
+         return this.getHandle().getBlockState(new BlockPos(x, y, z));
+     }
+ 
+@@ -146,6 +_,7 @@
+ 
+     @Override
+     public void setBlockData(int x, int y, int z, BlockData blockData) {
++        weft.lane.Api.at(this.getHandle(), x, z); // Weft - lane
+         WorldGenLevel world = this.getHandle();
+         BlockPos pos = new BlockPos(x, y, z);
+         net.minecraft.world.level.block.state.BlockState old = this.getHandle().getBlockState(pos);
+@@ -175,6 +_,7 @@
+ 
+     @Override
+     public int getHighestBlockYAt(int x, int z, org.bukkit.HeightMap heightMap) {
++        weft.lane.Api.at(this.getHandle(), x, z); // Weft - lane
+         return this.getHandle().getHeight(CraftHeightMap.toNMS(heightMap), x, z);
+     }
+ 
+@@ -185,6 +_,7 @@
+ 
+     @Override
+     public boolean generateTree(Location location, Random random, TreeType treeType) {
++        weft.lane.Api.at(this.getHandle(), location); // Weft - lane
+         BlockPos pos = CraftLocation.toBlockPosition(location);
+         return this.generateTree(this.getHandle(), this.getHandle().getMinecraftWorld().getChunkSource().getGenerator(), pos, new RandomSourceWrapper(random), treeType);
+     }
+@@ -199,6 +_,7 @@
+ 
+     @Override
+     public boolean generateTree(Location location, Random random, TreeType treeType, Predicate<? super BlockState> predicate) {
++        weft.lane.Api.at(this.getHandle(), location); // Weft - lane
+         BlockPos pos = CraftLocation.toBlockPosition(location);
+         BlockStateListPopulator populator = new BlockStateListPopulator(this.getHandle());
+         boolean result = this.generateTree(populator, this.getHandle().getMinecraftWorld().getChunkSource().getGenerator(), pos, new RandomSourceWrapper(random), treeType);
+@@ -450,6 +_,7 @@
+ 
+     @SuppressWarnings("unchecked")
+     public <T extends Entity> T addEntity(net.minecraft.world.entity.Entity entity, CreatureSpawnEvent.SpawnReason reason, Consumer<? super T> function, boolean randomizeData) throws IllegalArgumentException {
++        weft.lane.Api.at(this.getHandle(), entity.getX(), entity.getZ()); // Weft - lane
+         Preconditions.checkArgument(entity != null, "Cannot spawn null entity");
+ 
+         if (randomizeData && entity instanceof Mob) {
+@@ -542,6 +_,7 @@
+     }
+ 
+     public boolean lineOfSightExists(Location from, Location to) {
++        weft.lane.Api.around(this.getHandle(), from, 128.0); // Weft - lane
+         Preconditions.checkArgument(from != null, "from parameter in lineOfSightExists cannot be null");
+         Preconditions.checkArgument(to != null, "to parameter in lineOfSightExists cannot be null");
+         if (from.getWorld() != to.getWorld()) {
+@@ -559,6 +_,7 @@
+ 
+     @Override
+     public boolean hasCollisionsIn(@org.jetbrains.annotations.NotNull org.bukkit.util.BoundingBox boundingBox) {
++        weft.lane.Api.box(this.getHandle(), boundingBox); // Weft - lane
+         net.minecraft.world.phys.AABB aabb = new net.minecraft.world.phys.AABB(boundingBox.getMinX(), boundingBox.getMinY(), boundingBox.getMinZ(), boundingBox.getMaxX(), boundingBox.getMaxY(), boundingBox.getMaxZ());
+ 
+         return !this.getHandle().noCollision(aabb);

@@ -1,0 +1,16 @@
+--- a/src/main/java/io/papermc/paper/inventory/PaperInventoryCustomHolderContainer.java
++++ b/src/main/java/io/papermc/paper/inventory/PaperInventoryCustomHolderContainer.java
+@@ -23,6 +_,13 @@
+ 
+     private final InventoryHolder owner;
+     private final Container delegate;
++
++    // Weft start - lane
++    public Container weft$delegate() {
++        return this.delegate;
++    }
++    // Weft end - lane
++
+     private final InventoryType type;
+     private final String title;
+     private final Component adventure$title;

@@ -1,0 +1,18 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryFurnace.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryFurnace.java
+@@ -49,6 +_,7 @@
+ 
+     @Override
+     public boolean canSmelt(ItemStack stack) {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         // data packs are always loaded in the main world
+         net.minecraft.server.level.ServerLevel world = ((org.bukkit.craftbukkit.CraftWorld) org.bukkit.Bukkit.getWorlds().get(0)).getHandle();
+         return stack != null && !stack.getType().isEmpty() && world.recipeAccess().getRecipeFor(((AbstractFurnaceBlockEntity) this.inventory).recipeType, new net.minecraft.world.item.crafting.SingleRecipeInput(CraftItemStack.asNMSCopy(stack)), world).isPresent();
+@@ -57,6 +_,7 @@
+ 
+     @Override
+     public Furnace getHolder() {
++        weft.lane.Api.container(this.inventory); // Weft - lane
+         return (Furnace) this.inventory.getOwner();
+     }
+ }

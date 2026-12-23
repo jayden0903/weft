@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftDropper.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftDropper.java
+@@ -38,6 +_,7 @@
+ 
+     @Override
+     public void drop() {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         this.ensureNoWorldGeneration();
+         Block block = this.getBlock();
+         if (block.getType() == Material.DROPPER) {

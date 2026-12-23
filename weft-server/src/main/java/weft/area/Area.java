@@ -56,6 +56,8 @@ public final class Area {
     private volatile State state = State.REST;
     /** The main thread is in a lane turn that needs this area at rest until it is over. Written by the main thread only. */
     private volatile boolean wanted;
+    /** Its thread waits for {@link #release} and has given up its core. */
+    private volatile boolean sleeps;
     /** Who runs it, for the watchdog and for {@link #atRest}. */
     @Nullable
     private volatile Here runner;
@@ -66,6 +68,12 @@ public final class Area {
     /** Hears what turns of this area do inside of it, or null. Changed only while the area is at rest. */
     @Nullable
     public Watcher watch = Areas.COUNT ? new Counter() : null;
+
+    /** Parts of a tick in which events can follow each other closely, see {@link weft.lane.Phase}. */
+    public final weft.lane.Phase scheduledTicks = new weft.lane.Phase();
+    public final weft.lane.Phase chunkTicks = new weft.lane.Phase();
+    public final weft.lane.Phase blockEventTicks = new weft.lane.Phase();
+    public final weft.lane.Phase blockEntityTicks = new weft.lane.Phase();
 
     /** Nanoseconds of the last tick: the dearest areas start first. */
     public long cost;
@@ -142,6 +150,11 @@ public final class Area {
         this.begin(here);
     }
 
+    /** {@link #resume} for a turn that has borrowed another area: the main thread wants this one only when the turn is over. See {@link weft.lane.Lane.Loan}. */
+    public void goOn() {
+        this.state = State.RUN;
+    }
+
     /** Whether the main thread may write here now, and may go on to do so if it {@link #want wants} the area. */
     public boolean isAtRest() {
         final State state = this.state;
@@ -152,9 +165,14 @@ public final class Area {
         return this.state;
     }
 
+    /** The first half of {@link #want}: the area comes to rest soon, and the main thread has to wait until it {@link #isAtRest is}. */
+    public void ask() {
+        this.wanted = true;
+    }
+
     /** Main thread, only through {@link weft.lane.Lane#reach(Area)}: returns when the area is at rest. It stays so until {@link #release}. */
     public void want() {
-        this.wanted = true;
+        this.ask();
         while (!this.isAtRest()) {
             Thread.onSpinWait(); // a turn takes microseconds, and nothing it waits for needs the main thread
         }
@@ -166,9 +184,11 @@ public final class Area {
 
     public void release() {
         this.wanted = false;
-        final Here runner = this.runner;
-        if (runner != null) {
-            LockSupport.unpark(runner.thread);
+        if (this.sleeps) { // it costs some microseconds to wake a thread, and nearly always it is still looking
+            final Here runner = this.runner;
+            if (runner != null) {
+                LockSupport.unpark(runner.thread);
+            }
         }
     }
 
@@ -178,9 +198,14 @@ public final class Area {
             if (System.nanoTime() - start < SPIN_NANOS) {
                 Thread.onSpinWait();
             } else {
-                LockSupport.parkNanos(this, 100_000L);
+                this.sleeps = true;
+                if (this.wanted) {
+                    LockSupport.parkNanos(this, 100_000L);
+                }
+                this.sleeps = false;
             }
         }
+        weft.lane.LaneStats.rested(System.nanoTime() - start); // Weft - lane
     }
 
     @Nullable

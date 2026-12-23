@@ -27,6 +27,11 @@ public final class Crew {
     public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Math.min(7, CORES - (CORES >= 6 ? 2 : 1)));
     private static final long SPIN_NANOS = CORES <= THREADS ? 0L : Long.getLong("weft.spinMicros", 30L) * 1_000L;
 
+    /** Threads that only take part while others wait for the main thread, see {@link #relieve}. With areas only. */
+    public static final int SPARES = Weft.SCALE || !Areas.ENABLED ? 0 : Integer.getInteger("weft.spares", 2);
+    /** How many threads have been waiting for the main thread for longer than it takes to wake another one. */
+    private static final java.util.concurrent.atomic.AtomicInteger WAITING = new java.util.concurrent.atomic.AtomicInteger();
+
     private static final AreaThread[] NONE = new AreaThread[0];
 
     /** The threads do not go to sleep between two works. Costs them the time of a core each. */
@@ -48,18 +53,18 @@ public final class Crew {
 
     /** The calling thread becomes the main thread, the only one that may publish work. */
     public static void start(final int count) {
-        final AreaThread[] started = new AreaThread[Math.max(0, count)];
+        final AreaThread[] started = new AreaThread[count <= 0 ? 0 : count + SPARES];
         for (int i = 0; i < started.length; ++i) {
             started[i] = new AreaThread(i);
         }
         owner = Thread.currentThread();
         Crew.started = started;
-        threads = started;
+        threads = Arrays.copyOf(started, Math.max(0, count));
         for (final AreaThread thread : started) {
             thread.start();
         }
         if (started.length != 0) {
-            LOGGER.info("Weft is using {} threads besides the server thread", started.length);
+            LOGGER.info("Weft is using {} threads besides the server thread", threads.length);
         }
     }
 
@@ -74,7 +79,7 @@ public final class Crew {
 
     /** From now on only so many threads take part, the others sleep. Not while there is work. */
     public static void use(final int count) {
-        threads = Arrays.copyOf(started, Math.min(count, started.length));
+        threads = Arrays.copyOf(started, Math.min(count, started.length - Math.min(started.length, SPARES)));
     }
 
     /** Whether this is the main thread of the crew. */
@@ -167,7 +172,25 @@ public final class Crew {
     }
 
     private static boolean takesPart(final AreaThread thread) {
-        return thread.index < threads.length;
+        return mayGoOn(thread);
+    }
+
+    /**
+     * Asked by a thread before it takes the next area or piece of a {@link Work}. A spare one goes back to sleep when those that it stands in for are back, so that there are never more
+     * at work for long than the server was given.
+     */
+    public static boolean mayGoOn(final AreaThread thread) {
+        final int number = threads.length;
+        return thread.index < number || thread.index >= started.length - SPARES && thread.index - (started.length - SPARES) < WAITING.get();
+    }
+
+    /** A thread has been waiting for the main thread for a while (1), or goes on (-1). Its core is free meanwhile: wakes a spare thread. Any thread. */
+    public static void relieve(final int change) {
+        final int waiting = WAITING.addAndGet(change);
+        final int spare = started.length - SPARES + waiting - 1;
+        if (change > 0 && waiting <= SPARES && spare >= 0 && spare < started.length && current != null) {
+            wake(started[spare]);
+        }
     }
 
     private static boolean isRunning(final AreaThread thread) {

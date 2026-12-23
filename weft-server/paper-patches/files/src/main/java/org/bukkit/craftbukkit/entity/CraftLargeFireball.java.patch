@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLargeFireball.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLargeFireball.java
+@@ -16,6 +_,7 @@
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.LargeFireball getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (net.minecraft.world.entity.projectile.LargeFireball) this.entity;
+     }
+ 

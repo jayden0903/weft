@@ -285,7 +285,15 @@
          if (this.isInLevel()) {
              BlockEntity blockEntity = this.blockEntities.remove(pos);
              // CraftBukkit start - SPIGOT-5561: Also remove from pending map
-@@ -899,11 +_,50 @@
+@@ -892,18 +_,57 @@
+     }
+ 
+     private <T extends BlockEntity> TickingBlockEntity createTicker(T blockEntity, BlockEntityTicker<T> ticker) {
+-        return new LevelChunk.BoundTickingBlockEntity<>(blockEntity, ticker);
++        return weft.lane.PluginTurns.ticker(new LevelChunk.BoundTickingBlockEntity<>(blockEntity, ticker), blockEntity, ticker); // Weft - lane
+     }
+ 
+     class BoundTickingBlockEntity<T extends BlockEntity> implements TickingBlockEntity {
          private final T blockEntity;
          private final BlockEntityTicker<T> ticker;
          private boolean loggedInvalidBlockState;

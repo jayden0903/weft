@@ -1,0 +1,22 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftCrafterView.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftCrafterView.java
+@@ -15,16 +_,19 @@
+ 
+     @Override
+     public boolean isSlotDisabled(final int slot) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.isSlotDisabled(slot);
+     }
+ 
+     @Override
+     public boolean isPowered() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.isPowered();
+     }
+ 
+     @Override
+     public void setSlotDisabled(final int slot, final boolean disabled) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         Preconditions.checkArgument(slot >= 0 && slot < 9, "Invalid slot index %s for Crafter", slot);
+ 
+         this.container.setSlotState(slot, !disabled);

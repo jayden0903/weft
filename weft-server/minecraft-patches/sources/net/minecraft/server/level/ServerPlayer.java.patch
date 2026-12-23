@@ -66,7 +66,7 @@
                  if (thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) continue; // Paper - Allow using old ender pearl behavior
                  if (thrownEnderpearl.isRemoved()) {
                      LOGGER.warn("Trying to save removed ender pearl, skipping");
-@@ -785,6 +_,13 @@
+@@ -785,25 +_,20 @@
          CriteriaTriggers.ENTER_BLOCK.trigger(this, state);
      }
  
@@ -80,6 +80,52 @@
      @Override
      protected ItemCooldowns createItemCooldowns() {
          return new ServerItemCooldowns(this);
+     }
+ 
+-    @Override
+-    public void tick() {
+-        // CraftBukkit start
+-        if (this.joining) {
+-            this.joining = false;
+-        }
+-        // CraftBukkit end
+-        this.tickClientLoadTimeout();
+-        this.gameMode.tick();
+-        this.wardenSpawnTracker.tick();
+-        if (this.invulnerableTime > 0) {
+-            this.invulnerableTime--;
+-        }
+-
++    // Weft start - lane - from tick()
++    private void weft$tickMenu() {
+         // Paper start - Configurable container update tick rate
+         if (--this.containerUpdateDelay <= 0) {
+             this.containerMenu.broadcastChanges();
+@@ -814,6 +_,24 @@
+             this.closeContainer(org.bukkit.event.inventory.InventoryCloseEvent.Reason.CANT_USE); // Paper - Inventory close reason
+             this.containerMenu = this.inventoryMenu;
+         }
++    }
++    // Weft end - lane
++
++    @Override
++    public void tick() {
++        // CraftBukkit start
++        if (this.joining) {
++            this.joining = false;
++        }
++        // CraftBukkit end
++        this.tickClientLoadTimeout();
++        this.gameMode.tick();
++        this.wardenSpawnTracker.tick();
++        if (this.invulnerableTime > 0) {
++            this.invulnerableTime--;
++        }
++
++        weft.lane.Menus.tick(this, this::weft$tickMenu); // Weft - lane - the next two are a method now
+ 
+         Entity camera = this.getCamera();
+         if (camera != this) {
 @@ -839,7 +_,28 @@
          this.advancements.flushDirty(this);
      }
@@ -135,6 +181,22 @@
                  ItemStack item = this.getInventory().getItem(i);
                  if (!item.isEmpty()) {
                      this.synchronizeSpecialItemUpdates(item);
+@@ -1058,6 +_,7 @@
+ 
+     @Override
+     public void die(DamageSource cause) {
++        if (weft.lane.Steps.isStep(org.bukkit.event.entity.PlayerDeathEvent.getHandlerList())) { weft.lane.Lane.call(() -> this.die(cause)); return; } // Weft - lane
+         // this.gameEvent(GameEvent.ENTITY_DIE); // Paper - move below event cancellation check
+         boolean _boolean = this.serverLevel().getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES); final boolean showDeathMessage = _boolean; // Paper - OBFHELPER
+         // CraftBukkit start - fire PlayerDeathEvent
+@@ -1186,6 +_,7 @@
+ 
+     @Override
+     public void awardKillScore(Entity entity, DamageSource damageSource) {
++        if (weft.lane.Lane.isForeign(this)) { weft.lane.Lane.foreign(this, () -> this.awardKillScore(entity, damageSource)); return; } // Weft - lane
+         if (entity != this) {
+             super.awardKillScore(entity, damageSource);
+             this.level().getCraftServer().getScoreboardManager().forAllObjectives(ObjectiveCriteria.KILL_COUNT_ALL, this, ScoreAccess::increment); // CraftBukkit - Get our scores instead
 @@ -1223,6 +_,7 @@
                  && !(entity instanceof AbstractArrow abstractArrow && abstractArrow.getOwner() instanceof Player player1 && !this.canHarmPlayer(player1))
              )) return false; // Paper - split the if statement. If below statement is false, hurtServer would not have been evaluated. Return false.
@@ -143,18 +205,20 @@
              this.queueHealthUpdatePacket = true;
              boolean damaged = super.hurtServer(level, damageSource, amount);
              this.queueHealthUpdatePacket = false;
-@@ -1361,6 +_,7 @@
+@@ -1361,6 +_,8 @@
      @Nullable
      @Override
      public ServerPlayer teleport(TeleportTransition teleportTransition) {
++        if (weft.lane.Lane.isJourney(this, teleportTransition.newLevel(), teleportTransition.position().x, teleportTransition.position().z)) { final TeleportTransition weftTo = teleportTransition; return weft.lane.Lane.travel(this, weftTo.newLevel(), weftTo.position().x, weftTo.position().z, () -> this.teleport(weftTo)); } // Weft - lane
 +        weft.area.Gate.changes(this, weft.area.Cause.TELEPORT); // Weft - areas
          if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
          if (this.isRemoved()) {
              return null;
-@@ -1941,12 +_,16 @@
+@@ -1941,12 +_,18 @@
  
      @Override
      public void awardStat(Stat<?> stat, int amount) {
++        if (weft.lane.Lane.isForeign(this)) { weft.lane.Lane.foreign(this, () -> this.awardStat(stat, amount)); return; } // Weft - lane
 +        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
 +        if (!this.stats.weft$advance(stat, amount)) // Weft - count without a search
          this.stats.increment(this, stat, amount);
@@ -164,6 +228,7 @@
  
      @Override
      public void resetStat(Stat<?> stat) {
++        if (weft.lane.Lane.isForeign(this)) { weft.lane.Lane.foreign(this, () -> this.resetStat(stat)); return; } // Weft - lane
 +        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
          this.stats.setValue(this, stat, 0);
          this.level().getCraftServer().getScoreboardManager().forAllObjectives(stat, this, ScoreAccess::reset); // CraftBukkit - Get our scores instead
@@ -196,17 +261,19 @@
  
      @Override
      protected float getEnchantedDamage(Entity entity, float damage, DamageSource damageSource) {
-@@ -2897,16 +_,30 @@
+@@ -2897,16 +_,32 @@
      }
  
      public void registerEnderPearl(ThrownEnderpearl enderPearl) {
 -        this.enderPearls.add(enderPearl);
++        if (weft.lane.Lane.isForeign(this)) { weft.lane.Lane.foreign(this, () -> this.registerEnderPearl(enderPearl)); return; } // Weft - lane
 +        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
 +        synchronized (this.enderPearls) { this.enderPearls.add(enderPearl); } // Weft - state
      }
  
      public void deregisterEnderPearl(ThrownEnderpearl enderPearl) {
 -        this.enderPearls.remove(enderPearl);
++        if (weft.lane.Lane.isForeign(this)) { weft.lane.Lane.foreign(this, () -> this.deregisterEnderPearl(enderPearl)); return; } // Weft - lane
 +        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
 +        synchronized (this.enderPearls) { this.enderPearls.remove(enderPearl); } // Weft - state
      }

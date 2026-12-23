@@ -1,0 +1,58 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorldBorder.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorldBorder.java
+@@ -29,6 +_,7 @@
+ 
+     @Override
+     public void reset() {
++        weft.lane.Api.level(this.world == null ? null : ((CraftWorld) this.world).getHandle()); // Weft - lane
+         this.getHandle().applySettings(net.minecraft.world.level.border.WorldBorder.DEFAULT_SETTINGS);
+     }
+ 
+@@ -49,6 +_,7 @@
+ 
+     @Override
+     public void setSize(double newSize, TimeUnit unit, long time) {
++        weft.lane.Api.level(this.world == null ? null : ((CraftWorld) this.world).getHandle()); // Weft - lane
+         Preconditions.checkArgument(unit != null, "TimeUnit cannot be null.");
+         Preconditions.checkArgument(time >= 0, "time cannot be lower than 0");
+         Preconditions.checkArgument(newSize >= 1.0D && newSize <= this.getMaxSize(), "newSize must be between 1.0D and %s", this.getMaxSize());
+@@ -70,6 +_,7 @@
+ 
+     @Override
+     public void setCenter(double x, double z) {
++        weft.lane.Api.level(this.world == null ? null : ((CraftWorld) this.world).getHandle()); // Weft - lane
+         Preconditions.checkArgument(Math.abs(x) <= this.getMaxCenterCoordinate(), "x coordinate cannot be outside +- %s", this.getMaxCenterCoordinate());
+         Preconditions.checkArgument(Math.abs(z) <= this.getMaxCenterCoordinate(), "z coordinate cannot be outside +- %s", this.getMaxCenterCoordinate());
+ 
+@@ -88,6 +_,7 @@
+ 
+     @Override
+     public void setDamageBuffer(double blocks) {
++        weft.lane.Api.level(this.world == null ? null : ((CraftWorld) this.world).getHandle()); // Weft - lane
+         this.handle.setDamageSafeZone(blocks);
+     }
+ 
+@@ -98,6 +_,7 @@
+ 
+     @Override
+     public void setDamageAmount(double damage) {
++        weft.lane.Api.level(this.world == null ? null : ((CraftWorld) this.world).getHandle()); // Weft - lane
+         this.handle.setDamagePerBlock(damage);
+     }
+ 
+@@ -108,6 +_,7 @@
+ 
+     @Override
+     public void setWarningTime(int time) {
++        weft.lane.Api.level(this.world == null ? null : ((CraftWorld) this.world).getHandle()); // Weft - lane
+         this.handle.setWarningTime(time);
+     }
+ 
+@@ -118,6 +_,7 @@
+ 
+     @Override
+     public void setWarningDistance(int distance) {
++        weft.lane.Api.level(this.world == null ? null : ((CraftWorld) this.world).getHandle()); // Weft - lane
+         this.handle.setWarningBlocks(distance);
+     }
+ 

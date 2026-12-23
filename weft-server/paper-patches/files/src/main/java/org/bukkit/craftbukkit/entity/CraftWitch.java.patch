@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWitch.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWitch.java
+@@ -17,6 +_,7 @@
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Witch getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (net.minecraft.world.entity.monster.Witch) this.entity;
+     }
+ 

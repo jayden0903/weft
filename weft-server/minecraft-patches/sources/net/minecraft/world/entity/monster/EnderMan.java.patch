@@ -1,5 +1,13 @@
 --- a/net/minecraft/world/entity/monster/EnderMan.java
 +++ b/net/minecraft/world/entity/monster/EnderMan.java
+@@ -231,6 +_,7 @@
+     boolean isBeingStaredBy(Player player) {
+         // Paper start - EndermanAttackPlayerEvent
+         final boolean shouldAttack = isBeingStaredBy0(player);
++        if (com.destroystokyo.paper.event.entity.EndermanAttackPlayerEvent.getHandlerList().getRegisteredListeners().length == 0) return shouldAttack; // Weft - lane - nobody listens
+         final com.destroystokyo.paper.event.entity.EndermanAttackPlayerEvent event = new com.destroystokyo.paper.event.entity.EndermanAttackPlayerEvent((org.bukkit.entity.Enderman) getBukkitEntity(), (org.bukkit.entity.Player) player.getBukkitEntity());
+         event.setCancelled(!shouldAttack);
+         return event.callEvent();
 @@ -374,6 +_,7 @@
  
      public void setCarriedBlock(@Nullable BlockState state) {

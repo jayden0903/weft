@@ -1,0 +1,26 @@
+--- a/src/main/java/org/bukkit/craftbukkit/projectiles/CraftBlockProjectileSource.java
++++ b/src/main/java/org/bukkit/craftbukkit/projectiles/CraftBlockProjectileSource.java
+@@ -39,6 +_,7 @@
+ 
+ public class CraftBlockProjectileSource implements BlockProjectileSource {
+     private final DispenserBlockEntity dispenserBlock;
++    private final long weft$stamp = weft.lane.Api.stamp(); // Weft - lane
+ 
+     public CraftBlockProjectileSource(DispenserBlockEntity dispenserBlock) {
+         this.dispenserBlock = dispenserBlock;
+@@ -46,6 +_,7 @@
+ 
+     @Override
+     public Block getBlock() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.dispenserBlock.getLevel().getWorld().getBlockAt(this.dispenserBlock.getBlockPos().getX(), this.dispenserBlock.getBlockPos().getY(), this.dispenserBlock.getBlockPos().getZ());
+     }
+ 
+@@ -62,6 +_,7 @@
+ 
+     @Override
+     public <T extends Projectile> T launchProjectile(Class<? extends T> projectile, Vector velocity, java.util.function.Consumer<? super T> function) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         // Paper end - launchProjectile consumer
+         Preconditions.checkArgument(this.getBlock().getType() == Material.DISPENSER, "Block is no longer dispenser");
+ 

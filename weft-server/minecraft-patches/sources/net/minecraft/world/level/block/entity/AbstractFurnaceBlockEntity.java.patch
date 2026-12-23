@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
-@@ -183,6 +_,13 @@
+@@ -183,7 +_,15 @@
          tag.put("RecipesUsed", compoundTag);
      }
  
@@ -12,5 +12,7 @@
 +    // Weft end - skip idle block entities
 +
      public static void serverTick(ServerLevel level, BlockPos pos, BlockState state, AbstractFurnaceBlockEntity furnace) {
++        if (!furnace.items.get(0).isEmpty() && (furnace.isLit() ? furnace.cookingTimer + 1 >= furnace.cookingTotalTime && weft.lane.Steps.isStep(org.bukkit.event.inventory.FurnaceSmeltEvent.getHandlerList()) : !furnace.items.get(1).isEmpty() && weft.lane.Steps.isStep(org.bukkit.event.inventory.FurnaceBurnEvent.getHandlerList()))) { final BlockState weftState = state; weft.lane.Lane.call(() -> { if (!furnace.isRemoved()) serverTick(level, pos, weftState, furnace); }); return; } // Weft - lane
          boolean isLit = furnace.isLit();
          boolean flag = false;
+         if (furnace.isLit()) {

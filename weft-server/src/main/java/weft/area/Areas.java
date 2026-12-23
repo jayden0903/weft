@@ -98,6 +98,7 @@ public final class Areas {
     public static void end() {
         if (ENABLED) {
             Lane.over();
+            weft.lane.PluginChannels.sendAll();
             running = false;
             asking = false;
         }

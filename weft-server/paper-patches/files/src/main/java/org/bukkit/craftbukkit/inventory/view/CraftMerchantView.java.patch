@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftMerchantView.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftMerchantView.java
+@@ -20,6 +_,7 @@
+     @NotNull
+     @Override
+     public Merchant getMerchant() {
++        weft.lane.Api.merchant(this.trader); // Weft - lane
+         return this.trader.getCraftMerchant();
+     }
+ }

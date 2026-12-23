@@ -62,6 +62,9 @@ class LaneTest {
                 protected void work() {
                     final Here here = Here.now();
                     final int own = Crew.slot() - 1;
+                    if (own >= AREAS) {
+                        return; // a spare thread
+                    }
                     final SplittableRandom random = new SplittableRandom(own);
                     here.enter(areas[own]);
                     try {
@@ -150,7 +153,6 @@ class LaneTest {
                         Locks.released();
                         Lane.call(here, () -> {});
                         assertThrows(IllegalStateException.class, () -> Lane.reach(new Area(null, 1)));
-                        assertThrows(IllegalStateException.class, () -> Lane.touches(here, new Area(null, 1), "something"));
                         here.leave();
                     } catch (final Throwable failure) {
                         thrown.set(failure);

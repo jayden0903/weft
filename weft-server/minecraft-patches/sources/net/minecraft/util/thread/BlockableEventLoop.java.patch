@@ -1,6 +1,22 @@
 --- a/net/minecraft/util/thread/BlockableEventLoop.java
 +++ b/net/minecraft/util/thread/BlockableEventLoop.java
-@@ -93,10 +_,27 @@
+@@ -67,6 +_,7 @@
+ 
+     @CheckReturnValue
+     public CompletableFuture<Void> submit(Runnable task) {
++        if (weft.lane.Lane.isCall()) return weft.lane.Lane.ask(() -> this.submit(task)); // Weft - lane
+         if (this.scheduleExecutables()) {
+             return this.submitAsync(task);
+         } else {
+@@ -76,6 +_,7 @@
+     }
+ 
+     public void executeBlocking(Runnable task) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> this.executeBlocking(task)); return; } // Weft - lane
+         if (!this.isSameThread()) {
+             this.submitAsync(task).join();
+         } else {
+@@ -93,12 +_,30 @@
  
      @Override
      public void schedule(R task) {
@@ -27,7 +43,10 @@
 +
      @Override
      public void execute(Runnable task) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> this.execute(task)); return; } // Weft - lane
          if (this.scheduleExecutables()) {
+             this.schedule(this.wrapRunnable(task));
+         } else {
 @@ -119,6 +_,25 @@
          }
      }
@@ -54,6 +73,14 @@
      public boolean pollTask() {
          R runnable = this.pendingRunnables.peek();
          if (runnable == null) {
+@@ -132,6 +_,7 @@
+     }
+ 
+     public void managedBlock(BooleanSupplier isDone) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> this.managedBlock(isDone)); return; } // Weft - lane
+         this.blockingCount++;
+ 
+         try {
 @@ -146,6 +_,7 @@
      }
  

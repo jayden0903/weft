@@ -1,0 +1,46 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftMerchant.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftMerchant.java
+@@ -16,6 +_,7 @@
+ 
+     @Override
+     default List<MerchantRecipe> getRecipes() {
++        weft.lane.Api.merchant(this.getMerchant()); // Weft - lane
+         return List.copyOf(Lists.transform(this.getMerchant().getOffers(), new Function<net.minecraft.world.item.trading.MerchantOffer, MerchantRecipe>() { // Paper - javadoc says 'an immutable list of trades' - not 'an unmodifiable view of a list of trades'. fixes issue with setRecipes(getRecipes())
+             @Override
+             public MerchantRecipe apply(net.minecraft.world.item.trading.MerchantOffer recipe) {
+@@ -26,6 +_,7 @@
+ 
+     @Override
+     default void setRecipes(List<MerchantRecipe> recipes) {
++        weft.lane.Api.merchant(this.getMerchant()); // Weft - lane
+         MerchantOffers recipesList = this.getMerchant().getOffers();
+         recipesList.clear();
+         for (MerchantRecipe recipe : recipes) {
+@@ -35,16 +_,19 @@
+ 
+     @Override
+     default MerchantRecipe getRecipe(int i) {
++        weft.lane.Api.merchant(this.getMerchant()); // Weft - lane
+         return this.getMerchant().getOffers().get(i).asBukkit();
+     }
+ 
+     @Override
+     default void setRecipe(int i, MerchantRecipe merchantRecipe) {
++        weft.lane.Api.merchant(this.getMerchant()); // Weft - lane
+         this.getMerchant().getOffers().set(i, CraftMerchantRecipe.fromBukkit(merchantRecipe).toMinecraft());
+     }
+ 
+     @Override
+     default int getRecipeCount() {
++        weft.lane.Api.merchant(this.getMerchant()); // Weft - lane
+         return this.getMerchant().getOffers().size();
+     }
+ 
+@@ -55,6 +_,7 @@
+ 
+     @Override
+     default HumanEntity getTrader() {
++        weft.lane.Api.merchant(this.getMerchant()); // Weft - lane
+         Player eh = this.getMerchant().getTradingPlayer();
+         return eh == null ? null : eh.getBukkitEntity();
+     }

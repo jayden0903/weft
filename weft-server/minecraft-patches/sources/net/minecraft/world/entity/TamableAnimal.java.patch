@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/TamableAnimal.java
++++ b/net/minecraft/world/entity/TamableAnimal.java
+@@ -261,6 +_,7 @@
+     }
+ 
+     public void tryToTeleportToOwner() {
++        if (weft.lane.Lane.isForeign(this.getOwner())) { weft.lane.Lane.foreign(this.getOwner(), this::tryToTeleportToOwner); return; } // Weft - lane
+         LivingEntity owner = this.getOwner();
+         if (owner != null) {
+             this.teleportToAroundBlockPos(owner.blockPosition());

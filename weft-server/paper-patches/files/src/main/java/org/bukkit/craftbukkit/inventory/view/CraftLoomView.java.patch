@@ -1,0 +1,18 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftLoomView.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftLoomView.java
+@@ -20,6 +_,7 @@
+ 
+     @Override
+     public List<PatternType> getSelectablePatterns() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         final List<Holder<BannerPattern>> selectablePatterns = this.container.getSelectablePatterns();
+         final List<PatternType> patternTypes = new ArrayList<>(selectablePatterns.size());
+         for (final Holder<BannerPattern> selectablePattern : selectablePatterns) {
+@@ -30,6 +_,7 @@
+ 
+     @Override
+     public int getSelectedPatternIndex() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.getSelectedBannerPatternIndex();
+     }
+ }

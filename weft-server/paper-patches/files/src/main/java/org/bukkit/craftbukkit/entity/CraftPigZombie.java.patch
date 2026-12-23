@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPigZombie.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPigZombie.java
+@@ -32,6 +_,7 @@
+ 
+     @Override
+     public ZombifiedPiglin getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (ZombifiedPiglin) this.entity;
+     }
+ 

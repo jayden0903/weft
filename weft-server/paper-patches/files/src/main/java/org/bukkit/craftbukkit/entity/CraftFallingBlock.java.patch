@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFallingBlock.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFallingBlock.java
+@@ -16,6 +_,7 @@
+ 
+     @Override
+     public FallingBlockEntity getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (FallingBlockEntity) this.entity;
+     }
+ 

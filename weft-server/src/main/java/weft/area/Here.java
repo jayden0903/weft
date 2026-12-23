@@ -45,12 +45,27 @@ public final class Here {
     /** How many locks this thread holds, see {@link weft.lane.Locks}. Has to be 0 at a call. */
     public int locks;
 
+    /** The turn has borrowed another area, see {@link weft.lane.Lane.Loan}. Written by the main thread while this one stands at the call. */
+    @Nullable
+    public weft.lane.Lane.Loan loan;
+
+    /** How often this thread has called for the main thread, and how many nanoseconds it stood still then. */
+    public long calls;
+    public long waited;
+
+    /** How many area threads can have {@link #stamp stamps} that differ. */
+    public static final int STAMPS = 64;
+    private static final java.util.concurrent.atomic.AtomicInteger MADE = new java.util.concurrent.atomic.AtomicInteger();
+    /** On an area thread the number of its turn, negative and different from those of all others: mirrors of items that it makes are safe for the listeners that it calls. See {@link weft.lane.Api#stamp}. */
+    public long stamp;
+
     /** See {@link weft.ai.BrainPlan#started}. */
     public boolean startsBehaviours;
 
     public Here(final TickThread thread) {
         this.thread = thread;
         this.ofAreaThread = thread instanceof AreaThread;
+        this.stamp = this.ofAreaThread ? -1L - (MADE.getAndIncrement() & STAMPS - 1) : 0L;
         if (this.ofAreaThread) this.turn.tape = weft.net.Tape.create();
     }
 

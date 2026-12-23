@@ -177,7 +177,7 @@ public final class Gate {
         } else if (!here.ofAreaThread) {
             Lane.reach(level, pos);
         } else {
-            Lane.touches(here, own, cause);
+            Lane.touches(here, level, pos, cause);
         }
     }
 

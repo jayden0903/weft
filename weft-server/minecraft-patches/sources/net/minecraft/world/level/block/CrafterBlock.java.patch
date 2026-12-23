@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/block/CrafterBlock.java
++++ b/net/minecraft/world/level/block/CrafterBlock.java
+@@ -152,6 +_,7 @@
+     }
+ 
+     protected void dispenseFrom(BlockState state, ServerLevel level, BlockPos pos) {
++        if (weft.lane.Steps.isStep(org.bukkit.event.block.CrafterCraftEvent.getHandlerList(), org.bukkit.event.block.CrafterCraftEvent.getHandlerList())) { weft.lane.Lane.call(() -> { if (level.getBlockState(pos).is(this)) this.dispenseFrom(state, level, pos); }); return; } // Weft - lane
+         if (level.getBlockEntity(pos) instanceof CrafterBlockEntity crafterBlockEntity) {
+             CraftingInput var11 = crafterBlockEntity.asCraftInput();
+             Optional<RecipeHolder<CraftingRecipe>> potentialResults = getPotentialResults(level, var11);

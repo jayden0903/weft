@@ -1,0 +1,115 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftMerchantRecipe.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftMerchantRecipe.java
+@@ -14,6 +_,7 @@
+ public class CraftMerchantRecipe extends MerchantRecipe {
+ 
+     private final net.minecraft.world.item.trading.MerchantOffer handle;
++    private final long weft$stamp = weft.lane.Api.stamp(); // Weft - lane
+ 
+     public CraftMerchantRecipe(net.minecraft.world.item.trading.MerchantOffer merchantRecipe) {
+         super(CraftItemStack.asBukkitCopy(merchantRecipe.result), 0);
+@@ -55,87 +_,104 @@
+ 
+     @Override
+     public int getSpecialPrice() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.getSpecialPriceDiff();
+     }
+ 
+     @Override
+     public void setSpecialPrice(int specialPrice) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.specialPriceDiff = specialPrice;
+     }
+ 
+     @Override
+     public int getDemand() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.demand;
+     }
+ 
+     @Override
+     public void setDemand(int demand) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.demand = demand;
+     }
+ 
+     @Override
+     public int getUses() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.uses;
+     }
+ 
+     @Override
+     public void setUses(int uses) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.uses = uses;
+     }
+ 
+     @Override
+     public int getMaxUses() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.maxUses;
+     }
+ 
+     @Override
+     public void setMaxUses(int maxUses) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.maxUses = maxUses;
+     }
+ 
+     @Override
+     public boolean hasExperienceReward() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.rewardExp;
+     }
+ 
+     @Override
+     public void setExperienceReward(boolean flag) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.rewardExp = flag;
+     }
+ 
+     @Override
+     public int getVillagerExperience() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.xp;
+     }
+ 
+     @Override
+     public void setVillagerExperience(int villagerExperience) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.xp = villagerExperience;
+     }
+ 
+     @Override
+     public float getPriceMultiplier() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.priceMultiplier;
+     }
+ 
+     @Override
+     public void setPriceMultiplier(float priceMultiplier) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.priceMultiplier = priceMultiplier;
+     }
+ 
+     // Paper start
+     @Override
+     public boolean shouldIgnoreDiscounts() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.ignoreDiscounts;
+     }
+ 
+     @Override
+     public void setIgnoreDiscounts(boolean ignoreDiscounts) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         this.handle.ignoreDiscounts = ignoreDiscounts;
+     }
+     // Paper end
+ 
+     public net.minecraft.world.item.trading.MerchantOffer toMinecraft() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         List<ItemStack> ingredients = this.getIngredients();
+         Preconditions.checkState(!ingredients.isEmpty(), "No offered ingredients");
+         net.minecraft.world.item.ItemStack baseCostA = CraftItemStack.asNMSCopy(ingredients.get(0));

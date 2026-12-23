@@ -1,0 +1,18 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftSculkCatalyst.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftSculkCatalyst.java
+@@ -20,6 +_,7 @@
+ 
+     @Override
+     public void bloom(Block block, int charge) {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         Preconditions.checkArgument(block != null, "block cannot be null");
+         Preconditions.checkArgument(charge > 0, "charge must be positive");
+         this.requirePlaced();
+@@ -42,6 +_,7 @@
+     // Paper start - SculkCatalyst bloom API
+     @Override
+     public void bloom(@org.jetbrains.annotations.NotNull io.papermc.paper.math.Position position, int charge) {
++        weft.lane.Api.at(this.getWorldHandle(), this.getPosition()); // Weft - lane
+         com.google.common.base.Preconditions.checkNotNull(position);
+         requirePlaced();
+ 

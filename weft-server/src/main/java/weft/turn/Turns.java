@@ -13,6 +13,7 @@ import weft.Switch;
 import weft.area.Areas;
 import weft.area.Here;
 import weft.lane.Lane;
+import weft.lane.PluginTurns;
 
 /**
  * The entity loop, and random numbers for each turn. With {@code -Dweft.entityRandom=true} every turn has numbers of its own, so they do not depend on what
@@ -65,7 +66,7 @@ public final class Turns {
                 current.begin(entity);
             }
             try {
-                turn.accept(entity);
+                PluginTurns.run(here, entity, turn);
             } finally {
                 current.end();
             }

@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/util/Waitable.java
++++ b/src/main/java/org/bukkit/craftbukkit/util/Waitable.java
+@@ -34,6 +_,7 @@
+     protected abstract T evaluate();
+ 
+     public synchronized T get() throws InterruptedException, ExecutionException {
++        if (weft.area.Here.onAreaThread()) throw new IllegalStateException("The server thread waits for the areas, use weft.lane.Lane.ask"); // Weft - lane
+         while (this.status != Status.FINISHED) {
+             this.wait();
+         }

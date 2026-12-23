@@ -1,7 +1,10 @@
 --- a/net/minecraft/world/entity/projectile/FishingHook.java
 +++ b/net/minecraft/world/entity/projectile/FishingHook.java
-@@ -641,6 +_,7 @@
+@@ -639,8 +_,10 @@
+     }
+ 
      private void updateOwnerInfo(@Nullable FishingHook fishingHook) {
++        if (weft.lane.Lane.isForeign(this.getPlayerOwner())) { weft.lane.Lane.foreign(this.getPlayerOwner(), () -> this.updateOwnerInfo(fishingHook)); return; } // Weft - lane
          Player playerOwner = this.getPlayerOwner();
          if (playerOwner != null) {
 +            weft.area.Gate.writes(playerOwner, weft.area.Cause.OTHER_ENTITY); // Weft - areas

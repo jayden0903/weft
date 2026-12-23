@@ -1,0 +1,96 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftRaid.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftRaid.java
+@@ -25,21 +_,25 @@
+ 
+     @Override
+     public boolean isStarted() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.isStarted();
+     }
+ 
+     @Override
+     public long getActiveTicks() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.ticksActive;
+     }
+ 
+     @Override
+     public int getBadOmenLevel() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.raidOmenLevel;
+     }
+ 
+     @Override
+     public void setBadOmenLevel(int badOmenLevel) {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         int max = this.handle.getMaxRaidOmenLevel();
+         Preconditions.checkArgument(0 <= badOmenLevel && badOmenLevel <= max, "Bad Omen level must be between 0 and %s", max);
+         this.handle.raidOmenLevel = badOmenLevel;
+@@ -47,6 +_,7 @@
+ 
+     @Override
+     public Location getLocation() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         BlockPos pos = this.handle.getCenter();
+         Level world = this.handle.getLevel();
+         return CraftLocation.toBukkit(pos, world.getWorld());
+@@ -54,6 +_,7 @@
+ 
+     @Override
+     public RaidStatus getStatus() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         if (this.handle.isStopped()) {
+             return RaidStatus.STOPPED;
+         } else if (this.handle.isVictory()) {
+@@ -67,31 +_,37 @@
+ 
+     @Override
+     public int getSpawnedGroups() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.getGroupsSpawned();
+     }
+ 
+     @Override
+     public int getTotalGroups() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.numGroups + (this.handle.raidOmenLevel > 1 ? 1 : 0);
+     }
+ 
+     @Override
+     public int getTotalWaves() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.numGroups;
+     }
+ 
+     @Override
+     public float getTotalHealth() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.getHealthOfLivingRaiders();
+     }
+ 
+     @Override
+     public Set<UUID> getHeroes() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return Collections.unmodifiableSet(this.handle.heroesOfTheVillage);
+     }
+ 
+     @Override
+     public List<Raider> getRaiders() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.getRaiders().stream().map(new Function<net.minecraft.world.entity.raid.Raider, Raider>() {
+             @Override
+             public Raider apply(net.minecraft.world.entity.raid.Raider entityRaider) {
+@@ -112,11 +_,13 @@
+ 
+     @Override
+     public org.bukkit.boss.BossBar getBossBar() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return new org.bukkit.craftbukkit.boss.CraftBossBar(this.handle.raidEvent);
+     }
+ 
+     @Override
+     public org.bukkit.persistence.PersistentDataContainer getPersistentDataContainer() {
++        weft.lane.Api.level(this.handle.getLevel()); // Weft - lane
+         return this.handle.persistentDataContainer;
+     }
+ 

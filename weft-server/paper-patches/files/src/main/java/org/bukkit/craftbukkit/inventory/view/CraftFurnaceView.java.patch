@@ -1,0 +1,35 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftFurnaceView.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/view/CraftFurnaceView.java
+@@ -15,27 +_,32 @@
+ 
+     @Override
+     public float getCookTime() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.getBurnProgress();
+     }
+ 
+     @Override
+     public float getBurnTime() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.getLitProgress();
+     }
+ 
+     @Override
+     public boolean isBurning() {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         return this.container.isLit();
+     }
+ 
+     @Override
+     public void setCookTime(final int cookProgress, final int cookDuration) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.setData(AbstractFurnaceBlockEntity.DATA_COOKING_PROGRESS, cookProgress);
+         this.container.setData(AbstractFurnaceBlockEntity.DATA_COOKING_TOTAL_TIME, cookDuration);
+     }
+ 
+     @Override
+     public void setBurnTime(final int burnProgress, final int burnDuration) {
++        weft.lane.Api.entity(((org.bukkit.craftbukkit.entity.CraftEntity) this.getPlayer()).getHandleRaw()); // Weft - lane
+         this.container.setData(AbstractFurnaceBlockEntity.DATA_LIT_TIME, burnProgress);
+         this.container.setData(AbstractFurnaceBlockEntity.DATA_LIT_DURATION, burnDuration);
+     }

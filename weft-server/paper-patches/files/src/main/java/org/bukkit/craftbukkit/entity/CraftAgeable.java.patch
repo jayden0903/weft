@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAgeable.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAgeable.java
+@@ -65,6 +_,7 @@
+ 
+     @Override
+     public AgeableMob getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (AgeableMob) this.entity;
+     }
+ 

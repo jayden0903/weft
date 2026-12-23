@@ -552,11 +552,12 @@
                      serverPlayer.displayClientMessage(component, true);
                  }
              }
-@@ -1070,9 +_,16 @@
+@@ -1070,9 +_,17 @@
      }
  
      public void updateSleepingPlayerList() {
 -        if (!this.players.isEmpty() && this.sleepStatus.update(this.players)) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> { weft.lane.Lane.reach(this); this.updateSleepingPlayerList(); }); return; } // Weft - lane
 +        // Weft start - state - whoever counts last counts everybody who has gone to bed before
 +        final List<ServerPlayer> players = this.players();
 +        final boolean changed;

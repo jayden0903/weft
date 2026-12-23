@@ -49,10 +49,11 @@
  
      public void setListenerForServerboundHandshake(PacketListener packetListener) {
          if (this.packetListener != null) {
-@@ -427,6 +_,7 @@
+@@ -427,6 +_,8 @@
      }
  
      public void send(Packet<?> packet, @Nullable PacketSendListener listener, boolean flush) {
++        if (weft.lane.PluginChannels.hand(this, packet, listener, flush)) return; // Weft - lane
 +        if (this.weft$batch != null && io.papermc.paper.util.MCUtil.isMainThread()) this.weft$batch.submit(false); // Weft - one task per player for tracker packets - keep the order
          // Paper start - Optimize network: Handle oversized packets better
          final boolean connected = this.isConnected();
@@ -172,7 +173,12 @@
          channelFuture.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
          } catch (final Exception e) {
              LOGGER.error("NetworkException: {}", player, e);
-@@ -522,17 +_,51 @@
+@@ -518,21 +_,56 @@
+     }
+ 
+     public void flushChannel() {
++        if (weft.lane.PluginChannels.hand(this, null, null, true)) return; // Weft - lane
+         if (this.isConnected()) {
              this.flush();
          } else {
              this.pendingActions.add(new WrappedConsumer(Connection::flush)); // Paper - Optimize network

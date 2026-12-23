@@ -66,7 +66,7 @@
                  throw new IllegalStateException("Failed to initialize server");
              }
 +            weft.net.JoinWarmup.run(this); // Weft - join warm-up
-+            if (weft.engine.WeftEngine.SWITCH.enabled()) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
++            if (weft.engine.WeftEngine.SWITCH.enabled() || weft.lane.LevelsAtOnce.ON) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
  
              this.nextTickTimeNanos = Util.getNanos();
              this.statusIcon = this.loadStatusIcon().orElse(null);
@@ -223,15 +223,16 @@
          io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.CALLBACK_MANAGER.handleQueue(this.tickCount); // Paper
          profilerFiller.push("commandFunctions");
          this.getFunctions().tick();
-@@ -1703,12 +_,16 @@
+@@ -1703,12 +_,17 @@
              }
          }
  
 +        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.WORLD); // Weft - lane
 +        weft.Timings.end(weft.Timings.Phase.FUNCTIONS, weftFunctions); // Weft - timings
-+        weft.area.Areas.begin(false); // Weft - areas - the front is over
++        weft.area.Areas.begin(weft.lane.LevelsAtOnce.ON); // Weft - areas - the front is over
 +        try { // Weft - areas
          this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
++        if (weft.lane.LevelsAtOnce.ON) weft.lane.LevelsAtOnce.tick(this, hasTimeLeft); else // Weft - lane - to try the lane
          for (ServerLevel serverLevel : this.getAllLevels()) {
              serverLevel.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
              serverLevel.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent

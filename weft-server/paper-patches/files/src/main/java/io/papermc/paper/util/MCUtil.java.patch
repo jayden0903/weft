@@ -1,0 +1,18 @@
+--- a/src/main/java/io/papermc/paper/util/MCUtil.java
++++ b/src/main/java/io/papermc/paper/util/MCUtil.java
+@@ -93,6 +_,7 @@
+      * Ensures the target code is running on the main thread.
+      */
+     public static void ensureMain(String reason, Runnable run) {
++        if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(run); return; } // Weft - lane
+         if (!isMainThread()) {
+             if (reason != null) {
+                 MinecraftServer.LOGGER.warn("Asynchronous " + reason + "!", new IllegalStateException());
+@@ -111,6 +_,7 @@
+      * Ensures the target code is running on the main thread.
+      */
+     public static <T> T ensureMain(String reason, Supplier<T> run) {
++        if (weft.lane.Lane.isCall()) return weft.lane.Lane.ask(run); // Weft - lane
+         if (!isMainThread()) {
+             if (reason != null) {
+                 MinecraftServer.LOGGER.warn("Asynchronous " + reason + "! Blocking thread until it returns ", new IllegalStateException());

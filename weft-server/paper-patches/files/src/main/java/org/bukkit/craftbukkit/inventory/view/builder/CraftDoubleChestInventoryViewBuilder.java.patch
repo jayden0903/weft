@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/view/builder/CraftDoubleChestInventoryViewBuilder.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/view/builder/CraftDoubleChestInventoryViewBuilder.java
+@@ -21,6 +_,7 @@
+ 
+     @Override
+     protected AbstractContainerMenu buildContainer(final ServerPlayer player) {
++        weft.lane.Api.at(this.world, this.position); // Weft - lane
+         if (super.world == null) {
+             return handle.create(player.nextContainerCounter(), player.getInventory());
+         }

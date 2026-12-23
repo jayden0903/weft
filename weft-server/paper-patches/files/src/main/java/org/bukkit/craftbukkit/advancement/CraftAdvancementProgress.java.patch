@@ -1,0 +1,49 @@
+--- a/src/main/java/org/bukkit/craftbukkit/advancement/CraftAdvancementProgress.java
++++ b/src/main/java/org/bukkit/craftbukkit/advancement/CraftAdvancementProgress.java
+@@ -13,6 +_,7 @@
+ 
+     private final CraftAdvancement advancement;
+     private final PlayerAdvancements playerData;
++    private final long weft$stamp = weft.lane.Api.stamp(); // Weft - lane
+     private final net.minecraft.advancements.AdvancementProgress handle;
+ 
+     public CraftAdvancementProgress(CraftAdvancement advancement, PlayerAdvancements player, net.minecraft.advancements.AdvancementProgress handle) {
+@@ -28,32 +_,38 @@
+ 
+     @Override
+     public boolean isDone() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.handle.isDone();
+     }
+ 
+     @Override
+     public boolean awardCriteria(String criteria) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.playerData.award(this.advancement.getHandle(), criteria);
+     }
+ 
+     @Override
+     public boolean revokeCriteria(String criteria) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return this.playerData.revoke(this.advancement.getHandle(), criteria);
+     }
+ 
+     @Override
+     public Date getDateAwarded(String criteria) {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         CriterionProgress criterion = this.handle.getCriterion(criteria);
+         return (criterion == null) ? null : criterion.getObtained() == null ? null : Date.from(criterion.getObtained()); // Paper - fix NPE if criterion isn't obtained
+     }
+ 
+     @Override
+     public Collection<String> getRemainingCriteria() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return Collections.unmodifiableCollection(Lists.newArrayList(this.handle.getRemainingCriteria()));
+     }
+ 
+     @Override
+     public Collection<String> getAwardedCriteria() {
++        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+         return Collections.unmodifiableCollection(Lists.newArrayList(this.handle.getCompletedCriteria()));
+     }
+ }

@@ -1,0 +1,18 @@
+--- a/src/main/java/io/papermc/paper/block/fluid/PaperFluidData.java
++++ b/src/main/java/io/papermc/paper/block/fluid/PaperFluidData.java
+@@ -50,6 +_,7 @@
+ 
+     @Override
+     public @NotNull Vector computeFlowDirection(final Location location) {
++        weft.lane.Api.at(((CraftWorld) location.getWorld()).getHandle(), location); // Weft - lane
+         Preconditions.checkArgument(location.getWorld() != null, "Cannot compute flow direction on world-less location");
+         return CraftVector.toBukkit(this.state.getFlow(
+             ((CraftWorld) location.getWorld()).getHandle(),
+@@ -64,6 +_,7 @@
+ 
+     @Override
+     public float computeHeight(@NotNull final Location location) {
++        weft.lane.Api.at(((CraftWorld) location.getWorld()).getHandle(), location); // Weft - lane
+         Preconditions.checkArgument(location.getWorld() != null, "Cannot compute height on world-less location");
+         return this.state.getHeight(((CraftWorld) location.getWorld()).getHandle(), MCUtil.toBlockPos(location));
+     }

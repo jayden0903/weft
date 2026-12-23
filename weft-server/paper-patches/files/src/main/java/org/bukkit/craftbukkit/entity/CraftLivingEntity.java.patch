@@ -1,0 +1,27 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
+@@ -444,6 +_,7 @@
+     }
+ 
+     private void damage(double amount, DamageSource damageSource) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Preconditions.checkArgument(damageSource != null, "damageSource cannot be null");
+         Preconditions.checkState(!this.getHandle().generation, "Cannot damage entity during world generation");
+ 
+@@ -500,6 +_,7 @@
+ 
+     @Override
+     public net.minecraft.world.entity.LivingEntity getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (net.minecraft.world.entity.LivingEntity) this.entity;
+     }
+ 
+@@ -1157,7 +_,7 @@
+     public ItemStack damageItemStack(ItemStack stack, final int amount) {
+         final net.minecraft.world.item.ItemStack nmsStack;
+         if (stack instanceof final CraftItemStack craftItemStack) {
+-            if (craftItemStack.handle == null || craftItemStack.handle.isEmpty()) {
++            if (craftItemStack.isEmpty()) { // Weft - lane - asks to whom it belongs
+                 return stack;
+             }
+             nmsStack = craftItemStack.handle;

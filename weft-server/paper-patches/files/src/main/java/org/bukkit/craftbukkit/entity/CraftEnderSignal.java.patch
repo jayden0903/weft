@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderSignal.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderSignal.java
+@@ -17,6 +_,7 @@
+ 
+     @Override
+     public EyeOfEnder getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (EyeOfEnder) this.entity;
+     }
+ 

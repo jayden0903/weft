@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -55,6 +_,34 @@
+@@ -55,6 +_,36 @@
      private final Set<Activity> activeActivities = Sets.newHashSet();
      private Activity defaultActivity = Activity.IDLE;
      private long lastScheduleUpdate = -9999L;
@@ -18,6 +18,8 @@
 +    public boolean weft$isUsed() {
 +        return !this.memories.isEmpty() || !this.sensors.isEmpty() || !this.availableBehaviorsByPriority.isEmpty();
 +    }
++
++    public boolean weft$ofPlugin; // Weft - lane - see weft.lane.PluginTurns
 +
 +    public Map<MemoryModuleType<?>, Optional<? extends ExpirableValue<?>>> weft$memories() {
 +        return this.memories;
@@ -121,7 +123,7 @@
      }
  
      public void setDefaultActivity(Activity newFallbackActivity) {
-@@ -363,6 +_,7 @@
+@@ -363,22 +_,29 @@
          Set<Pair<MemoryModuleType<?>, MemoryStatus>> memorieStatuses,
          Set<MemoryModuleType<?>> memoryTypes
      ) {
@@ -129,7 +131,12 @@
          this.activityRequirements.put(activity, memorieStatuses);
          if (!memoryTypes.isEmpty()) {
              this.activityMemoriesToEraseWhenStopped.put(activity, memoryTypes);
-@@ -374,11 +_,16 @@
+         }
+ 
+         for (Pair<Integer, ? extends BehaviorControl<? super E>> pair : tasks) {
++            if (weft.lane.PluginTurns.isOfPlugin(pair.getSecond())) { this.weft$ofPlugin = true; weft.lane.PluginTurns.added(pair.getSecond()); } // Weft - lane
+             this.availableBehaviorsByPriority
+                 .computeIfAbsent(pair.getFirst(), integer -> Maps.newHashMap())
                  .computeIfAbsent(activity, activity1 -> Sets.newLinkedHashSet())
                  .add((BehaviorControl<? super E>)pair.getSecond());
          }

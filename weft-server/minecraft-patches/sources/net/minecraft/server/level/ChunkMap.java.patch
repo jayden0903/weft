@@ -76,7 +76,7 @@
      protected void removeEntity(Entity entity) {
          org.spigotmc.AsyncCatcher.catchOp("entity untrack"); // Spigot
          if (entity instanceof ServerPlayer serverPlayer) {
-@@ -936,24 +_,40 @@
+@@ -936,24 +_,41 @@
          ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null); // Paper - optimise entity tracker
      }
  
@@ -103,6 +103,7 @@
              if (tracker == null) {
                  continue;
              }
++            if (tracker.getClass() != ChunkMap.TrackedEntity.class && weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> { tracker.weft$begin(this.weft$view); tracker.moonrise$tick(entity.moonrise$getChunkData().nearbyPlayers); if (tracker.moonrise$hasPlayers() || entity.moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) tracker.serverEntity.sendChanges(); }); continue; } // Weft - lane - a plugin's
 +            if (weftIdle && this.weft$idleScan.isIdle(tracker, entity)) continue; // Weft - skip idle entities
 +            tracker.weft$begin(this.weft$view); // Weft - skip unchanged viewers, one task per player for tracker packets
              ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$tick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers);

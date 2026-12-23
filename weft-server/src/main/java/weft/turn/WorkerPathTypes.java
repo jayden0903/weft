@@ -10,7 +10,7 @@ import weft.area.Crew;
 /** The path type cache of a level is written when it is read, so every {@link AreaThread} has one of its own. The main thread has Paper's. */
 public final class WorkerPathTypes {
 
-    private final PathTypeCache[] caches = new PathTypeCache[Math.max(0, Crew.THREADS)];
+    private final PathTypeCache[] caches = new PathTypeCache[Math.max(0, Crew.THREADS) + Crew.SPARES];
 
     @Nullable
     public static WorkerPathTypes create() {

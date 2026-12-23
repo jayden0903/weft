@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/block/DropperBlock.java
++++ b/net/minecraft/world/level/block/DropperBlock.java
+@@ -47,6 +_,7 @@
+ 
+     @Override
+     public void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
++        if (weft.lane.Steps.isStep(org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList(), org.bukkit.event.block.BlockDispenseEvent.getHandlerList())) { weft.lane.Lane.call(() -> { if (level.getBlockState(pos).is(this)) this.dispenseFrom(level, state, pos); }); return; } // Weft - lane
+         DispenserBlockEntity dispenserBlockEntity = level.getBlockEntity(pos, BlockEntityType.DROPPER).orElse(null);
+         if (dispenserBlockEntity == null) {
+             LOGGER.warn("Ignoring dispensing attempt for Dropper without matching block entity at {}", pos);

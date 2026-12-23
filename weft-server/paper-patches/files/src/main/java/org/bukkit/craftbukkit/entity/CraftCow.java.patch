@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCow.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCow.java
+@@ -11,6 +_,7 @@
+ 
+     @Override
+     public net.minecraft.world.entity.animal.Cow getHandle() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return (net.minecraft.world.entity.animal.Cow) this.entity;
+     }
+ 

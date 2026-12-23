@@ -1,0 +1,136 @@
+--- a/src/main/java/com/destroystokyo/paper/entity/PaperPathfinder.java
++++ b/src/main/java/com/destroystokyo/paper/entity/PaperPathfinder.java
+@@ -31,17 +_,20 @@
+ 
+     @Override
+     public void stopPathfinding() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         entity.getNavigation().stop();
+     }
+ 
+     @Override
+     public boolean hasPath() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return entity.getNavigation().getPath() != null && !entity.getNavigation().getPath().isDone();
+     }
+ 
+     @Nullable
+     @Override
+     public PathResult getCurrentPath() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Path path = entity.getNavigation().getPath();
+         return path != null && !path.isDone() ? new PaperPathResult(path) : null;
+     }
+@@ -49,6 +_,7 @@
+     @Nullable
+     @Override
+     public PathResult findPath(Location loc) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Validate.notNull(loc, "Location can not be null");
+         Path path = entity.getNavigation().createPath(loc.getX(), loc.getY(), loc.getZ(), 0);
+         return path != null ? new PaperPathResult(path) : null;
+@@ -57,6 +_,7 @@
+     @Nullable
+     @Override
+     public PathResult findPath(LivingEntity target) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Validate.notNull(target, "Target can not be null");
+         Path path = entity.getNavigation().createPath(((CraftLivingEntity) target).getHandle(), 0);
+         return path != null ? new PaperPathResult(path) : null;
+@@ -64,6 +_,7 @@
+ 
+     @Override
+     public boolean moveTo(@Nonnull PathResult path, double speed) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         Validate.notNull(path, "PathResult can not be null");
+         Path pathEntity = ((PaperPathResult) path).path;
+         return entity.getNavigation().moveTo(pathEntity, speed);
+@@ -71,37 +_,44 @@
+ 
+     @Override
+     public boolean canOpenDoors() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return entity.getNavigation().pathFinder.nodeEvaluator.canOpenDoors();
+     }
+ 
+     @Override
+     public void setCanOpenDoors(boolean canOpenDoors) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         entity.getNavigation().pathFinder.nodeEvaluator.setCanOpenDoors(canOpenDoors);
+     }
+ 
+     @Override
+     public boolean canPassDoors() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return entity.getNavigation().pathFinder.nodeEvaluator.canPassDoors();
+     }
+ 
+     @Override
+     public void setCanPassDoors(boolean canPassDoors) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         entity.getNavigation().pathFinder.nodeEvaluator.setCanPassDoors(canPassDoors);
+     }
+ 
+     @Override
+     public boolean canFloat() {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return entity.getNavigation().pathFinder.nodeEvaluator.canFloat();
+     }
+ 
+     @Override
+     public void setCanFloat(boolean canFloat) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         entity.getNavigation().pathFinder.nodeEvaluator.setCanFloat(canFloat);
+     }
+ 
+     public class PaperPathResult implements com.destroystokyo.paper.entity.PaperPathfinder.PathResult {
+ 
+         private final Path path;
++        private final long weft$stamp = weft.lane.Api.stamp(); // Weft - lane
+         PaperPathResult(Path path) {
+             this.path = path;
+         }
+@@ -109,17 +_,20 @@
+         @Nullable
+         @Override
+         public Location getFinalPoint() {
++            weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+             Node point = path.getEndNode();
+             return point != null ? toLoc(point) : null;
+         }
+ 
+         @Override
+         public boolean canReachFinalPoint() {
++            weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+             return path.canReach();
+         }
+ 
+         @Override
+         public List<Location> getPoints() {
++            weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+             List<Location> points = new ArrayList<>();
+             for (Node point : path.nodes) {
+                 points.add(toLoc(point));
+@@ -129,12 +_,14 @@
+ 
+         @Override
+         public int getNextPointIndex() {
++            weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+             return path.getNextNodeIndex();
+         }
+ 
+         @Nullable
+         @Override
+         public Location getNextPoint() {
++            weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
+             if (path.isDone()) {
+                 return null;
+             }
+@@ -143,6 +_,7 @@
+     }
+ 
+     private Location toLoc(Node point) {
++        weft.lane.Api.entity(this.entity); // Weft - lane
+         return new Location(entity.level().getWorld(), point.x, point.y, point.z);
+     }
+ }
