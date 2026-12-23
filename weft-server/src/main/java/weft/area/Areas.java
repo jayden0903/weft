@@ -77,6 +77,11 @@ public final class Areas {
         }
     }
 
+    /** For a {@link weft.team.Team}: the gates ask while its members run, whoever runs the areas. Main thread, while it is alone. */
+    public static void askInPass(final boolean ask) {
+        asking = ENABLED && (ask || ASK && running);
+    }
+
     /** For {@code /weft areas}: each area with the time of its last tick, and what its gates were asked since the last call. Main thread, between ticks. */
     public static List<String> describe() {
         final List<String> lines = new ArrayList<>();

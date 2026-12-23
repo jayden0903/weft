@@ -18,6 +18,10 @@ public final class Turn {
     @Nullable
     public Entity entity;
 
+    /** The member of a team that runs it, or null if no team does. Belongs to the thread like this object. */
+    @Nullable
+    public weft.team.Member member;
+
     /** Its own random numbers, which depend only on the tick and the id of the entity. Only used if {@link #ownRandom}. */
     public final ThreadUnsafeRandom random = new ThreadUnsafeRandom(0L);
 
@@ -65,7 +69,7 @@ public final class Turn {
 
     /** What the turn of the calling thread draws from, or null if that is the shared generator. */
     @Nullable
-    static ThreadUnsafeRandom currentRandom() {
+    public static ThreadUnsafeRandom currentRandom() {
         final Here here = Here.orNull();
         return here != null && here.turn.ownRandom ? here.turn.random : null;
     }

@@ -50,7 +50,7 @@
      @Override
      public ResourceKey<LevelStem> getTypeKey() {
          return this.levelStorageAccess.dimensionType;
-@@ -288,6 +_,131 @@
+@@ -288,6 +_,158 @@
          return player != null && player.level() == this ? player : null;
      }
      // Paper end - optimise getPlayerByUUID
@@ -68,6 +68,33 @@
 +        return this.weft$navIndex == null ? null : this.weft$navIndex.forArea();
 +    }
 +
++    // Weft start - team
++    /** Until this pass one thread runs the turns, see {@code weft.team.Team}. */
++    public int weft$teamRestsUntil;
++
++    /** A block was changed while a team ran. */
++    public void weft$forgetPathTypes(BlockPos pos) {
++        if (this.pathTypesByPosCache != null) this.pathTypesByPosCache.invalidate(pos);
++        for (final weft.state.AreaState area : this.weft$areaStates) area.changed(pos);
++        if (this.weft$workerPathTypes != null) this.weft$workerPathTypes.invalidate(pos);
++    }
++
++    /** What {@link #sendBlockUpdated} does after the collision shape of a block has changed. */
++    public void weft$recomputePaths(BlockPos pos) {
++        final List<PathNavigation> list = new ObjectArrayList<>();
++        if (weft.ai.AiSwitches.NAV_INDEX.on()) {
++            this.weft$navIndex.collect(pos, list);
++        } else {
++            for (Mob mob : this.navigatingMobs) {
++                if (mob.getNavigation().shouldRecomputePath(pos)) list.add(mob.getNavigation());
++            }
++        }
++        for (PathNavigation navigation : list) {
++            navigation.recomputePath();
++        }
++    }
++    // Weft end - team
++
 +    /** At the front, before more than one thread works in this level. Only {@link weft.state.Shared} calls it. */
 +    public void weft$share() {
 +        this.weft$forgetCaptures();
@@ -75,7 +102,7 @@
 +        if (this.weft$tickTable != null) this.weft$tickTable.catchUp();
 +        this.weft$playersNow = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(this.players));
 +        if (this.weft$playerIndex != null) this.weft$playerIndex.front(this);
-+        if (this.weft$navIndex != null && this.weft$areaAt != null) this.weft$navIndex.distribute(this.weft$areaAt);
++        if (this.weft$navIndex != null && this.weft$areaAt != null && this.weft$areaStates.stream().anyMatch(area -> area.ownsNavigations)) this.weft$navIndex.distribute(this.weft$areaAt); // Weft - team
 +        this.pathTypesByPosCache = null; // the areas have their own and do not tell this one what they change
 +    }
 +
@@ -673,21 +700,23 @@
      @Override
      public void sendBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags) {
          if (this.isUpdatingNavigations) {
-@@ -1702,7 +_,12 @@
+@@ -1702,15 +_,28 @@
          }
  
          this.getChunkSource().blockChanged(pos);
 -        this.pathTypesByPosCache.invalidate(pos);
++        if (weft.team.Team.isRunning()) weft.team.Team.blockChanged(this, pos); // Weft - team
 +        // Weft start - state
 +        if (this.pathTypesByPosCache != null) this.pathTypesByPosCache.invalidate(pos);
 +        final weft.state.AreaState weftArea = this.weft$areaAt == null ? null : weft.state.AreaState.at(this, pos.getX() >> 4, pos.getZ() >> 4);
-+        if (weftArea != null) weftArea.changed(pos);
++        if (weftArea != null && !weft.team.Team.isRunning()) weftArea.changed(pos); // Weft - team
 +        // Weft end - state
-+        if (this.weft$workerPathTypes != null) this.weft$workerPathTypes.invalidate(pos); // Weft - areas
++        if (this.weft$workerPathTypes != null && !weft.team.Team.isRunning()) this.weft$workerPathTypes.invalidate(pos); // Weft - areas // Weft - team
          if (this.paperConfig().misc.updatePathfindingOnBlockUpdate) { // Paper - option to disable pathfinding updates
          VoxelShape collisionShape = oldState.getCollisionShape(this, pos);
          VoxelShape collisionShape1 = newState.getCollisionShape(this, pos);
-@@ -1710,7 +_,13 @@
+         if (Shapes.joinIsNotEmpty(collisionShape, collisionShape1, BooleanOp.NOT_SAME)) {
++            if (weft.team.Team.isRunning()) { weft.team.Team.pathsChange(pos); return; } // Weft - team
              List<PathNavigation> list = new ObjectArrayList<>();
  
              try { // Paper - catch CME see below why

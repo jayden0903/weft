@@ -99,11 +99,12 @@
      public void runOnceConnected(Consumer<Connection> action) {
          if (this.isConnected()) {
              this.flushQueue();
-@@ -475,6 +_,11 @@
+@@ -475,6 +_,12 @@
          this.sentPackets++;
          if (this.channel.eventLoop().inEventLoop()) {
              this.doSendPacket(packet, sendListener, flush);
 +        // Weft start - send without waking up the event loop
++        } else if (weft.Weft.VERIFY && weft.team.Team.isRunning()) { synchronized (this.weft$lazySend) { this.weft$lazySend.execute(this.channel, packet, flush, this.weft$lazySend.verifyOrder(() -> this.doSendPacket(packet, sendListener, flush))); } // Weft - team - several threads send to one player, number and place in the queue belong together
 +        } else if (!flush && weft.net.LazySend.SWITCH.on() || weft.Weft.VERIFY) {
 +            final Runnable task = () -> this.doSendPacket(packet, sendListener, flush);
 +            this.weft$lazySend.execute(this.channel, packet, flush, weft.Weft.VERIFY ? this.weft$lazySend.verifyOrder(task) : task);

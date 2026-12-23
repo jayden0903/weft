@@ -22,6 +22,9 @@ import weft.area.Area;
 import weft.area.Areas;
 import weft.area.Here;
 import weft.engine.WeftAbort;
+import weft.state.Shared;
+import weft.state.TurnState;
+import weft.team.Team;
 import weft.turn.Turn;
 
 /**
@@ -270,6 +273,10 @@ public final class Lane {
         final Here main = Here.now();
         final Area area = main.area;
         final Turn turn = main.turn;
+        if (call.area.team != null) {
+            call.area.team.beforeCall(); // the whole place rests
+        }
+        final TurnState state = Shared.isShared() ? call.here.thread.weft$turnState.lend() : null;
         main.area = call.area;
         main.turn = call.here.turn;
         try {
@@ -279,6 +286,12 @@ public final class Lane {
         } finally {
             main.area = area;
             main.turn = turn;
+            if (state != null) {
+                TurnState.takeBack(state);
+            }
+            if (call.area.team != null) {
+                call.area.team.returned(call.here);
+            }
             over();
             call.done = true;
             LockSupport.unpark(call.here.thread);
@@ -287,6 +300,7 @@ public final class Lane {
 
     /** The lane turn is over: all areas that were reached go on. Main thread only. */
     public static void over() {
+        Team.over();
         if (!REACHED.isEmpty()) {
             for (final Area area : REACHED) {
                 area.release();
@@ -328,6 +342,9 @@ public final class Lane {
         final Here here = Here.orNull();
         if (here == null || here.area == null) {
             return;
+        }
+        if (here.area.team != null && !here.ofAreaThread && event.getHandlers().getRegisteredListeners().length != 0) {
+            here.area.team.beforeListeners(here);
         }
         if (here.locks != 0) {
             report(event.getEventName() + " is called with " + here.locks + " locks held");

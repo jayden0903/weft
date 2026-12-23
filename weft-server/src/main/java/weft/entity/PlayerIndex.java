@@ -337,7 +337,9 @@ public final class PlayerIndex {
 
         public void moved(final double x, final double y, final double z) {
             if (Shared.isShared()) {
-                this.slots.owner.moved(this.slots, this.index, x, y, z);
+                synchronized (this.slots.owner) { // two vehicles of one area can carry players at the same time
+                    this.slots.owner.moved(this.slots, this.index, x, y, z);
+                }
                 return;
             }
             this.slots.clock.moved(this.index, this.slots.distance(this.index, x, y, z));

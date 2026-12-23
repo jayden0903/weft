@@ -1,5 +1,22 @@
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -330,6 +_,7 @@
+ 
+     @Override
+     public void tick() {
++        if (!weft.team.PlayerTurns.isDone(this.player)) { // Weft - team
+         if (this.ackBlockChangesUpTo > -1) {
+             this.send(new ClientboundBlockChangedAckPacket(this.ackBlockChangesUpTo));
+             this.ackBlockChangesUpTo = -1;
+@@ -341,6 +_,8 @@
+         this.player.zo = this.player.getZ();
+         this.player.doTick();
+         this.player.absMoveTo(this.firstGoodX, this.firstGoodY, this.firstGoodZ, this.player.getYRot(), this.player.getXRot());
++        if (weft.team.PlayerTurns.isRunning()) return; // Weft - team
++        } // Weft - team
+         this.tickCount++;
+         this.knownMovePacketCount = this.receivedMovePacketCount;
+         if (this.clientIsFloating && !this.player.isSleeping() && !this.player.isPassenger() && !this.player.isDeadOrDying()) {
 @@ -1174,7 +_,7 @@
      public void handleEditBook(ServerboundEditBookPacket packet) {
          // Paper start - Book size limits

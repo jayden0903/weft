@@ -39,10 +39,18 @@
  
      @Override
      public final LevelChunk moonrise$getFullChunkIfLoaded(final int chunkX, final int chunkZ) {
-@@ -138,6 +_,9 @@
+@@ -138,6 +_,17 @@
          if (ifPresent != null && (toStatus != ChunkStatus.FULL || currentChunk.isFullChunkReady())) {
              return ifPresent;
          }
++        // Weft start - team - loading runs tasks of the chunk system, which is for the main thread
++        if (weft.area.Here.orNull() instanceof final weft.area.Here weftHere && weftHere.ofAreaThread && weftHere.area != null) {
++            if (!load) return null;
++            final ChunkAccess[] loaded = new ChunkAccess[1];
++            weft.lane.Lane.call(weftHere, () -> loaded[0] = this.getChunkFallback(chunkX, chunkZ, toStatus, true));
++            return loaded[0];
++        }
++        // Weft end - team
 +        weft.area.Gate.outside(weft.area.Cause.CHUNK); // Weft - areas
 +        if (weft.engine.WeftEngine.inLoop()) throw weft.engine.WeftAbort.INSTANCE; // Weft - engine - loading runs tasks, or waits for the main thread, which waits for this loop
 +        weft.world.ChunkPreview.pauseReaders(); // Weft - chunk preview

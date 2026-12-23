@@ -48,6 +48,7 @@ public final class AreaRun {
             if (runsNormally) {
                 dragonFight(level); // main
             }
+            weft.team.Team.soon(area);
             beforeEntities(level); // main
             run(here, area, AreaRun::entities);
             run(here, area, AreaRun::blockEntities);
@@ -124,7 +125,9 @@ public final class AreaRun {
 
     private static void entities(final Here here, final Area area) {
         final long start = Timings.start();
-        Turns.forEach(area.level, area.entities(), area.level::weft$turn);
+        if (!weft.team.Team.run(here, area)) {
+            Turns.forEach(area.level, area.entities(), area.level::weft$turn);
+        }
         Timings.end(Timings.Phase.ENTITIES, start);
     }
 

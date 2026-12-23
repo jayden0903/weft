@@ -22,11 +22,17 @@
      public int getEntityCount() {
          synchronized (this.accessibleEntities) {
              return this.accessibleEntities.size();
-@@ -229,6 +_,7 @@
+@@ -229,6 +_,13 @@
  
      public void entityStatusChange(final Entity entity, final ChunkEntitySlices slices, final Visibility oldVisibility, final Visibility newVisibility, final boolean moved,
                                     final boolean created, final boolean destroyed) {
 +        if (created || destroyed || oldVisibility != newVisibility) weft.area.Gate.changesLists(entity); // Weft - areas
++        // Weft start - team - nothing changes but the section, and somebody else may just bring another one into the same chunk
++        else if (weft.team.Team.isRunning()) {
++            if (moved && newVisibility.isAccessible() && this.worldCallback != null) this.worldCallback.onSectionChange(entity);
++            return;
++        }
++        // Weft end - team
          this.checkThread(entity, "Entity status change must only happen on the main thread");
  
          if (((ChunkSystemEntity)entity).moonrise$isUpdatingSectionStatus()) {
@@ -54,12 +60,13 @@
          final BlockPos pos = entity.blockPosition();
          final int sectionX = pos.getX() >> 4;
          final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
-@@ -435,14 +_,19 @@
+@@ -435,14 +_,20 @@
          ((ChunkSystemEntity)entity).moonrise$setSectionX(sectionX);
          ((ChunkSystemEntity)entity).moonrise$setSectionY(sectionY);
          ((ChunkSystemEntity)entity).moonrise$setSectionZ(sectionZ);
 +        if (this.world instanceof net.minecraft.server.level.ServerLevel level) level.weft$areas.placed(entity, sectionX, sectionZ); // Weft - areas
          final ChunkEntitySlices slices = this.getOrCreateChunk(sectionX, sectionZ);
++        entity.weft$order = weft.team.Team.orderKey(); // Weft - team
 +        synchronized (this) { this.weft$beginChange(slices, null); try { // Weft - state
          if (!slices.addEntity(entity, sectionY)) {
              LOGGER.warn("Entity " + entity + " added to world '" + WorldUtil.getWorldName(this.world) + "', but was already contained in entity chunk (" + sectionX + "," + sectionZ + ")");
@@ -260,9 +267,11 @@
      protected ChunkEntitySlices moveEntity(final Entity entity) {
          // ensure we own the entity
          this.checkThread(entity, "Cannot move entity off-main");
-@@ -535,18 +_,30 @@
+@@ -534,19 +_,32 @@
+ 
          final ChunkEntitySlices old = this.getChunk(sectionX, sectionZ);
          final ChunkEntitySlices slices = this.getOrCreateChunk(newSectionX, newSectionZ);
++        entity.weft$order = weft.team.Team.orderKey(); // Weft - team
  
 -        if (!old.removeEntity(entity, sectionY)) {
 +        synchronized (this) { this.weft$beginChange(old, slices); try { // Weft - state

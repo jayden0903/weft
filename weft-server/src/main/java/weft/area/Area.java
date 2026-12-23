@@ -21,6 +21,7 @@ import net.minecraft.world.level.entity.EntityTickList;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.ticks.LevelTicks;
+import weft.team.Team;
 
 /**
  * Cells of 4 x 4 chunks that touch, with everything in them. Nothing in it can reach another area within a tick. One thread at a
@@ -67,6 +68,10 @@ public final class Area {
     @Nullable
     public Watcher watch = Areas.COUNT ? new Counter() : null;
 
+    /** Set while several threads run this area, by the main thread before they begin and after they are done. Then it knows who stands and who runs. */
+    @Nullable
+    public Team team;
+
     /** Nanoseconds of the last tick: the dearest areas start first. */
     public long cost;
 
@@ -107,6 +112,9 @@ public final class Area {
 
     /** The thread begins to run turns here. If the main thread wants the area at rest, that comes first. */
     void begin(final Here here) {
+        if (this.team != null) {
+            return;
+        }
         this.runner = here;
         for (;;) {
             this.state = State.RUN;
@@ -120,6 +128,9 @@ public final class Area {
 
     /** The thread runs no more turns here in this tick. */
     void end() {
+        if (this.team != null) {
+            return; // the main thread is only between two turns
+        }
         this.runner = null;
         this.state = State.REST;
     }
@@ -135,10 +146,18 @@ public final class Area {
 
     /** The turn stands at a call, with everything that a listener may see in place. {@link #resume} ends it. Only {@link weft.lane.Lane} calls these. */
     public void atCall() {
+        if (this.team != null) {
+            this.team.atCall(Here.now());
+            return;
+        }
         this.state = State.CALL;
     }
 
     public void resume(final Here here) {
+        if (this.team != null) {
+            this.team.afterCall(here);
+            return;
+        }
         this.begin(here);
     }
 

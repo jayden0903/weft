@@ -30,12 +30,19 @@ public final class AreaState {
     /** The navigations of the mobs here. Null if the level has no index. */
     @Nullable
     public final NavIndex navigations;
+    public final boolean ownsNavigations;
     @Nullable
     private PathTypeCache pathTypes;
 
     public AreaState(final ServerLevel level) {
+        this(level, true);
+    }
+
+    /** @param ownNavigations false if it is the only area of the level, which then uses the index of the level */
+    public AreaState(final ServerLevel level, final boolean ownNavigations) {
         this.level = level;
-        this.navigations = level.weft$newNavIndex();
+        this.navigations = ownNavigations ? level.weft$newNavIndex() : null;
+        this.ownsNavigations = this.navigations != null;
     }
 
     /** That of the turn that runs on this thread. For the server thread that of the turn whose listeners it calls. Null outside of areas and for another level. */

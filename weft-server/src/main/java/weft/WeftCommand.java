@@ -17,7 +17,7 @@ import weft.engine.WeftEngine;
 /** {@code /weft}: what the optimizations are doing right now. */
 public final class WeftCommand extends Command {
 
-    private static final List<String> TOPICS = List.of("timings", "flags", "verify", "engine", "areas");
+    private static final List<String> TOPICS = List.of("timings", "flags", "verify", "engine", "areas", "team");
 
     public WeftCommand(final String name) {
         super(name);
@@ -67,6 +67,10 @@ public final class WeftCommand extends Command {
             case "areas" -> {
                 title(sender, "Areas that tick on their own");
                 lines(sender, Areas.describe());
+            }
+            case "team" -> {
+                title(sender, "Turns of one area on several threads, since the last look");
+                lines(sender, weft.team.Team.describe());
             }
             default -> title(sender, this.usageMessage);
         }

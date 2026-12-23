@@ -41,7 +41,20 @@
                  if (thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) continue; // Paper - Allow using old ender pearl behavior
                  if (thrownEnderpearl.isRemoved()) {
                      LOGGER.warn("Trying to save removed ender pearl, skipping");
-@@ -865,7 +_,22 @@
+@@ -859,13 +_,35 @@
+         }
+     }
+ 
++    // Weft start - team
++    /** The tick in which a team has run the second half of its turn, and what was thrown there. */
++    public int weft$secondHalf = -1;
++    @Nullable
++    public Throwable weft$secondHalfFailure;
++    // Weft end - team
++
+     public void doTick() {
+         try {
+             if (valid && !this.isSpectator() || !this.touchingUnloadedChunk()) { // Paper - don't tick dead players that are not in the world currently (pending respawn)
                  super.tick();
              }
  
@@ -65,6 +78,14 @@
                  ItemStack item = this.getInventory().getItem(i);
                  if (!item.isEmpty()) {
                      this.synchronizeSpecialItemUpdates(item);
+@@ -1058,6 +_,7 @@
+ 
+     @Override
+     public void die(DamageSource cause) {
++        if (weft.area.Here.onAreaThread() && weft.team.Team.isRunning()) { weft.team.Team.alone(() -> this.die(cause)); return; } // Weft - team
+         // this.gameEvent(GameEvent.ENTITY_DIE); // Paper - move below event cancellation check
+         boolean _boolean = this.serverLevel().getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES); final boolean showDeathMessage = _boolean; // Paper - OBFHELPER
+         // CraftBukkit start - fire PlayerDeathEvent
 @@ -1223,6 +_,7 @@
                  && !(entity instanceof AbstractArrow abstractArrow && abstractArrow.getOwner() instanceof Player player1 && !this.canHarmPlayer(player1))
              )) return false; // Paper - split the if statement. If below statement is false, hurtServer would not have been evaluated. Return false.

@@ -1,6 +1,6 @@
 --- a/src/main/java/ca/spottedleaf/moonrise/common/list/IteratorSafeOrderedReferenceSet.java
 +++ b/src/main/java/ca/spottedleaf/moonrise/common/list/IteratorSafeOrderedReferenceSet.java
-@@ -78,6 +_,18 @@
+@@ -78,6 +_,45 @@
          return 1.0 - ((double)this.indexMap.size() / (double)this.listSize);
      }
  
@@ -13,6 +13,33 @@
 +    /** The index for {@link #rawGet}, or -1. It stays the same while an iterator is open. */
 +    public int weft$indexOf(final E element) {
 +        return this.indexMap.getInt(element);
++    }
++
++    /** Brings the elements from this index on into another order, for the list and for the map. */
++    public void weft$sortFrom(final int from, final java.util.Comparator<? super E> order) {
++        final java.util.ArrayList<E> tail = new java.util.ArrayList<>(Math.max(0, this.listSize - from));
++        boolean sorted = true;
++        for (int i = from; i < this.listSize; ++i) {
++            final E element = this.listElements[i];
++            if (element != null) {
++                sorted &= tail.isEmpty() || order.compare(tail.get(tail.size() - 1), element) <= 0;
++                tail.add(element);
++            }
++        }
++        if (sorted) {
++            return;
++        }
++        tail.sort(order);
++        for (final E element : tail) {
++            this.indexMap.removeInt(element);
++        }
++        int next = from;
++        for (final E element : tail) {
++            this.indexMap.put(element, next);
++            this.listElements[next++] = element;
++        }
++        Arrays.fill(this.listElements, next, this.listSize, null);
++        this.listSize = next;
 +    }
 +    // Weft end - areas
 +
