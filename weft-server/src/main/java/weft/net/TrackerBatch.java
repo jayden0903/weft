@@ -135,6 +135,7 @@ public final class TrackerBatch implements Runnable {
         final Channel channel = this.connection.channel;
         final StockPipeline pipeline = StockPipeline.inspect(this.connection, channel);
         final int threshold = pipeline == null ? 0 : pipeline.threshold();
+        final WriteCollector collector = pipeline != null && pipeline.collector().begin(pipeline.prepender()) ? pipeline.collector() : null;
         ByteBuf out = null;
         for (int i = 0; i < this.size; ++i) {
             final SharedPacket shared = this.packets[i];
@@ -147,6 +148,10 @@ public final class TrackerBatch implements Runnable {
             }
             if (Weft.VERIFY) {
                 shared.verify(channel, pipeline.encoder());
+            }
+            if (collector != null) {
+                collector.writeBody(pipeline.prepender(), body, threshold);
+                continue;
             }
             if (out == null) {
                 out = channel.alloc().directBuffer((this.size - i) * 24);

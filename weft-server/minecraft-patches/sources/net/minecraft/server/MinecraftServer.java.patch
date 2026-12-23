@@ -87,6 +87,48 @@
          this.waitingForNextTick = true;
  
          try {
+@@ -1394,13 +_,33 @@
+     public void waitForTasks() {
+         boolean isTickTimeLoggingEnabled = this.isTickTimeLoggingEnabled();
+         long l = isTickTimeLoggingEnabled ? Util.getNanos() : 0L;
++        // Weft start - flush rule between ticks, wake the main thread once
++        weft.net.News.flushIfDue();
+         long l1 = this.waitingForNextTick ? this.nextTickTimeNanos - Util.getNanos() : 100000L;
++        if (!weft.net.News.isEmpty()) l1 = Math.min(l1, Math.max(weft.net.News.timeLeft(), 1L));
++        if (weft.net.MainWaker.SWITCH.enabled()) weft.net.MainWaker.park(this, l1, this.waitingForNextTick); else
++        // Weft end - flush rule between ticks, wake the main thread once
+         LockSupport.parkNanos("waiting for tasks", l1);
+         if (isTickTimeLoggingEnabled) {
+             this.idleTimeNanos = this.idleTimeNanos + (Util.getNanos() - l);
+         }
+     }
+ 
++    // Weft start - wake the main thread once
++    @Override
++    protected void weft$wake(final boolean mayWait) {
++        weft.net.MainWaker.wake(this.serverThread, mayWait);
++    }
++
++    /** {@link #executeIfPossible} for a packet from the network thread that may wait for a few milliseconds. */
++    public void weft$executeSoon(Runnable task) {
++        if (this.isStopped()) {
++            throw new io.papermc.paper.util.ServerStopRejectedExecutionException("Server already shutting down");
++        }
++        this.weft$scheduleSoon(this.wrapRunnable(task));
++    }
++    // Weft end - wake the main thread once
++
+     @Override
+     public TickTask wrapRunnable(Runnable runnable) {
+         // Paper start - anything that does try to post to main during watchdog crash, run on watchdog
+@@ -1446,6 +_,7 @@
+     public void doRunTask(TickTask task) {
+         Profiler.get().incrementCounter("runTask");
+         super.doRunTask(task);
++        if (!weft.net.News.isEmpty() && this.isSameThread()) weft.net.News.flushIfDue(); // Weft - flush rule between ticks
+     }
+ 
+     private Optional<ServerStatus.Favicon> loadStatusIcon() {
 @@ -1485,6 +_,8 @@
          return false;
      }
@@ -142,11 +184,14 @@
          this.server.spark.tickEnd(((double)(endTime - lastTick) / 1000000D)); // Paper - spark
          profilerFiller.push("tallying");
          long l = Util.getNanos() - nanos;
-@@ -1656,9 +_,15 @@
+@@ -1655,10 +_,18 @@
+ 
      protected void tickChildren(BooleanSupplier hasTimeLeft) {
          ProfilerFiller profilerFiller = Profiler.get();
++        weft.net.News.beforeTick(this); // Weft - flush rule between ticks
          this.getPlayerList().getPlayers().forEach(serverPlayer1 -> serverPlayer1.connection.suspendFlushing());
 +        weft.Timings.end(weft.Timings.Phase.TICK_START, this.weft$tickStart); // Weft - timings
++        weft.net.Tape.MAIN.beginTick(); // Weft - tape
 +        final long weftScheduler = weft.Timings.start(); // Weft - timings
          this.server.getScheduler().mainThreadHeartbeat(); // CraftBukkit
          // Paper start - Folia scheduler API
@@ -228,15 +273,18 @@
          if (SharedConstants.IS_RUNNING_IN_IDE && this.tickRateManager.runsNormally()) {
              GameTestTicker.SINGLETON.tick();
          }
-@@ -1750,10 +_,13 @@
+@@ -1750,10 +_,16 @@
  
          profilerFiller.popPush("send chunks");
  
 +        final long weftSend = weft.Timings.start(); // Weft - timings
          for (ServerPlayer serverPlayer : this.playerList.getPlayers()) {
              serverPlayer.connection.chunkSender.sendNextChunks(serverPlayer);
++            if (!serverPlayer.connection.weft$resumesWithTape()) // Weft - tape
              serverPlayer.connection.resumeFlushing();
          }
++        weft.net.Tape.endTick(true); // Weft - tape
++        weft.net.News.afterTick(); // Weft - flush rule between ticks
 +        weft.Timings.end(weft.Timings.Phase.SEND_CHUNKS, weftSend); // Weft - timings
 +        weft.Timings.end(weft.Timings.Phase.CONNECTIONS, weftConnections); // Weft - timings
  

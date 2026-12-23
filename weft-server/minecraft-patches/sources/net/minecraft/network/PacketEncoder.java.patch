@@ -1,9 +1,45 @@
 --- a/net/minecraft/network/PacketEncoder.java
 +++ b/net/minecraft/network/PacketEncoder.java
-@@ -51,6 +_,23 @@
+@@ -51,6 +_,59 @@
          }
      }
  
++    // Weft start - collect packets until they are flushed
++    /** The same as in Paper, but if only the server's own compressor and prepender come next, the packet goes straight into their buffer. */
++    @Override
++    @SuppressWarnings("unchecked")
++    public void write(ChannelHandlerContext context, Object message, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (!(message instanceof Packet<?> packet) || packet.isTerminal() || this.getClass() != PacketEncoder.class || !weft.net.WriteCollector.SWITCH.on()) {
++            super.write(context, message, promise);
++            return;
++        }
++        ChannelHandlerContext compressorContext = weft.net.WriteCollector.towardsSocket(context);
++        ChannelHandlerContext prependerContext = compressorContext;
++        CompressionEncoder compressor = null;
++        if (compressorContext != null && compressorContext.handler().getClass() == CompressionEncoder.class) {
++            compressor = (CompressionEncoder)compressorContext.handler();
++            prependerContext = weft.net.WriteCollector.towardsSocket(compressorContext);
++        }
++        if (prependerContext == null || prependerContext.handler().getClass() != Varint21LengthFieldPrepender.class
++            || !(((Varint21LengthFieldPrepender)prependerContext.handler()).weft$collector() instanceof weft.net.WriteCollector collector)
++            || !collector.begin(prependerContext)) {
++            super.write(context, message, promise);
++            return;
++        }
++        final ByteBuf buffer = collector.takeSpare(prependerContext);
++        try {
++            this.encode(context, (Packet<T>)packet, buffer);
++            collector.write(prependerContext, buffer, compressor, compressorContext, promise);
++        } catch (io.netty.handler.codec.EncoderException exception) {
++            throw exception;
++        } catch (Throwable throwable) {
++            throw new io.netty.handler.codec.EncoderException(throwable);
++        } finally {
++            collector.giveBack(buffer);
++        }
++    }
++    // Weft end - collect packets until they are flushed
++
 +    // Weft start - write the same bytes to several players, see weft.net.StockPipeline
 +    public ProtocolInfo<T> weft$protocolInfo() {
 +        return this.protocolInfo;

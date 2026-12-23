@@ -15,6 +15,7 @@ import net.minecraft.world.item.MapItem;
 import net.minecraft.world.phys.Vec3;
 import weft.Switch;
 import weft.Verify;
+import weft.area.Here;
 
 /**
  * The part of a {@link ChunkMap.TrackedEntity} that knows for how many ticks there is nothing to do for the entity as
@@ -173,11 +174,12 @@ public abstract class IdleTracking extends TrackedViewers {
         this.weft$dz = delta.z;
     }
 
-    // verify only, main thread only
-    private static int weft$broadcasts;
-
+    // verify only
     protected final void weft$countBroadcast() {
-        ++weft$broadcasts;
+        final Here here = Here.orNull();
+        if (here != null) {
+            ++here.broadcasts;
+        }
     }
 
     /** Makes the call that was just skipped and looks at what it did, then puts the counters back. */
@@ -195,11 +197,12 @@ public abstract class IdleTracking extends TrackedViewers {
         final int callsLeft = this.weft$callsLeft;
         --this.weft$skipped;
         this.weft$skippedCompares -= result == COMPARED ? 1 : 0;
-        weft$broadcasts = 0;
+        final Here here = Here.now();
+        here.broadcasts = 0;
         sender.sendChanges();
         sender.weft$count(-calls, -compares);
         final List<Object> after = sender.weft$state();
-        final int broadcasts = weft$broadcasts;
+        final int broadcasts = here.broadcasts;
         Verify.check(
             "trackidle", broadcasts == 0 && before.equals(after),
             () -> entity + " sent " + broadcasts + " packets, " + before + " became " + after

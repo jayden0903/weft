@@ -25,12 +25,19 @@
          if (protocolInfo.flow() != this.getSending()) {
              throw new IllegalStateException("Invalid outbound protocol: " + protocolInfo.id());
          } else {
-@@ -367,9 +_,15 @@
+@@ -367,9 +_,22 @@
              }
  
              boolean flag = protocolInfo.id() == ConnectionProtocol.LOGIN;
 -            syncAfterConfigurationChange(this.channel.writeAndFlush(outboundConfigurationTask.andThen(context -> this.sendLoginDisconnect = flag)));
-+            return this.channel.writeAndFlush(outboundConfigurationTask.andThen(context -> this.sendLoginDisconnect = flag)); // Weft - one wait per protocol change
++            return this.channel.writeAndFlush(outboundConfigurationTask.andThen(context -> {
++                this.sendLoginDisconnect = flag;
++                // Weft start - collect packets until they are flushed
++                if (context.pipeline().get("prepender") instanceof Varint21LengthFieldPrepender prepender && prepender.weft$collector() != null) {
++                    prepender.weft$collector().setPlay(context.pipeline().context(prepender), protocolInfo.id() == ConnectionProtocol.PLAY);
++                }
++                // Weft end - collect packets until they are flushed
++            })); // Weft - one wait per protocol change
          }
      }
 +
@@ -59,7 +66,23 @@
              || (io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
              && (packet.getExtraPackets() == null || packet.getExtraPackets().isEmpty())))) {
              this.sendPacket(packet, listener, flush);
-@@ -462,6 +_,39 @@
+@@ -444,6 +_,7 @@
+             final boolean hasExtraPackets = extraPackets != null && !extraPackets.isEmpty();
+             if (!hasExtraPackets) {
+                 this.pendingActions.add(new PacketSendAction(packet, listener, flush));
++                this.weft$queued(); // Weft - tape
+             } else {
+                 final java.util.List<PacketSendAction> actions = new java.util.ArrayList<>(1 + extraPackets.size());
+                 actions.add(new PacketSendAction(packet, null, false)); // Delay the future listener until the end of the extra packets
+@@ -455,6 +_,7 @@
+                 }
+ 
+                 this.pendingActions.addAll(actions);
++                this.weft$queued(); // Weft - tape
+             }
+ 
+             this.flushQueue();
+@@ -462,12 +_,50 @@
          }
      }
  
@@ -71,6 +94,10 @@
 +    /** What the server gave the encoder for the play phase, to notice another one. Written before the encoder gets it. */
 +    @Nullable
 +    public volatile ProtocolInfo<?> weft$playProtocol;
++
++    /** On the event loop only: who sees outgoing packets. */
++    @Nullable
++    public weft.net.StockPipeline weft$pipeline;
 +
 +    /** Main thread: whether {@link #send} would hand over a packet right away. */
 +    public boolean weft$sendsAtOnce() {
@@ -99,6 +126,13 @@
      public void runOnceConnected(Consumer<Connection> action) {
          if (this.isConnected()) {
              this.flushQueue();
+             action.accept(this);
+         } else {
+             this.pendingActions.add(new WrappedConsumer(action)); // Paper - Optimize network
++            this.weft$queued(); // Weft - tape
+         }
+     }
+ 
 @@ -475,6 +_,11 @@
          this.sentPackets++;
          if (this.channel.eventLoop().inEventLoop()) {
@@ -111,7 +145,7 @@
          } else {
              this.channel.eventLoop().execute(() -> this.doSendPacket(packet, sendListener, flush));
          }
-@@ -489,7 +_,12 @@
+@@ -489,7 +_,17 @@
          }
          try {
          // Paper end - Optimize network
@@ -119,13 +153,33 @@
 +        // Weft start - share chunk data between players
 +        ChannelFuture channelFuture = packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket chunk
 +            ? weft.net.ChunkShare.write(this, chunk, flush) : null;
-+        if (channelFuture == null)
 +        // Weft end - share chunk data between players
++        // Weft start - no listener per packet
++        final weft.net.PacketPromise promise = channelFuture == null && weft.net.PacketPromise.SWITCH.on() && weft.net.StockPipeline.isStockChannel(this.channel) ? new weft.net.PacketPromise(this.channel) : null;
++        if (promise != null) {
++            channelFuture = flush ? this.channel.writeAndFlush(packet, promise) : this.channel.write(packet, promise);
++        } else if (channelFuture == null)
++        // Weft end - no listener per packet
 +        channelFuture = flush ? this.channel.writeAndFlush(packet) : this.channel.write(packet);
          if (sendListener != null) {
              channelFuture.addListener(future -> {
                  if (future.isSuccess()) {
-@@ -528,6 +_,10 @@
+@@ -508,6 +_,7 @@
+         if (packet.hasFinishListener()) {
+             channelFuture.addListener((ChannelFutureListener) future -> packet.onPacketDispatchFinish(player, future));
+         }
++        if (promise != null) promise.fireExceptionOnFailure(); else // Weft - no listener per packet
+         channelFuture.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+         } catch (final Exception e) {
+             LOGGER.error("NetworkException: {}", player, e);
+@@ -522,17 +_,51 @@
+             this.flush();
+         } else {
+             this.pendingActions.add(new WrappedConsumer(Connection::flush)); // Paper - Optimize network
++            this.weft$queued(); // Weft - tape
+         }
+     }
+ 
      private void flush() {
          if (this.channel.eventLoop().inEventLoop()) {
              this.channel.flush();
@@ -136,6 +190,56 @@
          } else {
              this.channel.eventLoop().execute(() -> this.channel.flush());
          }
+     }
+ 
++    // Weft start - tape
++    /** Null until the server sends something to several players at once. */
++    @Nullable
++    public volatile weft.net.TapeConnection weft$tape;
++    /** On the event loop: how many packets came from there. */
++    public int weft$sentByLoop;
++    private int weft$sentByLoopBefore;
++
++    /** After something was added to the queue. */
++    private void weft$queued() {
++        final weft.net.TapeConnection tape = this.weft$tape;
++        if (tape != null) tape.block();
++    }
++    // Weft end - tape
++
++    // Weft start - flush rule between ticks
++    /** Main thread only, see {@link weft.net.News}. */
++    public boolean weft$hasNews;
++
++    /** Main thread: flushes, but the event loop that is returned may have to be woken up. */
++    @Nullable
++    public io.netty.channel.EventLoop weft$flushNews() {
++        if (!this.isConnected()) {
++            return null;
++        }
++        return this.weft$lazySend.flush(this.channel, () -> this.channel.flush());
++    }
++    // Weft end - flush rule between ticks
++
+     // Paper start - Optimize network: Rewrite this to be safer if ran off main thread
+     private boolean flushQueue() {
+         if (!this.isConnected()) {
+@@ -551,6 +_,7 @@
+ 
+     private boolean processQueue() {
+         if (this.pendingActions.isEmpty()) {
++            if (this.weft$tape != null) this.weft$tape.unblock(); // Weft - tape
+             return true;
+         }
+ 
+@@ -581,6 +_,7 @@
+                 queued.accept(this);
+             }
+         }
++        if (this.weft$tape != null) this.weft$tape.unblock(); // Weft - tape
+         return true;
+     }
+     // Paper end - Optimize network
 @@ -600,7 +_,7 @@
              // Paper start - Buffer joins to world
              if (!(this.packetListener instanceof net.minecraft.server.network.ServerLoginPacketListenerImpl loginPacketListener)
@@ -145,3 +249,24 @@
              // Paper start - detailed watchdog information
              net.minecraft.network.protocol.PacketUtils.packetProcessing.push(this.packetListener);
              try {
+@@ -629,6 +_,11 @@
+     }
+ 
+     protected void tickSecond() {
++        // Weft start - tape
++        final int weftSent = this.weft$sentByLoop;
++        this.sentPackets += weftSent - this.weft$sentByLoopBefore;
++        this.weft$sentByLoopBefore = weftSent;
++        // Weft end - tape
+         this.averageSentPackets = Mth.lerp(0.75F, (float)this.sentPackets, this.averageSentPackets);
+         this.averageReceivedPackets = Mth.lerp(0.75F, (float)this.receivedPackets, this.averageReceivedPackets);
+         this.sentPackets = 0;
+@@ -744,7 +_,7 @@
+     }
+ 
+     private static ChannelOutboundHandler createFrameEncoder(boolean memoryOnly) {
+-        return (ChannelOutboundHandler)(memoryOnly ? new LocalFrameEncoder() : new Varint21LengthFieldPrepender());
++        return (ChannelOutboundHandler)(memoryOnly ? new LocalFrameEncoder() : Varint21LengthFieldPrepender.weft$create()); // Weft - collect packets until they are flushed
+     }
+ 
+     private static ChannelInboundHandler createFrameDecoder(@Nullable BandwidthDebugMonitor bandwithDebugMonitor, boolean memoryOnly) {

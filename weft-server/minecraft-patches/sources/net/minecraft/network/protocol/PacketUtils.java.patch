@@ -1,0 +1,38 @@
+--- a/net/minecraft/network/protocol/PacketUtils.java
++++ b/net/minecraft/network/protocol/PacketUtils.java
+@@ -20,7 +_,14 @@
+ 
+     public static <T extends PacketListener> void ensureRunningOnSameThread(Packet<T> packet, T processor, BlockableEventLoop<?> executor) throws RunningOnDifferentThreadException {
+         if (!executor.isSameThread()) {
+-            executor.executeIfPossible(() -> {
++            // Weft start - count client ticks, wake the main thread once
++            final net.minecraft.server.network.ServerGamePacketListenerImpl weftPlayer = processor instanceof net.minecraft.server.network.ServerGamePacketListenerImpl listener ? listener : null;
++            final int weftTicks = weftPlayer == null ? 0 : weftPlayer.weft$clientTicks.before();
++            final boolean weftSoon = weft.net.MainWaker.SWITCH.on() && executor instanceof net.minecraft.server.MinecraftServer && weft.net.MainWaker.mayWait(packet);
++            final Runnable weftTask = () -> {
++                if (weftSoon) weft.net.MainWaker.handledMove();
++                if (weftPlayer != null) weftPlayer.weft$clientTicks(weftPlayer.weft$clientTicks.until(weftTicks));
++                // Weft end - count client ticks, wake the main thread once
+                 packetProcessing.push(processor); // Paper - detailed watchdog information
+                 try { // Paper - detailed watchdog information
+                 if (processor instanceof net.minecraft.server.network.ServerCommonPacketListenerImpl serverCommonPacketListener && serverCommonPacketListener.processedDisconnect) return; // Paper - Don't handle sync packets for kicked players
+@@ -41,9 +_,18 @@
+                 } finally {
+                     totalMainThreadPacketsProcessed.getAndIncrement();
+                     packetProcessing.pop();
++                    if (weftPlayer != null) weftPlayer.weft$clientTicks.handled(); // Weft - count client ticks
+                 }
+                 // Paper end - detailed watchdog information
+-            });
++            // Weft start - count client ticks, wake the main thread once
++            };
++            if (weftSoon) {
++                ((net.minecraft.server.MinecraftServer) executor).weft$executeSoon(weftTask);
++            } else {
++                executor.executeIfPossible(weftTask);
++            }
++            if (weftPlayer != null) weftPlayer.weft$clientTicks.sent();
++            // Weft end - count client ticks, wake the main thread once
+             throw RunningOnDifferentThreadException.RUNNING_ON_DIFFERENT_THREAD;
+         }
+     }

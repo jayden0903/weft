@@ -76,11 +76,12 @@
      protected void removeEntity(Entity entity) {
          org.spigotmc.AsyncCatcher.catchOp("entity untrack"); // Spigot
          if (entity instanceof ServerPlayer serverPlayer) {
-@@ -936,24 +_,38 @@
+@@ -936,24 +_,40 @@
          ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null); // Paper - optimise entity tracker
      }
  
-+    public final weft.net.ViewTracker weft$view = new weft.net.ViewTracker(); // Weft - skip unchanged viewers
++    public final weft.net.PlayerNumbers weft$numbers = new weft.net.PlayerNumbers(); // Weft - audiences, tape
++    public final weft.net.ViewTracker weft$view = new weft.net.ViewTracker(this.weft$numbers); // Weft - skip unchanged viewers
 +    private final weft.net.IdleScan weft$idleScan = new weft.net.IdleScan(); // Weft - skip idle entities
 +    public final weft.net.ChunkShare weft$chunkShare = new weft.net.ChunkShare(); // Weft - share chunk data between players
 +
@@ -90,6 +91,7 @@
  
          final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = entityLookup.trackerEntities;
          final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
++        this.weft$numbers.begin(); // Weft - audiences, tape
 +        if (weft.net.ViewTracker.enabled()) this.weft$view.begin(this.level); // Weft - skip unchanged viewers
 +        this.weft$chunkShare.tick(); // Weft - share chunk data between players
 +        final boolean weftIdle = weft.net.IdleTracking.SWITCH.on(); // Weft - skip idle entities
@@ -140,7 +142,7 @@
 +                return;
 +            }
 +            // Weft start - skip unchanged viewers
-+            final weft.net.ViewTracker weftView = ChunkMap.this.weft$view;
++            final weft.net.ViewTracker weftView = this.weft$view();
 +            if (weft.net.ChunkAudience.SWITCH.on() && this.weft$tickAudience(chunk, weftView)) return; // audiences
 +            if (weft.net.ViewTracker.SWITCH.on() && chunk == this.lastTrackedChunk
 +                && this.weft$unchanged(this.entity, this.seenBy, chunk, weftView)) {
@@ -158,7 +160,24 @@
                  return;
              }
  
-@@ -1122,7 +_,112 @@
+@@ -1108,10 +_,16 @@
+ 
+             final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
+ 
++            // Weft start - tape
++            final boolean weftShare = this.weft$collectNewViewers();
++            // Weft end - tape
+             for (int i = 0, len = players.size(); i < len; ++i) {
+                 final ServerPlayer player = playersRaw[i];
+                 this.updatePlayer(player);
+             }
++            // Weft start - tape
++            if (weftShare) this.weft$pairNewViewers();
++            // Weft end - tape
+ 
+             if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
+                 // need to purge any players possible not in the chunk list
+@@ -1122,7 +_,119 @@
                      }
                  }
              }
@@ -201,12 +220,14 @@
 +            if (weft.net.ViewTracker.any(different)) {
 +                // the order of the list, events can show it
 +                final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
++                final boolean share = this.weft$collectNewViewers(); // tape
 +                for (int i = 0, len = players.size(); i < len; ++i) {
 +                    final ServerPlayer player = playersRaw[i];
 +                    if (view.contains(different, player) || weft.MainEpoch.now() != mainEpoch) { // a listener may have changed what the others see
 +                        this.updatePlayer(player);
 +                    }
 +                }
++                if (share) this.weft$pairNewViewers(); // tape
 +                if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
 +                    // need to purge any players possible not in the chunk list
 +                    for (final ServerPlayerConnection conn : new java.util.ArrayList<>(this.seenBy)) {
@@ -222,10 +243,15 @@
 +            return true;
 +        }
 +
++        /** What knows about the players of the area in which the entity is. */
++        private weft.net.ViewTracker weft$view() {
++            return ChunkMap.this.weft$view;
++        }
++
 +        /** The viewers by number, for a packet that goes to all of them. Null if it has to be sent to each of seenBy. */
 +        @Nullable
 +        public weft.net.Audience weft$audience() {
-+            return weft.net.ViewTracker.enabled() ? this.weft$audience(this.seenBy, ChunkMap.this.weft$view) : null;
++            return weft.net.ViewTracker.enabled() && weft.area.Here.runs(this.entity) ? this.weft$audience(this.seenBy, this.weft$view()) : null;
 +        }
 +        // Weft end - audiences
 +
@@ -282,16 +308,80 @@
              this.entity = entity;
              this.range = range;
              this.lastSectionPos = SectionPos.of(entity);
-@@ -1183,6 +_,9 @@
+@@ -1183,11 +_,73 @@
          }
  
          public void broadcast(Packet<?> packet) {
 +            if (weft.Weft.VERIFY) this.weft$countBroadcast(); // Weft - skip idle entities
++            // Weft start - tape
++            if (weft.net.Tape.SWITCH.on()) {
++                final weft.net.Tape tape = weft.net.Tape.here();
++                if (tape != null && tape.broadcast(ChunkMap.this.weft$numbers, packet, this.weft$audience())) return;
++            } else
++            // Weft end - tape
 +            if (weft.net.TrackerBatch.broadcast(packet, this.seenBy)) return; // Weft - one task per player for tracker packets
 +            if (weft.net.SeenBySet.send(packet, this.seenBy)) return; // Weft - skip idle entities
              for (ServerPlayerConnection serverPlayerConnection : this.seenBy) {
                  serverPlayerConnection.send(packet);
              }
+         }
+ 
++        // Weft start - tape
++        private static final weft.Switch PAIRS = weft.Switch.of("sharedpairs", true);
++        @javax.annotation.Nullable
++        private java.util.ArrayList<ServerPlayer> weft$newViewers;
++
++        /** From now on {@link #updatePlayer} only notes who sees the entity for the first time. False if everyone has to be sent the entity on his own. */
++        private boolean weft$collectNewViewers() {
++            final weft.area.Here here = weft.area.Here.now();
++            if (!PAIRS.on() || !weft.net.Tape.SWITCH.on() || !this.weft$isPlain() || !here.newViewers.isEmpty()
++                || this.serverEntity.getClass() != ServerEntity.class // a plugin may have put its own there
++                || io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length != 0
++                || io.papermc.paper.event.player.PlayerUntrackEntityEvent.getHandlerList().getRegisteredListeners().length != 0) { // would run before the new viewers know the entity
++                return false;
++            }
++            this.weft$newViewers = here.newViewers;
++            return true;
++        }
++
++        private void weft$pairNewViewers() {
++            final java.util.ArrayList<ServerPlayer> found = this.weft$newViewers;
++            this.weft$newViewers = null;
++            if (!found.isEmpty()) {
++                final java.util.List<ServerPlayer> players = java.util.List.copyOf(found);
++                found.clear();
++                this.serverEntity.weft$addPairing(players, ChunkMap.this.weft$numbers);
++            }
++        }
++
++        @Override
++        public boolean weft$move(final int kind, final int x, final int y, final int z, final byte yRot, final byte xRot, final boolean onGround) {
++            if (!weft.net.Tape.SWITCH.on() || !this.weft$isPlain()) return false;
++            if (!this.seenBy.isEmpty()) {
++                final weft.net.Tape tape = weft.net.Tape.here();
++                final weft.net.Audience audience = tape == null ? null : this.weft$audience();
++                if (audience == null || !tape.move(ChunkMap.this.weft$numbers, audience, kind, this.entity.getId(), x, y, z, yRot, xRot, onGround)) return false;
++            }
++            if (weft.Weft.VERIFY) this.weft$countBroadcast(); // Weft - skip idle entities
++            return true;
++        }
++
++        @Override
++        public boolean weft$sync(final Entity entity) {
++            if (!weft.net.Tape.SWITCH.on() || !this.weft$isPlain()) return false;
++            if (!this.seenBy.isEmpty()) {
++                final weft.net.Tape tape = weft.net.Tape.here();
++                final weft.net.Audience audience = tape == null ? null : this.weft$audience();
++                if (audience == null || !tape.sync(ChunkMap.this.weft$numbers, audience, entity.getId(), entity.trackingPosition(), entity.getDeltaMovement(), entity.getYRot(), entity.getXRot(), entity.onGround())) return false;
++            }
++            if (weft.Weft.VERIFY) this.weft$countBroadcast(); // Weft - skip idle entities
++            return true;
++        }
++        // Weft end - tape
++
+         public void broadcastAndSend(Packet<?> packet) {
+             this.broadcast(packet);
+             if (this.entity instanceof ServerPlayer) {
 @@ -1232,7 +_,7 @@
                  flag = flag && this.entity.broadcastToPlayer(player) && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x, this.entity.chunkPosition().z);
                  // Paper end - Configurable entity tracking range by Y
@@ -301,3 +391,23 @@
                      flag = false;
                  }
                  // CraftBukkit end
+@@ -1240,6 +_,7 @@
+                     if (this.seenBy.add(player.connection)) {
+                         // Paper start - entity tracking events
+                         if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
++                        if (this.weft$newViewers != null) this.weft$newViewers.add(player); else // Weft - tape
+                         this.serverEntity.addPairing(player);
+                         }
+                         // Paper end - entity tracking events
+@@ -1277,9 +_,11 @@
+         }
+ 
+         public void updatePlayers(List<ServerPlayer> playersList) {
++            final boolean weftShare = playersList.size() > 1 && this.weft$collectNewViewers(); // Weft - tape
+             for (ServerPlayer serverPlayer : playersList) {
+                 this.updatePlayer(serverPlayer);
+             }
++            if (weftShare) this.weft$pairNewViewers(); // Weft - tape
+         }
+     }
+ }

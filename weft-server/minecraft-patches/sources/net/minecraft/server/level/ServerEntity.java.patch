@@ -89,3 +89,149 @@
                  }
              }
  
+@@ -144,7 +_,7 @@
+             boolean flag = Math.abs(b - this.lastSentYRot) >= 1 || Math.abs(b1 - this.lastSentXRot) >= 1;
+             if (this.entity.isPassenger()) {
+                 if (flag) {
+-                    this.broadcast.accept(new ClientboundMoveEntityPacket.Rot(this.entity.getId(), b, b1, this.entity.onGround()));
++                    this.weft$move(weft.net.Tape.ROT, 0, 0, 0, b, b1, this.entity.onGround()); // Weft - tape
+                     this.lastSentYRot = b;
+                     this.lastSentXRot = b1;
+                 }
+@@ -165,7 +_,7 @@
+                 double vec3_dz = vec3.z - base.z;
+                 boolean flag1 = (vec3_dx * vec3_dx + vec3_dy * vec3_dy + vec3_dz * vec3_dz) >= 7.62939453125E-6D;
+                 // Paper end - reduce allocation of Vec3D here
+-                Packet<?> packet = null;
++                int weftPacket = -1; // Weft - tape
+                 boolean flag2 = flag1 || this.tickCount % 60 == 0;
+                 boolean flag3 = false;
+                 boolean flag4 = false;
+@@ -176,19 +_,19 @@
+                 if (this.forceStateResync || flag5 || this.teleportDelay > 400 || this.wasRiding || this.wasOnGround != this.entity.onGround()) { // Paper - fix desync when a player is added to the tracker
+                     this.wasOnGround = this.entity.onGround();
+                     this.teleportDelay = 0;
+-                    packet = ClientboundEntityPositionSyncPacket.of(this.entity);
++                    weftPacket = weft.net.Tape.SYNC; // Weft - tape
+                     flag3 = true;
+                     flag4 = true;
+                 } else if ((!flag2 || !flag) && !(this.entity instanceof AbstractArrow)) {
+                     if (flag2) {
+-                        packet = new ClientboundMoveEntityPacket.Pos(this.entity.getId(), (short)l, (short)l1, (short)l2, this.entity.onGround());
++                        weftPacket = weft.net.Tape.POS; // Weft - tape
+                         flag3 = true;
+                     } else if (flag) {
+-                        packet = new ClientboundMoveEntityPacket.Rot(this.entity.getId(), b, b1, this.entity.onGround());
++                        weftPacket = weft.net.Tape.ROT; // Weft - tape
+                         flag4 = true;
+                     }
+                 } else {
+-                    packet = new ClientboundMoveEntityPacket.PosRot(this.entity.getId(), (short)l, (short)l1, (short)l2, b, b1, this.entity.onGround());
++                    weftPacket = weft.net.Tape.POS_ROT; // Weft - tape
+                     flag3 = true;
+                     flag4 = true;
+                 }
+@@ -209,14 +_,19 @@
+                                     )
+                                 );
+                         } else {
+-                            this.broadcast.accept(new ClientboundSetEntityMotionPacket(this.entity.getId(), this.lastSentMovement));
++                            this.weft$motion(this.lastSentMovement); // Weft - tape
+                         }
+                     }
+                 }
+ 
+-                if (packet != null) {
+-                    this.broadcast.accept(packet);
++                // Weft start - tape
++                if (weftPacket == weft.net.Tape.SYNC) {
++                    if (this.weft$tracker == null || !this.weft$tracker.weft$sync(this.entity)) this.broadcast.accept(ClientboundEntityPositionSyncPacket.of(this.entity));
++                    else if (weft.Weft.VERIFY) weft.net.Tape.here().verifyLast(ClientboundEntityPositionSyncPacket.of(this.entity), this.trackedPlayers);
++                } else if (weftPacket >= 0) {
++                    this.weft$move(weftPacket, (short)l, (short)l1, (short)l2, b, b1, this.entity.onGround());
+                 }
++                // Weft end - tape
+ 
+                 this.sendDirtyEntityData();
+                 if (flag3) {
+@@ -233,7 +_,7 @@
+ 
+             byte b2 = Mth.packDegrees(this.entity.getYHeadRot());
+             if (Math.abs(b2 - this.lastSentYHeadRot) >= 1) {
+-                this.broadcast.accept(new ClientboundRotateHeadPacket(this.entity, b2));
++                this.weft$move(weft.net.Tape.HEAD_ROT, 0, 0, 0, b2, (byte)0, false); // Weft - tape
+                 this.lastSentYHeadRot = b2;
+             }
+ 
+@@ -267,6 +_,36 @@
+         }
+     }
+ 
++    // Weft start - tape
++    /** Broadcasts the packet. For the tracker's own entities no object is made of it, only its bytes. */
++    private void weft$move(final int kind, final int x, final int y, final int z, final byte yRot, final byte xRot, final boolean onGround) {
++        final boolean written = this.weft$tracker != null && this.weft$tracker.weft$move(kind, x, y, z, yRot, xRot, onGround);
++        if (written && !weft.Weft.VERIFY) {
++            return;
++        }
++        final int id = this.entity.getId();
++        final Packet<?> packet = switch (kind) {
++            case weft.net.Tape.POS -> new ClientboundMoveEntityPacket.Pos(id, (short)x, (short)y, (short)z, onGround);
++            case weft.net.Tape.ROT -> new ClientboundMoveEntityPacket.Rot(id, yRot, xRot, onGround);
++            case weft.net.Tape.POS_ROT -> new ClientboundMoveEntityPacket.PosRot(id, (short)x, (short)y, (short)z, yRot, xRot, onGround);
++            case weft.net.Tape.HEAD_ROT -> new ClientboundRotateHeadPacket(this.entity, yRot);
++            case weft.net.Tape.MOTION -> new ClientboundSetEntityMotionPacket(id, this.lastSentMovement);
++            default -> throw new IllegalArgumentException();
++        };
++        if (written) {
++            weft.net.Tape.here().verifyLast(packet, this.trackedPlayers);
++        } else {
++            this.broadcast.accept(packet);
++        }
++    }
++
++    private void weft$motion(final Vec3 movement) {
++        // like the packet
++        this.weft$move(weft.net.Tape.MOTION, (int)(Mth.clamp(movement.x, -3.9, 3.9) * 8000.0), (int)(Mth.clamp(movement.y, -3.9, 3.9) * 8000.0),
++            (int)(Mth.clamp(movement.z, -3.9, 3.9) * 8000.0), (byte)0, (byte)0, false);
++    }
++    // Weft end - tape
++
+     private void handleMinecartPosRot(NewMinecartBehavior behavior, byte yRot, byte xRot, boolean dirty) {
+         this.sendDirtyEntityData();
+         if (behavior.lerpSteps.isEmpty()) {
+@@ -306,6 +_,34 @@
+         this.entity.stopSeenByPlayer(player);
+         player.connection.send(new ClientboundRemoveEntitiesPacket(this.entity.getId()));
+     }
++
++    // Weft start - tape
++    /** {@link #addPairing} for several players at once. */
++    public void weft$addPairing(final List<ServerPlayer> newPlayers, final weft.net.PlayerNumbers numbers) {
++        // A plugin that sees the packet objects may give every player something else, so such a player needs his own.
++        final List<ServerPlayer> players = new ArrayList<>(newPlayers.size());
++        for (final ServerPlayer player : newPlayers) {
++            if (weft.net.TapeConnection.takesBytes(player.connection.connection)) {
++                players.add(player);
++            } else {
++                this.addPairing(player);
++            }
++        }
++        if (players.size() > 1) {
++            final List<Packet<? super ClientGamePacketListener>> list = new ArrayList<>();
++            this.sendPairingData(players.get(0), list::add); // the same for all of them, nobody sees himself
++            if (weft.net.Tape.here().broadcast(numbers, new ClientboundBundlePacket(list), numbers.audience(players), true)) {
++                for (final ServerPlayer player : players) {
++                    this.entity.startSeenByPlayer(player);
++                }
++                return;
++            }
++        }
++        for (final ServerPlayer player : players) {
++            this.addPairing(player);
++        }
++    }
++    // Weft end - tape
+ 
+     public void addPairing(ServerPlayer player) {
+         List<Packet<? super ClientGamePacketListener>> list = new ArrayList<>();

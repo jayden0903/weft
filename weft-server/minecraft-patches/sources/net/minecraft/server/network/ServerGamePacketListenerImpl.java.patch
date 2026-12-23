@@ -122,6 +122,14 @@
          org.spigotmc.AsyncCatcher.catchOp("teleport"); // Paper
          // Paper start - Prevent teleporting dead entities
          if (this.player.isRemoved()) {
+@@ -2078,6 +_,7 @@
+             return;
+         } else {
+             this.processedDisconnect = true;
++            if (this.connection.weft$tape != null) this.connection.weft$tape.close(); // Weft - tape
+         }
+         // CraftBukkit end
+         LOGGER.info("{} lost connection: {}", this.player.getName().getString(), details.reason().getString());
 @@ -2385,7 +_,7 @@
              // Do nothing, this is coming from a plugin
              // Paper start
@@ -156,3 +164,36 @@
              if (!this.recipeSpamPackets.isIncrementAndUnderThreshold()) {
                  this.disconnectAsync(net.minecraft.network.chat.Component.translatable("disconnect.spam"), org.bukkit.event.player.PlayerKickEvent.Cause.SPAM); // Paper - kick event cause // Paper - add proper async disconnect
                  return;
+@@ -3608,6 +_,11 @@
+ 
+     @Override
+     public void handleClientTickEnd(ServerboundClientTickEndPacket packet) {
++        // Weft start - count client ticks
++        if (this.getClass() == ServerGamePacketListenerImpl.class && !this.server.isSameThread() && this.weft$clientTicks.count()) {
++            return;
++        }
++        // Weft end - count client ticks
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.serverLevel());
+         this.tickEndEvent.callEvent(); // Paper - add client tick end event
+         if (!this.receivedMovementThisTick) {
+@@ -3616,6 +_,20 @@
+ 
+         this.receivedMovementThisTick = false;
+     }
++
++    // Weft start - count client ticks
++    public final weft.net.ClientTicks weft$clientTicks = new weft.net.ClientTicks();
++
++    /** Main thread: what {@link #handleClientTickEnd} does if nobody listens to the event. */
++    public void weft$clientTicks(final int ended) {
++        if (ended != 0) {
++            if (!this.receivedMovementThisTick || ended > 1) {
++                this.player.weft$setKnownMovement(Vec3.ZERO);
++            }
++            this.receivedMovementThisTick = false;
++        }
++    }
++    // Weft end - count client ticks
+ 
+     private void handlePlayerKnownMovement(Vec3 movement) {
+         if (movement.lengthSqr() > 1.0E-5F) {

@@ -1,0 +1,10 @@
+--- a/net/minecraft/server/level/ChunkHolder.java
++++ b/net/minecraft/server/level/ChunkHolder.java
+@@ -339,6 +_,7 @@
+     }
+ 
+     private void broadcast(List<ServerPlayer> players, Packet<?> packet) {
++        if (players.size() > 1 && weft.net.Tape.SWITCH.on() && weft.net.Tape.here() instanceof weft.net.Tape tape && tape.broadcast(players, packet)) return; // Weft - tape
+         players.forEach(player -> player.connection.send(packet));
+     }
+ 

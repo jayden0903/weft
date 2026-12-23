@@ -56,14 +56,16 @@
                  continue;
              }
              ((ServerPlayer) this.players.get(i)).connection.send(packet);
-@@ -1046,6 +_,18 @@
+@@ -1046,6 +_,21 @@
      }
  
      public void broadcast(@Nullable Player except, double x, double y, double z, double radius, ResourceKey<Level> dimension, Packet<?> packet) {
 +        // Weft start - receivers by place
 +        final ServerLevel weftLevel = weft.entity.PlayerIndex.RECEIVERS.on() && this.players instanceof weft.entity.OnlinePlayers ? this.server.getLevel(dimension) : null;
 +        final ServerPlayer[] receivers = weftLevel == null ? null : weftLevel.weft$receivers((weft.entity.OnlinePlayers)this.players, x, y, z, radius);
++        final weft.net.Tape weftTape = weft.net.Tape.SWITCH.on() ? weft.net.Tape.here() : null; // Weft - tape
 +        if (receivers != null) {
++            if (receivers.length > 1 && weftTape != null && weftTape.broadcast(weftLevel, receivers, except, packet)) return; // Weft - tape
 +            for (final ServerPlayer receiver : receivers) {
 +                if (receiver != except && (except == null || receiver.weft$canSee(except))) {
 +                    receiver.connection.send(packet);
@@ -72,6 +74,7 @@
 +            return;
 +        }
 +        // Weft end - receivers by place
++        if (weftTape != null && weftTape.broadcast(this.players, except, x, y, z, radius, dimension, packet)) return; // Weft - tape
          for (int i = 0; i < this.players.size(); i++) {
              ServerPlayer serverPlayer = this.players.get(i);
              // CraftBukkit start - Test if player receiving packet can see the source of the packet

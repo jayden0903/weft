@@ -4,6 +4,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
 import java.util.Arrays;
 import javax.annotation.Nullable;
 import net.minecraft.network.VarInt;
@@ -33,16 +34,37 @@ public final class SharedFrame {
 
     /** On the event loop. Null if the packet has to take the normal path. */
     @Nullable
-    ChannelFuture write(final Channel channel, final StockPipeline pipeline) throws Exception {
+    private byte[] bytes(final Channel channel, final StockPipeline pipeline) throws Exception {
         final int threshold = pipeline.threshold();
         Encoded encoded = this.encoded;
         if (encoded == null || encoded.threshold != threshold) {
             encoded = this.encoded = new Encoded(threshold, encode(channel, pipeline, threshold, this.packet));
         }
-        final byte[] bytes = encoded.bytes;
-        if (bytes == TOO_LARGE) {
+        return encoded.bytes == TOO_LARGE ? null : encoded.bytes;
+    }
+
+    /** On the event loop. False if the packet has to take the normal path. */
+    boolean send(final Channel channel, final StockPipeline pipeline) throws Exception {
+        final byte[] bytes = this.bytes(channel, pipeline);
+        if (bytes == null) {
+            return false;
+        }
+        if (WriteCollector.isSmall(bytes.length) && pipeline.collector().begin(pipeline.prepender())) {
+            pipeline.collector().writeFrames(pipeline.prepender(), bytes, 0, bytes.length, 1);
+        } else {
+            this.write(channel, pipeline).addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+        }
+        return true;
+    }
+
+    /** On the event loop. Null if the packet has to take the normal path. */
+    @Nullable
+    ChannelFuture write(final Channel channel, final StockPipeline pipeline) throws Exception {
+        final byte[] bytes = this.bytes(channel, pipeline);
+        if (bytes == null) {
             return null;
         }
+        pipeline.collector().handOver(pipeline.prepender());
         // Encryption works in place, so every connection needs its own buffer.
         return pipeline.prepender().write(channel.alloc().directBuffer(bytes.length).writeBytes(bytes));
     }

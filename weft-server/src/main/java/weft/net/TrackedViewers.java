@@ -15,6 +15,8 @@ import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.jspecify.annotations.Nullable;
 import weft.MainEpoch;
 import weft.entity.ClassInfo;
+import weft.Verify;
+import weft.Weft;
 
 /**
  * The part of a {@link ChunkMap.TrackedEntity} that remembers how safe its viewers are: the margin is the smallest
@@ -184,7 +186,7 @@ public abstract class TrackedViewers {
                 || this.weft$stamp != 0 && this.weft$stamp == view.stamp - 1 && range.isSame(this.weft$bits, this.weft$x, this.weft$z, view))
             // Whether it is hidden from somebody does not matter: that is the same as last time.
             && entity.visibleByDefault == this.weft$visible && (!view.anyAsked || entity.getUUID() == this.weft$uuid)
-            && (!(entity instanceof final ServerPlayer player) || player.weft$viewerState.numbering == view && player.weft$viewerState.scan == view.scan)) {
+            && (!(entity instanceof final ServerPlayer player) || player.weft$viewerState.owner == view && player.weft$viewerState.scan == view.scan)) {
             this.weft$stamp = view.stamp;
             return true;
         }
@@ -259,7 +261,7 @@ public abstract class TrackedViewers {
         }
         this.weft$audience = null;
         this.weft$layout = view.layout;
-        return this.weft$counted = view.numbers(seenBy, this.weft$bits);
+        return this.weft$counted = view.numbers.numbers(seenBy, this.weft$bits);
     }
 
     /** See {@link IdleScan#prepare}. */
@@ -290,8 +292,8 @@ public abstract class TrackedViewers {
             different[word] = range.inRange(word, x, z, view);
         }
         if (entity instanceof final ServerPlayer player) {
-            final int own = view.number(player);
-            if (own >= 0) {
+            final int own = view.numbers.number(player);
+            if (own >= 0 && own >> 6 < words) {
                 different[own >> 6] &= ~(1L << own);
             }
             final boolean ownCamera = player.getCamera() == player;
@@ -315,8 +317,8 @@ public abstract class TrackedViewers {
                     different[word] = asked; // the others have not been shown anything
                 }
                 for (long left = asked; left != 0L; left &= left - 1L) {
-                    final ServerPlayer viewer = view.player((word << 6) + Long.numberOfTrailingZeros(left));
-                    if (!viewer.getBukkitEntity().canSee(entity.getBukkitEntity())) {
+                    final ServerPlayer viewer = view.numbers.player((word << 6) + Long.numberOfTrailingZeros(left));
+                    if (viewer == null || !viewer.getBukkitEntity().canSee(entity.getBukkitEntity())) {
                         different[word] &= ~(left & -left);
                     }
                 }
@@ -343,7 +345,7 @@ public abstract class TrackedViewers {
         if (known) {
             long any = 0L;
             int size = 0;
-            final ServerPlayerConnection[] connections = view.connections();
+            final ServerPlayerConnection[] connections = view.numbers.connections();
             for (int word = 0; word < different.length; ++word) {
                 any |= different[word];
                 for (long left = different[word]; left != 0L; left &= left - 1L) {
@@ -384,6 +386,10 @@ public abstract class TrackedViewers {
             return null;
         }
         if (this.weft$audience != null && this.weft$layout == view.layout) {
+            if (Weft.VERIFY) {
+                final Audience known = this.weft$audience;
+                Verify.check("tape.audience", view.numbers.areAll(known, seenBy), () -> "kept " + known.size() + " viewers, there are " + seenBy.size());
+            }
             return this.weft$audience;
         }
         if (!this.weft$count(seenBy, view)) {
@@ -395,6 +401,20 @@ public abstract class TrackedViewers {
             range.audience = audience;
         }
         return this.weft$audience = audience;
+    }
+
+    /**
+     * Sends one of the packets of an entity that moves, see {@link Tape#move}.
+     *
+     * @return false if the caller has to make a packet and send it
+     */
+    public boolean weft$move(final int kind, final int x, final int y, final int z, final byte yRot, final byte xRot, final boolean onGround) {
+        return false;
+    }
+
+    /** The same for the packet with everything in it. */
+    public boolean weft$sync(final Entity entity) {
+        return false;
     }
 
     /**
@@ -451,6 +471,9 @@ public abstract class TrackedViewers {
         final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
         for (int i = 0, len = players.size(); i < len; ++i) {
             final ServerPlayer player = playersRaw[i];
+            if (player.weft$viewerState.owner != view) {
+                return; // he belongs to another area, nobody would tell this one what he does
+            }
             if (player == entity || player.moonrise$getChunkLoader() == null) {
                 continue;
             }

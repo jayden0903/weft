@@ -3,14 +3,11 @@ package weft.net;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelOutboundHandler;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
-import io.netty.handler.flow.FlowControlHandler;
-import io.netty.handler.flush.FlushConsolidationHandler;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 import io.netty.util.concurrent.SingleThreadEventExecutor;
-import java.util.Map;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.network.CipherEncoder;
 import net.minecraft.network.CompressionEncoder;
@@ -18,22 +15,71 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.PacketBundleUnpacker;
 import net.minecraft.network.PacketEncoder;
+import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.RateKickingConnection;
 import net.minecraft.network.Varint21LengthFieldPrepender;
 import net.minecraft.util.profiling.jfr.JvmProfiler;
 
 /**
- * Whether a connection still is what the server built, or a plugin has put something of its own into it. Fast paths that
- * write finished bytes go past the handlers that turn packets into bytes. That is only the same as before if nobody
- * else listens there.
+ * Who sees what the server sends to one connection: only what the server built, or also something that a plugin has put
+ * into the pipeline. Fast paths that write finished bytes go past the handlers that turn packets into bytes. That is only
+ * the same as before if nobody else listens there.
  *
- * @param prepender  adds the length, everything written from here on is encrypted and flushed as usual
- * @param compressor null if packets are not compressed
+ * <p>On the event loop only. It is kept until the pipeline changes, see {@link #of}.</p>
  */
-public record StockPipeline(PacketEncoder<?> encoder, ChannelHandlerContext prepender, @Nullable CompressionEncoder compressor, @Nullable ChannelHandlerContext compressorContext) {
+public final class StockPipeline {
 
-    /** For benchmarks only: names of handlers to go past although they would see less than before. */
-    private static final Set<String> IGNORED = Set.of(System.getProperty("weft.net.ignoreHandlers", "").split(","));
+    private final ChannelHandlerContext[] contexts; // from the socket to the packets, to notice a change
+    private final ProtocolInfo<?> protocol;
+
+    private ChannelHandlerContext prepender;
+    private CompressionEncoder compressor;
+    private ChannelHandlerContext compressorContext;
+    private PacketEncoder<?> encoder;
+    private ChannelHandlerContext encoderContext;
+    private boolean known = true; // the server's handlers are there, in the server's order
+    private boolean foreignWire; // somebody else sees finished frames
+    private boolean foreignFrames; // somebody else sees the bytes of every packet
+    private boolean foreignPackets; // somebody else sees the packets
+
+    private StockPipeline(final Connection connection, final ChannelHandlerContext[] contexts) {
+        this.contexts = contexts;
+        this.protocol = connection.weft$playProtocol;
+        PacketBundleUnpacker unpacker = null;
+        for (final ChannelHandlerContext context : contexts) {
+            final ChannelHandler handler = context.handler();
+            final Class<?> type = handler.getClass();
+            if (!Handlers.seesWrites(handler) || Handlers.isIgnored(context.name())) {
+                continue;
+            }
+            if (this.prepender == null) {
+                if (type == Varint21LengthFieldPrepender.class && ((Varint21LengthFieldPrepender) handler).weft$collector() != null) { // not one that a plugin has made
+                    this.prepender = context;
+                } else if (type != ReadTimeoutHandler.class && type != CipherEncoder.class) {
+                    this.foreignWire = true;
+                }
+            } else if (this.encoder == null) {
+                if (type == PacketEncoder.class) {
+                    this.encoder = (PacketEncoder<?>) handler;
+                    this.encoderContext = context;
+                } else if (type == CompressionEncoder.class && this.compressor == null && !this.foreignFrames) {
+                    this.compressor = (CompressionEncoder) handler;
+                    this.compressorContext = context;
+                } else {
+                    this.foreignFrames = true;
+                }
+            } else if (type == PacketBundleUnpacker.class && unpacker == null) {
+                unpacker = (PacketBundleUnpacker) handler;
+            } else if (!isHackfix(type)) {
+                this.foreignPackets = true;
+            }
+        }
+        // The server's own classes may have been given a codec that is not the server's.
+        if (this.encoder == null || this.encoder.weft$protocolInfo() != this.protocol || this.protocol.id() != ConnectionProtocol.PLAY
+            || unpacker != null && unpacker.weft$bundlerInfo() != this.protocol.bundlerInfo()) {
+            this.known = false;
+        }
+    }
 
     /**
      * Whether the channel and its event loop are Netty's own. ProtocolLib replaces {@code Connection.channel} by a proxy
@@ -48,72 +94,107 @@ public record StockPipeline(PacketEncoder<?> encoder, ChannelHandlerContext prep
         return connection.getClass() == Connection.class || connection.getClass() == RateKickingConnection.class;
     }
 
+    private static final ClassValue<Boolean> NETTY = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(final Class<?> type) {
+            return type.getClassLoader() == Channel.class.getClassLoader() && type.getName().startsWith("io.netty.channel.");
+        }
+    };
+
     private static boolean isNetty(final Class<?> type) {
-        return type.getClassLoader() == Channel.class.getClassLoader() && type.getName().startsWith("io.netty.channel.");
+        return NETTY.get(type);
     }
 
     /**
      * On the event loop of the channel.
      *
      * @param channel of the connection
+     * @return null if the connection is not in the play phase or its pipeline is not one that the server has built
+     */
+    @Nullable
+    public static StockPipeline of(final Connection connection, final Channel channel) {
+        if (!isNetty(channel.getClass()) || !isNetty(channel.eventLoop().getClass()) || !Handlers.areKnown()) {
+            return null; // replaced since the packet was sent
+        }
+        StockPipeline pipeline = connection.weft$pipeline;
+        if (pipeline == null || !pipeline.isCurrent(connection, channel)) {
+            final List<ChannelHandlerContext> contexts = new ArrayList<>(16);
+            for (ChannelHandlerContext context = channel.pipeline().firstContext(); context != null; context = Handlers.next(context)) {
+                contexts.add(context);
+            }
+            connection.weft$pipeline = pipeline = new StockPipeline(connection, contexts.toArray(new ChannelHandlerContext[0]));
+        }
+        return pipeline.known && !pipeline.encoder.weft$reportsPackets() && !JvmProfiler.INSTANCE.isRunning() ? pipeline : null;
+    }
+
+    private boolean isCurrent(final Connection connection, final Channel channel) {
+        if (connection.weft$playProtocol != this.protocol) {
+            return false;
+        }
+        ChannelHandlerContext context = channel.pipeline().firstContext();
+        for (final ChannelHandlerContext expected : this.contexts) {
+            if (context != expected) {
+                return false;
+            }
+            context = Handlers.next(context);
+        }
+        return context == null;
+    }
+
+    /**
+     * On the event loop of the channel.
+     *
      * @return null unless the connection is in the play phase and all handlers that see outgoing data are the server's
      *     own, in the order in which the server adds them
      */
     @Nullable
     public static StockPipeline inspect(final Connection connection, final Channel channel) {
-        if (!isNetty(channel.getClass()) || !isNetty(channel.eventLoop().getClass())) {
-            return null; // replaced since the packet was sent
-        }
-        ChannelHandlerContext prepender = null;
-        CompressionEncoder compressor = null;
-        ChannelHandlerContext compressorContext = null;
-        PacketEncoder<?> encoder = null;
-        PacketBundleUnpacker unpacker = null;
-        for (final Map.Entry<String, ChannelHandler> entry : channel.pipeline()) { // from the socket to the packets
-            final ChannelHandler handler = entry.getValue();
-            if (!(handler instanceof ChannelOutboundHandler)) {
-                continue;
-            }
-            final Class<?> type = handler.getClass();
-            final boolean expected;
-            if (prepender == null) {
-                if (type == Varint21LengthFieldPrepender.class) {
-                    prepender = channel.pipeline().context(handler);
-                    continue;
-                }
-                expected = type == FlushConsolidationHandler.class || type == ReadTimeoutHandler.class || type == FlowControlHandler.class || type == CipherEncoder.class;
-            } else if (encoder == null) {
-                if (type == PacketEncoder.class) {
-                    encoder = (PacketEncoder<?>) handler;
-                    continue;
-                }
-                expected = type == CompressionEncoder.class && compressor == null;
-                if (expected) {
-                    compressor = (CompressionEncoder) handler;
-                    compressorContext = channel.pipeline().context(handler);
-                }
-            } else {
-                expected = type == PacketBundleUnpacker.class && unpacker == null || isHackfix(type);
-                if (type == PacketBundleUnpacker.class) {
-                    unpacker = (PacketBundleUnpacker) handler;
-                }
-            }
-            if (!expected && !IGNORED.contains(entry.getKey())) {
-                return null;
-            }
-        }
-        // The server's own classes may have been given a codec that is not the server's.
-        if (encoder == null || encoder.weft$protocolInfo() != connection.weft$playProtocol || encoder.weft$protocolInfo().id() != ConnectionProtocol.PLAY
-            || unpacker != null && unpacker.weft$bundlerInfo() != encoder.weft$protocolInfo().bundlerInfo()
-            || encoder.weft$reportsPackets() || JvmProfiler.INSTANCE.isRunning()) {
-            return null;
-        }
-        return new StockPipeline(encoder, prepender, compressor, compressorContext);
+        final StockPipeline pipeline = of(connection, channel);
+        return pipeline != null && pipeline.takesFrames() ? pipeline : null;
     }
 
     /** The handler that does nothing in {@link Connection#configurePacketHandler}. */
     private static boolean isHackfix(final Class<?> type) {
         return type.getSuperclass() == ChannelOutboundHandlerAdapter.class && type.getNestHost() == Connection.class;
+    }
+
+    /** Whether nobody but the server would see what is written here. */
+    public boolean takesFrames() {
+        return !this.foreignPackets && !this.foreignFrames && !this.foreignWire;
+    }
+
+    /** Whether nobody but the server sees the packets, so that they can be written as bytes behind the encoder. */
+    public boolean takesBodies() {
+        return !this.foreignPackets;
+    }
+
+    public PacketEncoder<?> encoder() {
+        return this.encoder;
+    }
+
+    public ChannelHandlerContext encoderContext() {
+        return this.encoderContext;
+    }
+
+    /** Adds the length. Everything written from here on is encrypted and flushed as usual, but see {@link #collector}. */
+    public ChannelHandlerContext prepender() {
+        return this.prepender;
+    }
+
+    /** Has to be asked first by everyone who writes at {@link #prepender}, because it may hold back earlier packets. */
+    public WriteCollector collector() {
+        return ((Varint21LengthFieldPrepender) this.prepender.handler()).weft$collector();
+    }
+
+    /** Null if packets are not compressed. */
+    @Nullable
+    public CompressionEncoder compressor() {
+        return this.compressor;
+    }
+
+    @Nullable
+    public ChannelHandlerContext compressorContext() {
+        return this.compressorContext;
     }
 
     /** Packets of at least this many bytes are compressed, -1: none. */

@@ -2,6 +2,7 @@ package weft.area;
 
 import ca.spottedleaf.moonrise.common.util.TickThread;
 import javax.annotation.Nullable;
+import net.minecraft.server.level.ServerPlayer;
 import weft.turn.Turn;
 
 /**
@@ -34,6 +35,13 @@ public final class Here {
     /** Never null. {@link Turn#entity} is null between two turns. The object is reused: do not keep it. */
     public Turn turn = new Turn();
 
+    /** A buffer for {@link weft.net.ViewTracker#different}. */
+    public long[] different = {};
+    /** Who sees the entity for the first time that this thread looks at in the tracker. Empty at other times. */
+    public final java.util.ArrayList<ServerPlayer> newViewers = new java.util.ArrayList<>(0);
+    /** Verify mode: how many packets the tracker of this thread has sent. */
+    public int broadcasts;
+
     /** How many locks this thread holds, see {@link weft.lane.Locks}. Has to be 0 at a call. */
     public int locks;
 
@@ -43,6 +51,7 @@ public final class Here {
     public Here(final TickThread thread) {
         this.thread = thread;
         this.ofAreaThread = thread instanceof AreaThread;
+        if (this.ofAreaThread) this.turn.tape = weft.net.Tape.create();
     }
 
     /** Of the calling thread, which has to be a tick thread or an area thread. */
@@ -56,6 +65,17 @@ public final class Here {
         return Thread.currentThread() instanceof final TickThread thread ? thread.weft$here : null;
     }
 
+    /** Whether the calling thread is a tick thread that runs the area of this entity, or everything. */
+    public static boolean runs(final net.minecraft.world.entity.Entity entity) {
+        final Here here = orNull();
+        if (here == null || !here.isTicking()) {
+            return false;
+        }
+        final Area area = here.area;
+        final Area other = entity.weft$area;
+        return area == null || other == null || other == area || other.current() == area.current();
+    }
+
     /** By thread. Not the opposite of "is the server thread": there are other threads as well. */
     public static boolean onAreaThread() {
         return Thread.currentThread() instanceof AreaThread;
@@ -64,6 +84,24 @@ public final class Here {
     /** Whether the server's own checks let this thread write: the server thread always, an area thread while it has an area. */
     public boolean isTicking() {
         return !this.ofAreaThread || this.area != null;
+    }
+
+    /**
+     * Whether the calling thread may use the connection of a player as Paper's server thread does: his area is its own, or nobody else runs. All others send as a thread of a
+     * plugin does.
+     *
+     * @param player null for somebody who is in no level yet
+     */
+    public static boolean owns(@Nullable final ServerPlayer player) {
+        if (!(Thread.currentThread() instanceof final TickThread thread)) {
+            return false;
+        }
+        final Here here = thread.weft$here;
+        if (!Areas.isAsking() || !here.isTicking()) {
+            return here.isTicking();
+        }
+        final Area area = player == null ? null : player.weft$area;
+        return area == here.area || area == null && !here.ofAreaThread || area != null && here.area != null && area.current() == here.area.current();
     }
 
     /** From now on this thread does the work of the area. Waits while the main thread wants the area at rest. */

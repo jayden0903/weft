@@ -1,6 +1,7 @@
 package weft.net;
 
 import io.netty.channel.Channel;
+import io.netty.channel.EventLoop;
 import io.netty.util.concurrent.SingleThreadEventExecutor;
 import io.papermc.paper.util.MCUtil;
 import javax.annotation.Nullable;
@@ -57,17 +58,38 @@ public final class LazySend {
         }
     }
 
-    private boolean mayDelay(final Channel channel, @Nullable final Packet<?> packet) {
+    /**
+     * Main thread: hands over a flush.
+     *
+     * @return the event loop if it has to be woken up
+     */
+    @Nullable
+    public EventLoop flush(final Channel channel, final Runnable flush) {
+        final Runnable task = weft.Weft.VERIFY ? this.verifyFlush(flush) : flush;
+        if (!SWITCH.on() || !this.isLazy(channel)) {
+            channel.eventLoop().execute(task);
+            return null;
+        }
+        this.loop.lazyExecute(task);
+        return (EventLoop) this.loop;
+    }
+
+    private boolean isLazy(final Channel channel) {
         if (channel != this.channel) {
             this.loop = StockPipeline.isStockChannel(channel) ? (SingleThreadEventExecutor) channel.eventLoop() : null;
             this.channel = channel;
         }
+        return this.loop != null;
+    }
+
+    private boolean mayDelay(final Channel channel, @Nullable final Packet<?> packet) {
+        final boolean lazy = this.isLazy(channel);
         // Chunks are expensive to encode and compress, start on them at once.
         if (++this.sinceWake >= WAKE_EVERY || packet instanceof ClientboundLevelChunkWithLightPacket) {
             this.sinceWake = 0;
             return false;
         }
-        return this.loop != null;
+        return lazy;
     }
 
     /** Verify mode, main thread: the number of the packet that is being sent. */

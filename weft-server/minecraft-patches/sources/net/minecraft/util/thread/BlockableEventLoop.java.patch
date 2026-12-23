@@ -1,20 +1,37 @@
 --- a/net/minecraft/util/thread/BlockableEventLoop.java
 +++ b/net/minecraft/util/thread/BlockableEventLoop.java
-@@ -93,7 +_,9 @@
+@@ -93,10 +_,27 @@
  
      @Override
      public void schedule(R task) {
 +        this.weft$countOthers(1L); // Weft - mid-tick precheck
          this.pendingRunnables.add(task);
 +        this.weft$countOthers(1L << 32); // Weft - mid-tick precheck
++        this.weft$wake(false); // Weft - wake the main thread once
++    }
++
++    // Weft start - wake the main thread once
++    /** After work was added. {@code mayWait}: the thread may finish a short nap first. */
++    protected void weft$wake(final boolean mayWait) {
          LockSupport.unpark(this.getRunningThread());
      }
  
-@@ -118,6 +_,25 @@
-         while (this.pollTask()) {
++    /** {@link #schedule} for work that nobody would notice a few milliseconds later. */
++    public final void weft$scheduleSoon(final R task) {
++        this.weft$countOthers(1L); // Weft - mid-tick precheck
++        this.pendingRunnables.add(task);
++        this.weft$countOthers(1L << 32); // Weft - mid-tick precheck
++        this.weft$wake(true);
++    }
++    // Weft end - wake the main thread once
++
+     @Override
+     public void execute(Runnable task) {
+         if (this.scheduleExecutables()) {
+@@ -119,6 +_,25 @@
          }
      }
-+
+ 
 +    // Weft start - mid-tick precheck
 +    /** For verification only: how often other threads began to add work (low half) and were done with it (high half). */
 +    public final java.util.concurrent.atomic.AtomicLong weft$workOfOtherThreads = new java.util.concurrent.atomic.AtomicLong();
@@ -33,6 +50,15 @@
 +        return this.pendingRunnables.peek() != null;
 +    }
 +    // Weft end - mid-tick precheck
- 
++
      public boolean pollTask() {
          R runnable = this.pendingRunnables.peek();
+         if (runnable == null) {
+@@ -146,6 +_,7 @@
+     }
+ 
+     protected void waitForTasks() {
++        if (this.isSameThread()) weft.net.News.flushIfDue(); // Weft - flush rule between ticks
+         Thread.yield();
+         LockSupport.parkNanos("waiting for tasks", 100000L);
+     }

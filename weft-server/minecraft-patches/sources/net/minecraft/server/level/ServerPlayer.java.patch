@@ -168,6 +168,34 @@
          this.stats.setValue(this, stat, 0);
          this.level().getCraftServer().getScoreboardManager().forAllObjectives(stat, this, ScoreAccess::reset); // CraftBukkit - Get our scores instead
      }
+@@ -2863,13 +_,25 @@
+ 
+     @Override
+     public Vec3 getKnownMovement() {
++        this.weft$catchUpWithClient(); // Weft - count client ticks
+         Entity vehicle = this.getVehicle();
+         return vehicle != null && vehicle.getControllingPassenger() != this ? vehicle.getKnownMovement() : this.lastKnownClientMovement;
+     }
+ 
+     public void setKnownMovement(Vec3 knownMovement) {
+-        this.lastKnownClientMovement = knownMovement;
+-    }
++        this.weft$catchUpWithClient(); // Weft - count client ticks
++        this.lastKnownClientMovement = knownMovement;
++    }
++
++    // Weft start - count client ticks
++    private void weft$catchUpWithClient() {
++        if (this.connection != null && this.server.isSameThread()) this.connection.weft$clientTicks(this.connection.weft$clientTicks.untilNow());
++    }
++
++    public void weft$setKnownMovement(Vec3 knownMovement) {
++        this.lastKnownClientMovement = knownMovement;
++    }
++    // Weft end - count client ticks
+ 
+     @Override
+     protected float getEnchantedDamage(Entity entity, float damage, DamageSource damageSource) {
 @@ -2897,16 +_,30 @@
      }
  

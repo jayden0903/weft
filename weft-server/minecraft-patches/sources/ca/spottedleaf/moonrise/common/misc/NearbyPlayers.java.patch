@@ -97,7 +97,7 @@
          if (this.players.putIfAbsent(player, newTrackers) != null) {
              throw new IllegalStateException("Already have player " + player);
          }
-+        if (weft.net.ViewTracker.enabled()) this.world.getChunkSource().chunkMap.weft$view.join(player); // Weft - audiences
++        if (weft.net.ViewTracker.enabled()) this.world.getChunkSource().chunkMap.weft$numbers.join(player); // Weft - audiences
  
          final ChunkPos chunk = player.chunkPosition();
  
@@ -123,7 +123,7 @@
          for (final TrackedPlayer tracker : players) {
              tracker.remove();
          }
-+        if (weft.net.ViewTracker.enabled()) this.world.getChunkSource().chunkMap.weft$view.leave(player); // Weft - audiences
++        if (weft.net.ViewTracker.enabled()) this.world.getChunkSource().chunkMap.weft$numbers.leave(player); // Weft - audiences
 +        } // Weft - state
      }
  

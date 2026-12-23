@@ -1,0 +1,68 @@
+--- a/net/minecraft/network/Varint21LengthFieldPrepender.java
++++ b/net/minecraft/network/Varint21LengthFieldPrepender.java
+@@ -10,6 +_,65 @@
+ public class Varint21LengthFieldPrepender extends MessageToByteEncoder<ByteBuf> {
+     public static final int MAX_VARINT21_BYTES = 3;
+ 
++    // Weft start - collect packets until they are flushed
++    @javax.annotation.Nullable
++    private weft.net.WriteCollector weft$collector; // null if a plugin has made this object
++
++    /** For the one that belongs to a connection of the server. */
++    static Varint21LengthFieldPrepender weft$create() {
++        final Varint21LengthFieldPrepender prepender = new Varint21LengthFieldPrepender();
++        prepender.weft$collector = new weft.net.WriteCollector();
++        return prepender;
++    }
++
++    @javax.annotation.Nullable
++    public weft.net.WriteCollector weft$collector() {
++        return this.weft$collector;
++    }
++
++    @Override
++    public void write(ChannelHandlerContext context, Object message, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (this.weft$collector != null && message instanceof ByteBuf packet && this.weft$collector.write(context, packet, promise)) {
++            return;
++        }
++        super.write(context, message, promise);
++    }
++
++    public void weft$writeAlone(ChannelHandlerContext context, ByteBuf packet, io.netty.channel.ChannelPromise promise) throws Exception {
++        super.write(context, packet, promise);
++    }
++
++    @Override
++    public void flush(ChannelHandlerContext context) throws Exception {
++        if (this.weft$collector != null) this.weft$collector.flush(context);
++        super.flush(context);
++    }
++
++    @Override
++    public void close(ChannelHandlerContext context, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (this.weft$collector != null) this.weft$collector.handOver(context);
++        super.close(context, promise);
++    }
++
++    @Override
++    public void disconnect(ChannelHandlerContext context, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (this.weft$collector != null) this.weft$collector.handOver(context);
++        super.disconnect(context, promise);
++    }
++
++    @Override
++    public void deregister(ChannelHandlerContext context, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (this.weft$collector != null) this.weft$collector.handOver(context);
++        super.deregister(context, promise);
++    }
++
++    @Override
++    public void handlerRemoved(ChannelHandlerContext context) throws Exception {
++        if (this.weft$collector != null) this.weft$collector.close(context);
++        super.handlerRemoved(context);
++    }
++    // Weft end - collect packets until they are flushed
++
+     @Override
+     protected void encode(ChannelHandlerContext context, ByteBuf encoder, ByteBuf decoder) {
+         int i = encoder.readableBytes();

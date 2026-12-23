@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/PacketBundleUnpacker.java
 +++ b/net/minecraft/network/PacketBundleUnpacker.java
-@@ -13,6 +_,12 @@
+@@ -13,6 +_,25 @@
          this.bundlerInfo = bundlerInfo;
      }
  
@@ -9,6 +9,19 @@
 +        return this.bundlerInfo;
 +    }
 +    // Weft end - write the same bytes to several players
++
++    // Weft start - collect packets until they are flushed
++    /** A packet that is not a bundle goes on as it is, which is what the list below comes to. */
++    @Override
++    public void write(ChannelHandlerContext context, Object message, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (message instanceof Packet<?> packet && !(packet instanceof net.minecraft.network.protocol.BundlePacket<?>) && !packet.isTerminal()
++            && this.getClass() == PacketBundleUnpacker.class && weft.net.WriteCollector.SWITCH.on()) {
++            context.write(message, promise);
++        } else {
++            super.write(context, message, promise);
++        }
++    }
++    // Weft end - collect packets until they are flushed
 +
      @Override
      protected void encode(ChannelHandlerContext context, Packet<?> packet, List<Object> list) throws Exception {

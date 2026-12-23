@@ -24,6 +24,10 @@ public final class Turn {
     /** Whether {@link TurnRandom} and {@link Turns} hand out {@link #random}. Else Paper's shared numbers. */
     public boolean ownRandom;
 
+    /** What the turn sends to several players at once. Null: {@link weft.net.Tape#MAIN}. A listener goes on with the same one, so everybody gets everything in the right order. */
+    @Nullable
+    public weft.net.Tape tape;
+
     /** The turn of an entity begins, with the numbers of the level. */
     public void begin(final Entity entity) {
         this.entity = entity;

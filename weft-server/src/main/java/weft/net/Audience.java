@@ -3,10 +3,10 @@ package weft.net;
 import java.util.Arrays;
 
 /**
- * A set of players of one level, by the numbers that {@link ViewTracker} gives them. Never changed once written, so any
+ * A set of players of one level, by the numbers that {@link PlayerNumbers} gives them. Never changed once written, so any
  * thread may read it, and two entities with the same viewers in the same chunk usually share one object.
  *
- * <p>A number belongs to a connection as long as {@link ViewTracker#connections()} returns the same array. Whoever keeps an
+ * <p>A number belongs to a connection as long as {@link PlayerNumbers#connections()} returns the same array. Whoever keeps an
  * audience for later keeps that array with it.</p>
  */
 public final class Audience {

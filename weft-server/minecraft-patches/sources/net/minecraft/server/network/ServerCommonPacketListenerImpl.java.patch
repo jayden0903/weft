@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -271,6 +_,13 @@
+@@ -271,6 +_,24 @@
          }
      }
  
@@ -11,9 +11,34 @@
 +    }
 +    // Weft end - one task per player for tracker packets
 +
++    // Weft start - tape
++    /** {@link #resumeFlushing} without the flush. False if nobody else will do that. */
++    public final boolean weft$resumesWithTape() {
++        if (this.getClass() != ServerGamePacketListenerImpl.class || !weft.net.Tape.flushes(this.connection)) {
++            return false;
++        }
++        this.suspendFlushingOnServerThread = false;
++        return true;
++    }
++    // Weft end - tape
++
      public void suspendFlushing() {
          this.suspendFlushingOnServerThread = true;
      }
+@@ -299,6 +_,13 @@
+         boolean flag = !this.suspendFlushingOnServerThread || !this.server.isSameThread();
+ 
+         try {
++            // Weft start - flush rule between ticks
++            if (flag && listener == null && !this.suspendFlushingOnServerThread && weft.net.News.SWITCH.on() && this.server.isSameThread() && !packet.isTerminal() && weft.net.News.mayWait(this)) {
++                this.connection.send(packet, null, false);
++                weft.net.News.add(this.connection);
++                return;
++            }
++            // Weft end - flush rule between ticks
+             this.connection.send(packet, listener, flag);
+         } catch (Throwable var7) {
+             CrashReport crashReport = CrashReport.forThrowable(var7, "Sending packet");
 @@ -334,6 +_,7 @@
          if (this.processedDisconnect) {
              return;

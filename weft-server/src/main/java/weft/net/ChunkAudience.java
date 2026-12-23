@@ -17,12 +17,14 @@ import weft.Switch;
  * needs one comparison.</p>
  *
  * <p>{@link NearbyPlayers} and the chunk loader report who comes near and to whom the chunk is sent. Moves are read from the
- * log of the {@link ViewTracker} when somebody asks. All of it is written by the thread that owns the chunk.</p>
+ * log of the {@link ViewTracker} when somebody asks. All of it is written by the thread that owns the chunk, only {@link #look} also by others.</p>
+ *
+ * <p>If a player of another area can see the chunk, this is of no use: his area does not tell what he does. Then Paper's loop looks at everybody.</p>
  */
 public final class ChunkAudience {
 
     public static final Switch SWITCH = Switch.of("audience", true);
-    private static final int CROWD = Integer.getInteger("weft.audience.players", 8);
+    static final int CROWD = Integer.getInteger("weft.audience.players", 8);
 
     private final NearbyPlayers.TrackedChunk chunk;
     private final ViewTracker view;
@@ -36,6 +38,10 @@ public final class ChunkAudience {
     private int size;
     /** Nobody reports changes to this object any more. */
     private boolean dropped;
+    /** Somebody has come who is not one of the players of {@link #view}, or was not when he came. Written by the thread that runs his area. */
+    private volatile boolean look;
+    /** Of the view, when a player of another area was found here; or 0. */
+    private int foreignAt;
 
     /** Who is in range of the chunk, among those to whom it was sent. */
     public static final class Range {
@@ -171,19 +177,22 @@ public final class ChunkAudience {
     @Nullable
     static ChunkAudience of(final NearbyPlayers.TrackedChunk chunk, final int players, final ViewTracker view) {
         ChunkAudience audience = chunk.weft$audience;
-        if (players < (audience == null ? CROWD : CROWD / 2)) {
+        if (players < (audience == null ? CROWD : CROWD / 2) || !view.hasPlaces) {
             if (audience != null) {
                 audience.drop();
             }
             return null;
         }
-        if (audience == null || !audience.update()) {
+        if (audience != null && audience.view == view && audience.foreignAt != 0 && audience.foreignAt == view.stamp) {
+            return null;
+        }
+        if (audience == null || audience.view != view || audience.foreignAt != 0 || !audience.update()) {
             if (audience != null) {
                 audience.drop();
             }
             chunk.weft$audience = audience = new ChunkAudience(chunk, view);
         }
-        return audience;
+        return audience.foreignAt == 0 ? audience : null;
     }
 
     int touch() {
@@ -192,7 +201,9 @@ public final class ChunkAudience {
 
     private void drop() {
         this.dropped = true;
-        this.chunk.weft$audience = null;
+        if (this.chunk.weft$audience == this) {
+            this.chunk.weft$audience = null;
+        }
         for (int i = 0; i < this.size; ++i) {
             this.ranges[i].stamp = 0;
         }
@@ -221,14 +232,23 @@ public final class ChunkAudience {
         return this.ranges[this.size++] = range;
     }
 
+    /** Looks at everybody. */
     private void fill() {
         this.logged = this.view.logged;
         Arrays.fill(this.near, 0L);
+        this.look = false; // first: whoever comes now is in the list, or is reported after this
         final ReferenceList<ServerPlayer> players = this.chunk.getPlayers(NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
         for (int i = 0, size = players == null ? 0 : players.size(); i < size; ++i) {
             final ServerPlayer player = players.getUnchecked(i);
-            final int number = this.view.number(player);
-            if (number >= 0 && this.isSent(player)) {
+            if (!this.view.isOwn(player)) {
+                this.look = true;
+                if (this.view.isForeign(player)) {
+                    this.foreignAt = this.view.stamp;
+                }
+                continue;
+            }
+            final int number = this.view.numbers.number(player);
+            if (number >> 6 < this.near.length && number >= 0 && this.isSent(player)) {
                 this.near[number >> 6] |= 1L << number;
             }
         }
@@ -247,10 +267,26 @@ public final class ChunkAudience {
         range.changed();
     }
 
+    /** Whether a player of another area is in the list now. Those who belong to nobody yet have to be looked for again. */
+    private boolean hasForeign() {
+        this.look = false;
+        final ReferenceList<ServerPlayer> players = this.chunk.getPlayers(NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
+        for (int i = 0, size = players == null ? 0 : players.size(); i < size; ++i) {
+            final ServerPlayer player = players.getUnchecked(i);
+            if (!this.view.isOwn(player)) {
+                this.look = true;
+                if (this.view.isForeign(player)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** What players have done since the last time. False if this object is outdated. */
     boolean update() {
         final ViewTracker view = this.view;
-        if (this.layout != view.layout) {
+        if (this.layout != view.layout || this.foreignAt != 0 || this.look && this.hasForeign()) {
             return false;
         }
         final long logged = view.logged;
@@ -263,8 +299,12 @@ public final class ChunkAudience {
                 int number = view.logged(i);
                 if (number < 0) {
                     number = ~number;
-                    final ServerPlayer player = view.player(number);
-                    this.setNear(number, player != null && this.isListed(player) && this.isSent(player));
+                    final ServerPlayer player = view.numbers.player(number);
+                    final boolean listed = player != null && this.isListed(player);
+                    if (listed && view.isForeign(player)) { // he is in another area now
+                        return false;
+                    }
+                    this.setNear(number, listed && view.isOwn(player) && this.isSent(player));
                     this.put(number);
                 } else if ((this.near[number >> 6] & 1L << number) != 0L) {
                     this.put(number);
@@ -281,7 +321,13 @@ public final class ChunkAudience {
      * @param listed whether he is in the list now
      */
     public void changed(final ServerPlayer player, final boolean listed) {
-        final int number = this.view.number(player);
+        if (!this.view.isOwn(player)) {
+            if (listed) {
+                this.look = true; // if he is new, the view tells about him when it sees him
+            }
+            return;
+        }
+        final int number = this.view.numbers.number(player);
         if (number >= 0 && this.layout == this.view.layout) {
             final boolean near = listed && this.isSent(player);
             // Every chunk is reported twice, for the list and for being sent. His place is not news, that is in the log.

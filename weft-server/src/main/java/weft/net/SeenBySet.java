@@ -12,7 +12,7 @@ import net.minecraft.server.network.ServerPlayerConnection;
  */
 public final class SeenBySet extends ReferenceOpenHashSet<ServerPlayerConnection> {
 
-    private final TrackedViewers owner;
+    final TrackedViewers owner;
 
     private SeenBySet(final TrackedViewers owner) {
         this.owner = owner;
