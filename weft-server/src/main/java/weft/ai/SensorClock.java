@@ -55,6 +55,11 @@ public final class SensorClock<E extends LivingEntity> {
         return false;
     }
 
+    /** Whether a sensor does something in the next turn. */
+    public boolean firesNext() {
+        return this.turn + 1 >= this.next;
+    }
+
     /** Gives the sensors their countdowns back; this clock is not used any more. */
     public void stop() {
         for (int i = 0; i < this.due.length; ++i) {

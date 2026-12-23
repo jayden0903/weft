@@ -36,6 +36,7 @@ import weft.net.IdleScan;
 import weft.net.ViewTracker;
 import weft.spawn.SpawnLoop;
 import weft.state.AreaState;
+import weft.team.Team;
 import weft.world.RandomTicks;
 import weft.world.TickTable;
 
@@ -92,6 +93,15 @@ public final class Area {
     public final weft.lane.Phase chunkTicks = new weft.lane.Phase();
     public final weft.lane.Phase blockEventTicks = new weft.lane.Phase();
     public final weft.lane.Phase blockEntityTicks = new weft.lane.Phase();
+
+    /** Set while several threads run this area, by the main thread before they begin and after they are done. Then it knows who stands and who runs. */
+    @Nullable
+    public Team team;
+
+    /** So dear in this tick that a team runs it, when the others are done: see {@link AreaRun}. */
+    public boolean crowded;
+    /** Until this pass of the {@link Team} one thread runs the turns here. */
+    public int teamRestsUntil;
 
     /** Nanoseconds of the last tick: the dearest areas start first. */
     public long cost;
@@ -271,6 +281,24 @@ public final class Area {
         this.spawnLoop().seed(HashCommon.murmurHash3(this.seed ^ 0x9E3779B97F4A7C15L));
     }
 
+    /** After a pass of a team, by the main thread: the entities that came in it have their numbers in the order of the list, not in that of the threads. */
+    public void numberFrom(final int place) {
+        if (this.ownsLists()) {
+            final IteratorSafeOrderedReferenceSet<Entity> list = this.entities.weft$entities();
+            for (int i = place, end = list.weft$end(); i < end; ++i) {
+                final Entity entity = list.rawGet(i);
+                if (entity != null) {
+                    entity.weft$tickNumber = this.nextNumber();
+                }
+            }
+        }
+    }
+
+    /** The first number for the scheduled ticks of a pass, after so many have been given out in another way. */
+    public long subTicks(final long used) {
+        return this.ownsLists() ? this.subTicks += used : this.level.weft$useSubTicks(used);
+    }
+
     /** For the turns of its entities: they add their ids. */
     public long entitySeed() {
         return this.seed;
@@ -320,6 +348,9 @@ public final class Area {
 
     /** The thread begins to run turns here. If the main thread wants the area at rest, that comes first. */
     void begin(final Here here) {
+        if (this.team != null) {
+            return;
+        }
         this.runner = here;
         for (;;) {
             this.state = State.RUN;
@@ -333,6 +364,9 @@ public final class Area {
 
     /** The thread runs no more turns here in this tick. */
     void end() {
+        if (this.team != null) {
+            return; // the main thread is only between two turns
+        }
         this.runner = null;
         this.state = State.REST;
     }
@@ -348,10 +382,18 @@ public final class Area {
 
     /** The turn stands at a call, with everything that a listener may see in place. {@link #resume} ends it. Only {@link weft.lane.Lane} calls these. */
     public void atCall() {
+        if (this.team != null) {
+            this.team.atCall(Here.now());
+            return;
+        }
         this.state = State.CALL;
     }
 
     public void resume(final Here here) {
+        if (this.team != null) {
+            this.team.afterCall(here);
+            return;
+        }
         this.begin(here);
     }
 

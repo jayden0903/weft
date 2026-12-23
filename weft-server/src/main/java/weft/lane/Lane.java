@@ -22,11 +22,13 @@ import org.bukkit.event.Event;
 import org.slf4j.Logger;
 import weft.area.Area;
 import weft.area.Areas;
+import weft.area.Cause;
 import weft.area.Crew;
 import weft.area.Here;
 import weft.engine.WeftAbort;
 import weft.state.Shared;
 import weft.state.TurnState;
+import weft.team.Team;
 import weft.turn.Turn;
 
 /**
@@ -250,11 +252,14 @@ public final class Lane {
      * is at rest, and has it until its turn is over, see {@link Loan}. Holds up the main thread that long, so a place that comes up often should use {@link #foreign}.
      */
     public static void touches(final Here here, final Area area, final Object what) {
+        if (here.area != null && here.area.team != null) {
+            here.area.team.outside(here, Cause.OTHER, null); // all other areas are at rest: who has the write right is the only one there
+        }
         if (!here.ofAreaThread) {
             reach(area);
             return;
         }
-        if (isOwn(here, area)) {
+        if (isOwn(here, area) || here.area != null && here.area.team != null) {
             return;
         }
         LaneStats.borrowed(here, area, what);
@@ -482,12 +487,23 @@ public final class Lane {
     /** All areas of a level: for lists of all its entities, players or chunks. */
     public static void reach(final Level level) {
         if (Areas.isAsking() && level instanceof final ServerLevel server) {
+            restTeam(Here.now());
             reachAll(Here.now(), server.weft$areas.all());
+        }
+    }
+
+    /** Main thread: if it runs a turn of a team, nobody else does until that is over. */
+    private static void restTeam(final Here here) {
+        if (here.area != null && here.area.team != null) {
+            here.area.team.beforeListeners(here);
         }
     }
 
     /** Everybody: for a plugin that nobody can follow, and for things of the whole server. */
     public static void reachEverything() {
+        if (Areas.isAsking()) {
+            restTeam(Here.now());
+        }
         if (!everything && Areas.isAsking()) {
             final Here here = Here.now();
             final int from = REACHED.size();
@@ -575,6 +591,10 @@ public final class Lane {
 
     private static void run(final Call call) {
         final Here here = Here.now();
+        final Team team = call.area.team;
+        if (team != null) {
+            team.beforeCall(); // the whole place rests
+        }
         final Area area = here.area;
         final Turn turn = here.turn;
         final int before = floor;
@@ -603,11 +623,17 @@ public final class Lane {
         here.startsBehaviours = startsBehaviours;
         inLane = outerLane;
         here.turn = turn;
+        if (team != null) {
+            team.returned(call.here);
+        }
         if (call.wanted != null && call.thrown == null) {
             lend(call);
         }
         here.area = area;
         over();
+        if (team != null) {
+            team.go();
+        }
         everything = outerEverything;
         floor = before;
         Api.endTurn(outer);
@@ -729,6 +755,7 @@ public final class Lane {
             return;
         }
         Api.nextTurn();
+        Team.over();
         if (!REACHED.isEmpty()) {
             over();
         }
@@ -770,6 +797,9 @@ public final class Lane {
         final Here here = Here.orNull();
         if (here == null || here.area == null) {
             return;
+        }
+        if (here.area.team != null && !here.ofAreaThread && event.getHandlers().getRegisteredListeners().length != 0) {
+            here.area.team.beforeListeners(here);
         }
         if (here.locks != 0) {
             report(event.getEventName() + " is called with " + here.locks + " locks held");

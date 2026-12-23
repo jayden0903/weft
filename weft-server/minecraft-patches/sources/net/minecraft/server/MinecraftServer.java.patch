@@ -252,7 +252,7 @@
              } catch (Throwable var7) {
                  CrashReport crashReport = CrashReport.forThrowable(var7, "Exception ticking world");
                  serverLevel.fillReportDetails(crashReport);
-@@ -1730,14 +_,20 @@
+@@ -1730,14 +_,21 @@
  
              profilerFiller.pop();
              profilerFiller.pop();
@@ -265,6 +265,7 @@
          profilerFiller.popPush("connection");
 +        final long weftConnections = weft.Timings.start(); // Weft - timings
 +        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.PLAYERS); // Weft - lane
++        weft.team.PlayerTurns.run(this); // Weft - team
          this.tickConnection();
 +        weft.Timings.end(weft.Timings.Phase.CONNECTION_TICK, weftConnections); // Weft - timings
          profilerFiller.popPush("players");

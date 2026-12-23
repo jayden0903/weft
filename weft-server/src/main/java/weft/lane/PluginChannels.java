@@ -54,7 +54,7 @@ public final class PluginChannels {
             stock = channel.getClass();
             return false;
         }
-        if (here.ofAreaThread) {
+        if (here.ofAreaThread || !sending && here.area != null && here.area.team != null) { // no code of a plugin while a team runs
             QUEUE.add(new Sent(connection, packet, listener, flush));
             Lane.wakeMain();
             return true;

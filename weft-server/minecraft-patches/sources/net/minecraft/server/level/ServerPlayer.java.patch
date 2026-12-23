@@ -155,7 +155,20 @@
          AttributeInstance attribute = this.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
          if (attribute != null) {
              if (this.isCreative()) {
-@@ -865,7 +_,24 @@
+@@ -859,13 +_,37 @@
+         }
+     }
+ 
++    // Weft start - team
++    /** The tick in which a team has run the second half of its turn, and what was thrown there. */
++    public int weft$secondHalf = -1;
++    @Nullable
++    public Throwable weft$secondHalfFailure;
++    // Weft end - team
++
+     public void doTick() {
+         try {
+             if (valid && !this.isSpectator() || !this.touchingUnloadedChunk()) { // Paper - don't tick dead players that are not in the world currently (pending respawn)
                  super.tick();
              }
  
@@ -181,10 +194,11 @@
                  ItemStack item = this.getInventory().getItem(i);
                  if (!item.isEmpty()) {
                      this.synchronizeSpecialItemUpdates(item);
-@@ -1058,6 +_,7 @@
+@@ -1058,6 +_,8 @@
  
      @Override
      public void die(DamageSource cause) {
++        if (weft.area.Here.onAreaThread() && weft.team.Team.isRunning()) { weft.team.Team.alone(() -> this.die(cause)); return; } // Weft - team
 +        if (weft.lane.Steps.isStep(org.bukkit.event.entity.PlayerDeathEvent.getHandlerList())) { weft.lane.Lane.call(() -> this.die(cause)); return; } // Weft - lane
          // this.gameEvent(GameEvent.ENTITY_DIE); // Paper - move below event cancellation check
          boolean _boolean = this.serverLevel().getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES); final boolean showDeathMessage = _boolean; // Paper - OBFHELPER

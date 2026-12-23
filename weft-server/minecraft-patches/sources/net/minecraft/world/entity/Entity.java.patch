@@ -94,7 +94,7 @@
      // CraftBukkit start
      public boolean forceDrops;
      public boolean persist = true;
-@@ -322,6 +_,58 @@
+@@ -322,6 +_,66 @@
      public boolean lastDamageCancelled; // SPIGOT-5339, SPIGOT-6252, SPIGOT-6777: Keep track if the event was canceled
      public boolean persistentInvisibility = false;
      public BlockPos lastLavaContact;
@@ -106,6 +106,14 @@
 +    /** The tick of its last turn: it can go to another area before that has had its tick, or after it. */
 +    public int weft$lastTurn; // Weft - areas
 +    @Nullable public weft.entity.PlayerIndex.Slot weft$playerSlot; // Weft - player index
++    // Weft start - team
++    /** The index in the tick list when the last pass of a team began. Means nothing unless the plan has this entity there. */
++    public int weft$turnPlace = -1;
++    /** When it came into its section and its lists, see {@code Team.orderKey}. */
++    public long weft$order;
++    /** The member of a team that may write it until its turn is over, or null. */
++    @Nullable public volatile Object weft$holder;
++    // Weft end - team
 +    @Nullable public weft.entity.Surroundings weft$surroundings; // Weft - surroundings
 +    // Weft start - crowd - where this entity is counted, only for the class of that name
 +    @Nullable public weft.entity.Crowd weft$crowd;
@@ -751,14 +759,24 @@
          }
      }
  
-@@ -3259,6 +_,7 @@
+@@ -3259,7 +_,9 @@
          if (this.level() instanceof ServerLevel serverLevel) {
              this.processPortalCooldown();
              if (this.portalProcess != null) {
 +                weft.area.Gate.outside(weft.area.Cause.TELEPORT); // Weft - areas
                  if (this.portalProcess.processPortalTeleportation(serverLevel, this, this.canUsePortal(false))) {
++                    weft.team.Team.alone(() -> { // Weft - team
                      ProfilerFiller profilerFiller = Profiler.get();
                      profilerFiller.push("portal");
+                     this.setPortalCooldown();
+@@ -3273,6 +_,7 @@
+                     }
+ 
+                     profilerFiller.pop();
++                    }); // Weft - team
+                 } else if (this.portalProcess.hasExpired()) {
+                     this.portalProcess = null;
+                 }
 @@ -3442,10 +_,12 @@
      }
  
@@ -923,14 +941,16 @@
  
      public DamageSources damageSources() {
          return this.level().damageSources();
-@@ -5071,8 +_,20 @@
+@@ -5071,8 +_,29 @@
  
      // Paper start - Expose entity id counter
      public static int nextEntityId() {
 +        weft.area.Gate.outside(weft.area.Cause.NEW_ENTITY); // Weft - areas - ids are given out in the order of the turns
++        final int weftId = weft.team.Team.nextEntityId(); // Weft - team
++        if (weftId != 0) return weftId; // Weft - team
 +        // Weft start - areas - an area has some of its own, so that they do not depend on what others do meanwhile
 +        final weft.area.Here here = weft.area.Areas.isRunning() ? weft.area.Here.orNull() : null;
-+        if (here != null && here.area != null && here.area.ownsLists()) return here.area.nextEntityId();
++        if (here != null && here.area != null && here.area.ownsLists() && here.area.team == null) return here.area.nextEntityId();
 +        // Weft end - areas
          return ENTITY_COUNTER.incrementAndGet();
      }
@@ -941,6 +961,13 @@
 +        return ENTITY_COUNTER.addAndGet(count) + 1;
 +    }
 +    // Weft end - areas
++
++    // Weft start - team - only to compare two runs
++    /** The last id, after so many have been given out in another way. */
++    public static int weft$ids(final int used) {
++        return used == 0 ? ENTITY_COUNTER.get() : ENTITY_COUNTER.addAndGet(used);
++    }
++    // Weft end - team
  
      public boolean isTicking() {
          return ((ServerLevel) this.level).isPositionEntityTicking(this.blockPosition());

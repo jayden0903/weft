@@ -206,7 +206,7 @@ locked	weft/state/SharedMap|weft/state/RecordSet	*	one writer at a time under a 
 main	weft/engine/HopperPrecheck	*	one loop at a time, off while several areas tick
 safe	weft/engine/*	*	the thread pool: the owner writes, workers read what is volatile. Only the server thread may start a loop, for others parallelFor says no
 safe	weft/area/Area	state|wanted|runner|sleeps	volatile. Whoever runs the area writes state and runner, the main thread wanted, and each looks at the other's after its own write
-main	weft/area/Area	successor|cost	written at the front and at the end of a step, before the area is given to a thread or after it came back
+main	weft/area/Area	successor|cost|team|watch|teamRestsUntil|crowded	written at the front and at the end of a step, before the area is given to a thread or after it came back
 main	weft/area/Area	cells|players|place|landChanged|mayHaveParts|partsSince|seed|connections	at the front. The list of the players is replaced, also when one leaves in a lane turn
 area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server thread at the front or while it is at rest
 main	weft/area/AreaMap	cells	a map for one writer and many readers. The server thread adds and removes land when the chunk system runs, while no area runs or all of the level rest
@@ -233,6 +233,17 @@ turn	weft/area/Here	*	of its own thread. The main thread reads it while that thr
 turn	weft/net/TrackerBatch$Open	*	of its own thread
 turn	weft/turn/Turn	*	of the thread that has the turn. In a lane turn the main thread has it, and the owner waits
 main	weft/turn/Turns	own	while the main thread is alone
+safe	weft/team/Team	stopped|segment|failure|right|changed	volatile. The main thread writes stopped and segment, right goes from one member to another with a compare and set
+safe	weft/team/Team	changes|pathChanges|holes	under a lock, read by others after the volatile count
+main	weft/team/Team	*	written by the main thread before a pass is published and after its last member has left
+safe	weft/team/Plan	*	by main before a pass. During it every place, tile and queue is written with atomic operations or by the member that took the piece, and read after the step is counted as done
+turn	weft/team/Member	*	of its thread. Others read the volatile fields, and its part of the plan after that step
+safe	weft/team/Kind	seen|member|thinks	written under a lock with the same values by everybody
+main	weft/team/Kind	*	between two passes
+main	weft/team/Interests	types	between two passes
+safe	weft/team/Team$Pass	closed|inside	volatile
+turn	weft/team/Member$Ints	*	of its member
+main	ServerLevel	weft$teamRestsUntil	between two passes
 safe	weft/turn/WorkerPathTypes	caches	one for each thread. Others only take entries out of it, and an entry that is lost is made again
 main	weft/lane/Lane	REACHED	only the main thread reaches
 safe	weft/lane/Lane	REPORTED	a ConcurrentHashMap

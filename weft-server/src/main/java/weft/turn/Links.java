@@ -90,6 +90,16 @@ public final class Links {
         }
     }
 
+    /** Everybody that a mob sees, as its last look around has found them. */
+    public static void ofSeen(final Brain<?> brain, final List<Entity> into) {
+        final Optional<? extends ExpirableValue<?>> seen = brain.weft$memories().get(MemoryModuleType.NEAREST_LIVING_ENTITIES);
+        if (seen != null && seen.isPresent() && seen.get().getValue() instanceof final List<?> entities) {
+            for (int i = 0, size = entities.size(); i < size; ++i) {
+                into.add((Entity)entities.get(i));
+            }
+        }
+    }
+
     private static void ofValue(final Object value, final List<Entity> into, final int depth) {
         if (value instanceof final Entity entity) {
             into.add(entity);

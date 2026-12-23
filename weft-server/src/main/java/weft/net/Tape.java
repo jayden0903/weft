@@ -29,6 +29,7 @@ import weft.Switch;
 import weft.Verify;
 import weft.Weft;
 import weft.area.Here;
+import weft.team.Team;
 
 /**
  * What one thread sends to several players at once, written down one time each, in the order in which it is sent. Every
@@ -200,7 +201,7 @@ public final class Tape {
 
     /** Whether a packet for some players of the level may be written now. */
     private boolean isOpen() {
-        return SWITCH.on() && NetLoops.hasReaders() && (this != MAIN || MinecraftServer.getServer().isSameThread())
+        return SWITCH.on() && NetLoops.hasReaders() && (this != MAIN || Team.isRunning() || MinecraftServer.getServer().isSameThread())
             && (this.ticking || News.SWITCH.on() && !PacketUtils.packetProcessing.isEmpty());
     }
 
@@ -244,10 +245,20 @@ public final class Tape {
             this.news = true;
             News.addTape();
         }
-        final int index = this.next(0);
-        this.segment.packets[index] = new SharedPacket(packet, ownObjects);
-        this.finish(index, left, roster);
+        if (Team.isRunning()) { // its members write to one tape
+            synchronized (this) {
+                this.write(roster, new SharedPacket(packet, ownObjects), left);
+            }
+        } else {
+            this.write(roster, new SharedPacket(packet, ownObjects), left);
+        }
         return true;
+    }
+
+    private void write(final Roster roster, final SharedPacket packet, final Audience audience) {
+        final int index = this.next(0);
+        this.segment.packets[index] = packet;
+        this.finish(index, audience, roster);
     }
 
     /** The same for these players, who are all in one level. */
@@ -344,7 +355,7 @@ public final class Tape {
      * @return false if the caller has to make the packet and send it
      */
     public boolean move(final PlayerNumbers numbers, final Audience audience, final int kind, final int id, final int x, final int y, final int z, final byte yRot, final byte xRot, final boolean onGround) {
-        if (!this.ticking || !this.isOpen()) {
+        if (!this.ticking || Team.isRunning() || !this.isOpen()) {
             return false;
         }
         final Roster roster = numbers.roster();
@@ -374,7 +385,7 @@ public final class Tape {
     }
 
     public boolean sync(final PlayerNumbers numbers, final Audience audience, final int id, final Vec3 position, final Vec3 delta, final float yRot, final float xRot, final boolean onGround) {
-        if (!this.ticking || !this.isOpen()) {
+        if (!this.ticking || Team.isRunning() || !this.isOpen()) {
             return false;
         }
         final Roster roster = numbers.roster();
@@ -535,7 +546,7 @@ public final class Tape {
         for (int i = 0; i < audience.words(); ++i) {
             for (long bits = audience.word(i); bits != 0L; bits &= bits - 1L) {
                 any = roster.connections[(i << 6) + Long.numberOfTrailingZeros(bits)].connection;
-                numbers[count++] = Here.owns(any.getPlayer()) ? any.weft$lazySend.number() : 0; // the packets of others have no number
+                numbers[count++] = Here.owns(any.getPlayer()) && !Team.isRunning() ? any.weft$lazySend.number() : 0; // the packets of others have no number
             }
         }
         segment.numbers[index] = numbers;

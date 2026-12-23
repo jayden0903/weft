@@ -229,3 +229,20 @@
  
      private static final class BasicEntityList<E extends Entity> {
  
+@@ -416,6 +_,16 @@
+             } else {
+                 this.storage[idx] = entity;
+             }
++            // Weft start - team - in the order of the turns that brought them here, whoever was faster
++            if (weft.team.Team.isRunning()) {
++                final E[] storage = this.storage;
++                int to = idx;
++                for (; to > 0 && storage[to - 1].weft$order > entity.weft$order; --to) {
++                    storage[to] = storage[to - 1];
++                }
++                storage[to] = entity;
++            }
++            // Weft end - team
+         }
+ 
+         public int indexOf(final E entity) {

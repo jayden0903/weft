@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -55,6 +_,36 @@
+@@ -55,6 +_,41 @@
      private final Set<Activity> activeActivities = Sets.newHashSet();
      private Activity defaultActivity = Activity.IDLE;
      private long lastScheduleUpdate = -9999L;
@@ -15,6 +15,11 @@
 +    // Weft end - brain plan
 +    // Weft start - areas
 +    /** Most mobs have a brain that nobody ever asks. */
++    /** Whether a sensor may look around in the next turn. */
++    public boolean weft$sensesNext() {
++        return this.weft$clock == null ? !this.sensors.isEmpty() : this.weft$clock.firesNext();
++    }
++
 +    public boolean weft$isUsed() {
 +        return !this.memories.isEmpty() || !this.sensors.isEmpty() || !this.availableBehaviorsByPriority.isEmpty();
 +    }

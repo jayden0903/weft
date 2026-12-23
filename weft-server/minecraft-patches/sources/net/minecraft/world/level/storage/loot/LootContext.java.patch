@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/level/storage/loot/LootContext.java
++++ b/net/minecraft/world/level/storage/loot/LootContext.java
+@@ -116,7 +_,7 @@
+         public LootContext create(Optional<ResourceLocation> sequence) {
+             ServerLevel level = this.getLevel();
+             MinecraftServer server = level.getServer();
+-            RandomSource randomSource = Optional.ofNullable(this.random).or(() -> sequence.map(level::getRandomSequence)).orElseGet(level::getRandom);
++            RandomSource randomSource = Optional.ofNullable(this.random).or(() -> Optional.ofNullable(weft.team.Team.lootRandom())).or(() -> sequence.map(level::getRandomSequence)).orElseGet(level::getRandom); // Weft - team
+             return new LootContext(this.params, randomSource, server.reloadableRegistries().lookup());
+         }
+     }

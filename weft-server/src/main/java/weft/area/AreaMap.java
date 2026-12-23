@@ -290,7 +290,7 @@ public final class AreaMap {
         }
         final Area own = old != null && old.level == this.level ? old.current() : null;
         final Here here = Here.now();
-        if (here.ofAreaThread) {
+        if (here.ofAreaThread || here.area != null && here.area.team != null && !here.area.team.isStopped()) {
             final Area home = own != null && own.ownsLists() ? own : here.area.current(); // of a new one: that of its maker
             entity.weft$area = home;
             if (area != home && (area != null || !this.isNear(home, chunkX, chunkZ))) {

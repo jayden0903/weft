@@ -5,6 +5,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import weft.team.Team;
 
 /**
  * The part that an area has of what a level may do in a tick: so many explosives, and so many inactive entities that wake up. The limits are few and for the whole level,
@@ -33,8 +34,17 @@ public final class Budgets {
         return area != null && area.ownsLists() ? area.current().budgets : null;
     }
 
-    /** Whoever runs the area. */
+    /** Whoever runs the area, or each thread of its team. */
     public boolean take(final int kind) {
+        if (Team.isRunning()) {
+            synchronized (this) {
+                return this.takeNow(kind);
+            }
+        }
+        return this.takeNow(kind);
+    }
+
+    private boolean takeNow(final int kind) {
         ++this.asked[kind];
         if (this.left[kind] <= 0) {
             return false;

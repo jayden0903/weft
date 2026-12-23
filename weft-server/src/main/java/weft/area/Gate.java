@@ -174,8 +174,6 @@ public final class Gate {
             if (own.watch != null) {
                 own.watch.outside(here, cause, pos);
             }
-        } else if (!here.ofAreaThread) {
-            Lane.reach(level, pos);
         } else {
             Lane.touches(here, level, pos, cause);
         }
@@ -222,7 +220,7 @@ public final class Gate {
             return;
         }
         final Area own = here.area;
-        if (own != null && own.contains(lookup.world, box)) {
+        if (own != null && (own.team != null || own.contains(lookup.world, box))) { // while a team runs, all other areas are at rest
             if (own.watch != null) {
                 own.watch.searches(here, type, box);
             }

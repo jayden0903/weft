@@ -1,9 +1,10 @@
 --- a/net/minecraft/world/entity/projectile/ThrownEnderpearl.java
 +++ b/net/minecraft/world/entity/projectile/ThrownEnderpearl.java
-@@ -101,6 +_,7 @@
+@@ -101,6 +_,8 @@
  
      @Override
      protected void onHit(HitResult result) {
++        if (weft.area.Here.onAreaThread() && weft.team.Team.isRunning()) { weft.team.Team.alone(() -> this.onHit(result)); return; } // Weft - team - its owner can be anywhere
 +        if (weft.lane.Lane.isForeign(this.getOwner())) { weft.lane.Lane.foreign(this.getOwner(), () -> this.onHit(result)); return; } // Weft - lane
          super.onHit(result);
  

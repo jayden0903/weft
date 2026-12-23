@@ -22,6 +22,8 @@ import weft.lane.PluginTurns;
 import weft.net.Tape;
 import weft.state.Shared;
 import weft.state.TurnState;
+import weft.team.PlayerTurns;
+import weft.team.Team;
 import weft.turn.Turns;
 
 /**
@@ -47,6 +49,11 @@ public final class AreaRun {
     /** For measurements: the tables and gates work as with several threads although there is only one, so that {@code -Dweft.ab} shows what that costs. */
     private static final Switch AS_MANY = Switch.of("areas.asmany", false);
 
+    /** How much faster a team runs the whole tick of an area than one thread, to decide who gets one. */
+    private static final double TEAM_GAIN = Double.parseDouble(System.getProperty("weft.team.gain", "1.4"));
+    /** Nanoseconds. What is cheaper is done before a team has a plan. */
+    private static final long LEAST_CROWDED = 300_000L;
+
     private AreaRun() {
     }
 
@@ -69,7 +76,9 @@ public final class AreaRun {
                 (level.weft$areas.isDivided() ? levels : whole).add(level);
             }
             final long start = Timings.start();
-            final AreaWork work = new AreaWork(sorted(levels));
+            final List<Area> areas = sorted(levels);
+            final List<Area> crowded = parallel ? takeCrowded(areas) : List.of();
+            final AreaWork work = new AreaWork(areas.toArray(new Area[0]));
             server.getConnection().weft$forEach(AreaRun::giveToArea);
             Timings.end(Timings.Phase.AREA_FRONT, start);
             Areas.begin(parallel, true);
@@ -81,13 +90,19 @@ public final class AreaRun {
             Timings.startAreas();
             beside = true;
             try {
-                work.run();
+                try {
+                    work.run();
+                } finally {
+                    Timings.endAreas(work.nanos(), work.longest());
+                }
+                work.rethrow();
+                for (final Area area : crowded) { // everybody together, one after the other. For what the turns can see nothing is different: all areas are still beside each other
+                    guard(area.level, () -> runCrowded(area));
+                }
             } finally {
                 beside = false;
-                Timings.endAreas(work.nanos(), work.longest());
                 Shared.end();
             }
-            work.rethrow();
         } finally {
             Crew.release();
         }
@@ -118,14 +133,56 @@ public final class AreaRun {
     }
 
     /** The areas of these levels, the dearest of the last tick first. {@link AreaMap#nowhere} is not there: it is no land, so who is in it can be near to anybody. */
-    private static Area[] sorted(final List<ServerLevel> levels) {
+    private static List<Area> sorted(final List<ServerLevel> levels) {
         final List<Area> areas = new ArrayList<>();
         for (final ServerLevel level : levels) {
             final List<Area> all = level.weft$areas.all();
             areas.addAll(all.subList(0, all.size() - 1));
         }
         areas.sort((a, b) -> Long.compare(b.cost, a.cost));
-        return areas.toArray(new Area[0]);
+        return areas;
+    }
+
+    /**
+     * An area so dear that all others would be done long before it: a {@link Team} runs its turns when the others are done, if that is faster than one thread beside them.
+     *
+     * @param areas the dearest first. Those that are taken are not in there afterwards
+     */
+    private static List<Area> takeCrowded(final List<Area> areas) {
+        if (areas.isEmpty() || !Team.isWorthwhile()) {
+            return List.of();
+        }
+        final int threads = Crew.parallelism();
+        final List<Area> crowded = new ArrayList<>(1);
+        double rest = 0.0;
+        for (final Area area : areas) {
+            area.crowded = false;
+            rest += area.cost;
+        }
+        while (!areas.isEmpty()) {
+            final Area first = areas.getFirst();
+            final double beside = Math.max(first.cost, rest / threads);
+            rest -= first.cost;
+            final double next = areas.size() == 1 ? 0.0 : areas.get(1).cost;
+            if (!Team.ALWAYS && (first.cost < LEAST_CROWDED || first.cost / TEAM_GAIN + Math.max(next, rest / threads) > 0.95 * beside) || !Team.isFor(first)) {
+                break;
+            }
+            first.crowded = true;
+            crowded.add(first);
+            areas.removeFirst();
+        }
+        return crowded;
+    }
+
+    private static void runCrowded(final Area area) {
+        Areas.askInPass(false); // nobody else runs, but in the turns
+        try {
+            run(Here.now(), area);
+        } finally {
+            Areas.askInPass(true);
+            area.crowded = false;
+        }
+        area.cost = (long)(area.cost * TEAM_GAIN); // what one thread would need
     }
 
     /** What happens for the whole level, before its areas. They are all at rest. */
@@ -463,7 +520,10 @@ public final class AreaRun {
     /** The second half of the players, as in {@code ServerConnectionListener.tick}, and what is sent to them at the end of the tick. */
     private static void connections(final Here here, final Area area) {
         final long start = Timings.start();
-        final long seed = HashCommon.murmurHash3(~area.entitySeed());
+        final long seed = connectionSeed(area);
+        if (area.crowded) {
+            PlayerTurns.run(here, area);
+        }
         for (final Connection connection : area.connections) {
             Lane.between(here);
             if (!(connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener)) {
@@ -483,6 +543,11 @@ public final class AreaRun {
             }
         }
         Timings.end(Timings.Phase.CONNECTIONS, start);
+    }
+
+    /** For the turns of the connections of an area: the players add their ids. */
+    public static long connectionSeed(final Area area) {
+        return HashCommon.murmurHash3(~area.entitySeed());
     }
 
     // ---- a level that is one area
@@ -516,6 +581,7 @@ public final class AreaRun {
             if (runsNormally) {
                 dragonFight(level); // main
             }
+            Team.soon(area);
             beforeEntities(level); // main
             run(here, area, AreaRun::entities);
             run(here, area, AreaRun::blockEntities);
@@ -592,7 +658,9 @@ public final class AreaRun {
 
     private static void entities(final Here here, final Area area) {
         final long start = Timings.start();
-        Turns.forEach(area.level, area.entities(), area.level::weft$turn);
+        if (area.ownsLists() && !area.crowded || !Team.run(here, area)) {
+            Turns.forEach(area.level, area.entities(), area.level::weft$turn);
+        }
         Timings.end(Timings.Phase.ENTITIES, start);
     }
 

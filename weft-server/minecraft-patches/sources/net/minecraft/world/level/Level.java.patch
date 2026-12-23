@@ -380,7 +380,7 @@
              entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
              // Paper end - Prevent block entity and entity crashes
          }
-+        if (!weft.area.AreaRun.isBeside()) // Weft - areas - nor count: all areas would write the same field
++        if (!weft.area.AreaRun.isBeside() && !weft.team.Team.isRunning()) // Weft - areas - nor count: all areas would write the same field // Weft - team - chunk tasks need the level at rest
 +        if ((++this.weft$guardedEntities & 7) == 0 || !weft$MID_TICK_INTERVAL.on()) // Weft - mid-tick interval
          this.moonrise$midTickTasks(); // Paper - rewrite chunk system
      }
@@ -417,11 +417,22 @@
          if (this.hasChunkAt(pos)) {
              this.getChunkAt(pos).markUnsaved();
          }
-@@ -2083,6 +_,7 @@
+@@ -2083,8 +_,18 @@
  
      @Override
      public long nextSubTickCount() {
 +        weft.area.Gate.outside(weft.area.Cause.SCHEDULED_TICK); // Weft - areas - before the number is taken
++        final long weftNumber = weft.team.Team.nextSubTick(); // Weft - team
++        if (weftNumber >= 0L) return weftNumber; // Weft - team
          return this.subTickCount++;
      }
++
++    // Weft start - team
++    /** The next number, after so many have been given out in another way. */
++    public long weft$useSubTicks(final long used) {
++        return this.subTickCount += used;
++    }
++    // Weft end - team
  
+     @Override
+     public RegistryAccess registryAccess() {
