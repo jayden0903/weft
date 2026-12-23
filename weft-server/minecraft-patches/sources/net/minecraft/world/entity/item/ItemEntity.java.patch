@@ -1,0 +1,101 @@
+--- a/net/minecraft/world/entity/item/ItemEntity.java
++++ b/net/minecraft/world/entity/item/ItemEntity.java
+@@ -147,8 +_,79 @@
+     }
+     // Paper end - EAR 2
+ 
++    // Weft start - items at rest
++    public ItemStack weft$stack; // the one in the entity data, no initial value as in Entity
++    /** What the last turn found if the ground stopped the item where it was, see weft.entity.ItemRest. */
++    public int weft$restGate;
++    private double weft$restSpeed;
++    private double weft$restFriction;
++
++    @Override
++    public void weft$dataChanged(final int id, final Object value) {
++        super.weft$dataChanged(id, value);
++        if (id == DATA_ITEM.id()) {
++            this.weft$stack = (ItemStack) value;
++        }
++    }
++
+     @Override
+     public void tick() {
++        if (weft.entity.ItemRest.isAtRest(this)) {
++            if (weft.Weft.VERIFY) {
++                weft.entity.TurnCheck.compare("item.rest", this, this::weft$lie, this::weft$tick);
++            } else {
++                this.weft$lie();
++            }
++            return;
++        }
++        final long weftObserved = weft.entity.ItemRest.observe(this);
++        if (weftObserved == 0L) {
++            this.weft$tick();
++            return;
++        }
++        final Vec3 weftMovement = this.getDeltaMovement();
++        final int weftPlace = this.weft$place;
++        this.weft$restSpeed = this.getBlockSpeedFactor();
++        this.weft$restFriction = this.level().getBlockState(this.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction() * 0.98F;
++        this.weft$tick();
++        weft.entity.ItemRest.learn(this, weftObserved, weftPlace, this.weft$slowDown(weftMovement.add(0.0, -this.getGravity(), 0.0)));
++    }
++
++    /** Whether the item would still be there after another turn. */
++    public final boolean weft$isYoung() {
++        return this.age < this.despawnRate - 1;
++    }
++
++    /** What is left of a movement on the ground after Entity.move and tick. The factors have to be applied one after the other. */
++    private Vec3 weft$slowDown(final Vec3 movement) {
++        return new Vec3(movement.x * this.weft$restSpeed * this.weft$restFriction, -0.0, movement.z * this.weft$restSpeed * this.weft$restFriction);
++    }
++
++    /** A turn on the ground. */
++    private void weft$lie() {
++        this.weft$askInBlockState();
++        if (this.pickupDelay > 0 && this.pickupDelay != 32767) {
++            this.pickupDelay--;
++        }
++        this.xo = this.getX();
++        this.yo = this.getY();
++        this.zo = this.getZ();
++        final Vec3 before = this.getDeltaMovement();
++        Vec3 after = before.add(0.0, -0.04, 0.0); // getDefaultGravity
++        if (weft.entity.ItemRest.isMoveTurn(this)) {
++            after = this.weft$slowDown(after);
++        }
++        this.setDeltaMovement(after);
++        if (this.age != -32768) {
++            this.age++;
++        }
++        if (after.subtract(before).lengthSqr() > 0.01) {
++            this.hasImpulse = true;
++        }
++    }
++
++    private void weft$tick() {
++        // Weft end - items at rest
+         if (this.getItem().isEmpty()) {
+             this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+         } else {
+@@ -312,6 +_,10 @@
+             return;
+         }
+         // CraftBukkit end
++        // Weft start - areas - one of the two is not the entity whose turn it is
++        weft.area.Gate.writes(destinationEntity, weft.area.Cause.OTHER_ENTITY);
++        weft.area.Gate.writes(originEntity, weft.area.Cause.OTHER_ENTITY);
++        // Weft end - areas
+         merge(destinationEntity, destinationStack, originStack);
+         destinationEntity.pickupDelay = Math.max(destinationEntity.pickupDelay, originEntity.pickupDelay);
+         destinationEntity.age = Math.min(destinationEntity.age, originEntity.age);
+@@ -337,6 +_,7 @@
+ 
+     @Override
+     public final boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
++        weft.area.Gate.changes(this, weft.area.Cause.DAMAGE); // Weft - areas
+         if (this.isInvulnerableToBase(damageSource)) {
+             return false;
+         } else if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING) && damageSource.getEntity() instanceof Mob) {

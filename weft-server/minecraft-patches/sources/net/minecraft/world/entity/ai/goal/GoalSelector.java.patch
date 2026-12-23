@@ -1,0 +1,336 @@
+--- a/net/minecraft/world/entity/ai/goal/GoalSelector.java
++++ b/net/minecraft/world/entity/ai/goal/GoalSelector.java
+@@ -23,27 +_,54 @@
+         }
+     };
+     private final Map<Goal.Flag, WrappedGoal> lockedFlags = new EnumMap<>(Goal.Flag.class);
+-    private final Set<WrappedGoal> availableGoals = new ObjectLinkedOpenHashSet<>();
++    private final Set<WrappedGoal> availableGoals = weft.entity.GoalSet.create(); // Weft - goal array
+     private static final Goal.Flag[] GOAL_FLAG_VALUES = Goal.Flag.values(); // Paper - remove streams from GoalSelector
+     private final ca.spottedleaf.moonrise.common.set.OptimizedSmallEnumSet<net.minecraft.world.entity.ai.goal.Goal.Flag> goalTypes = new ca.spottedleaf.moonrise.common.set.OptimizedSmallEnumSet<>(Goal.Flag.class); // Paper - remove streams from GoalSelector
+     private int curRate; // Paper - EAR 2
++    // Weft start - goal draws
++    /** Null if a plugin made this selector. */
++    @javax.annotation.Nullable
++    public net.minecraft.world.entity.Mob weft$mob;
++    // Weft end - goal draws
+ 
+     public void addGoal(int priority, Goal goal) {
++        weft.area.Gate.outside(weft.area.Cause.GOALS); // Weft - areas
+         this.availableGoals.add(new WrappedGoal(priority, goal));
+     }
+ 
+     @VisibleForTesting
+     public void removeAllGoals(Predicate<Goal> filter) {
++        weft.area.Gate.outside(weft.area.Cause.GOALS); // Weft - areas
+         this.availableGoals.removeIf(wrappedGoal -> filter.test(wrappedGoal.getGoal()));
+     }
+ 
+     // Paper start - EAR 2
+     public boolean inactiveTick() {
++        if (this.weft$mob != null) this.weft$mob.weft$settleIdleTurns(); // Weft - goal draws
+         this.curRate++;
+         return this.curRate % 3 == 0; // TODO newGoalRate was already unused in 1.20.4, check if this is correct
+     }
+ 
+     public boolean hasTasks() {
++        // Weft start - goal draws
++        final weft.ai.GoalDraws draws = this.weft$draws();
++        if (draws != null) {
++            final boolean running = draws.isAnyRunning(this);
++            if (weft.Weft.VERIFY) weft.Verify.check("goaldraws.tasks", running == this.availableGoals.stream().anyMatch(WrappedGoal::isRunning), () -> this.weft$mob.toString());
++            return running;
++        }
++        // Weft end - goal draws
++        // Weft start - goal array
++        final weft.entity.GoalSet goals = this.weft$goals();
++        if (goals != null) {
++            for (final WrappedGoal goal : goals.array()) {
++                if (goal.isRunning()) {
++                    return true;
++                }
++            }
++            return false;
++        }
++        // Weft end - goal array
+         for (WrappedGoal task : this.availableGoals) {
+             if (task.isRunning()) {
+                 return true;
+@@ -54,6 +_,7 @@
+     // Paper end - EAR 2
+ 
+     public void removeGoal(Goal goal) {
++        weft.area.Gate.outside(weft.area.Cause.GOALS); // Weft - areas
+         for (WrappedGoal wrappedGoal : this.availableGoals) {
+             if (wrappedGoal.getGoal() == goal && wrappedGoal.isRunning()) {
+                 wrappedGoal.stop();
+@@ -83,9 +_,202 @@
+         return true;
+     }
+ 
++    // Weft start - goal array
++    /** Null if Paper's loops have to be used, also if a plugin replaced the set. */
++    @javax.annotation.Nullable
++    private weft.entity.GoalSet weft$goals() {
++        return weft.entity.GoalSet.SWITCH.on() && this.availableGoals instanceof weft.entity.GoalSet goals ? goals : null;
++    }
++
++    /** The first loop of {@link #tick()} */
++    private void weft$stopGoals(final weft.entity.GoalSet set, WrappedGoal[] goals) {
++        for (int i = 0; i < goals.length; ++i) {
++            final WrappedGoal goal = goals[i];
++            if (goal.isRunning()) {
++                if (goalContainsAnyFlags(goal, this.goalTypes) || !goal.canContinueToUse()) {
++                    goal.stop();
++                }
++                if (set.changedSince(goals)) {
++                    goals = set.rest(goals, i);
++                    i = -1;
++                }
++            }
++        }
++    }
++
++    /** The removal from {@link #lockedFlags} in {@link #tick()} */
++    public final void weft$unlockFlags() {
++        if (this.lockedFlags.isEmpty()) {
++            return;
++        }
++        final Map<Goal.Flag, WrappedGoal> original = weft.Weft.VERIFY ? new EnumMap<>(this.lockedFlags) : null;
++        for (final Goal.Flag flag : GOAL_FLAG_VALUES) {
++            final WrappedGoal goal = this.lockedFlags.get(flag);
++            if (goal != null && !goal.isRunning()) {
++                this.lockedFlags.remove(flag);
++            }
++        }
++        if (original != null) {
++            original.entrySet().removeIf(entry -> !entry.getValue().isRunning());
++            weft.Verify.check("goals.locked", original.equals(this.lockedFlags), () -> original + " and " + this.lockedFlags);
++        }
++    }
++
++    /** The second loop of {@link #tick()} */
++    private void weft$startGoals(final weft.entity.GoalSet set, WrappedGoal[] goals) {
++        for (int i = 0; i < goals.length; ++i) {
++            final WrappedGoal goal = goals[i];
++            if (!goal.isRunning() && !goalContainsAnyFlags(goal, this.goalTypes) && goalCanBeReplacedForAllFlags(goal, this.lockedFlags)) {
++                if (weft.Weft.VERIFY ? weft.ai.GoalCheck.canUse(goal, this.weft$mob) : goal.canUse()) { // Weft - goal draws
++                    this.weft$start(goal);
++                }
++                if (set.changedSince(goals)) {
++                    goals = set.rest(goals, i);
++                    i = -1;
++                }
++            }
++        }
++    }
++
++    public final void weft$start(final WrappedGoal goal) {
++        long flagIterator = goal.getFlags().getBackingSet();
++        final int flags = goal.getFlags().size();
++        for (int i = 0; i < flags; ++i) {
++            final Goal.Flag flag = GOAL_FLAG_VALUES[Long.numberOfTrailingZeros(flagIterator)];
++            flagIterator ^= ca.spottedleaf.concurrentutil.util.IntegerUtil.getTrailingBit(flagIterator);
++            final WrappedGoal previous = this.lockedFlags.get(flag);
++            if (previous != null) {
++                previous.stop();
++            }
++            this.lockedFlags.put(flag, goal);
++        }
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.started(this, goal); // Weft - goal draws
++        goal.start();
++    }
++
++    /** The loop of {@link #tickRunningGoals} */
++    private void weft$tickRunningGoals(final weft.entity.GoalSet set, WrappedGoal[] goals, final boolean tickAllRunning) {
++        for (int i = 0; i < goals.length; ++i) {
++            final WrappedGoal goal = goals[i];
++            if (goal.isRunning() && (tickAllRunning || goal.requiresUpdateEveryTick())) {
++                goal.tick();
++                if (set.changedSince(goals)) {
++                    goals = set.rest(goals, i);
++                    i = -1;
++                }
++            }
++        }
++    }
++    // Weft end - goal array
++
++    // Weft start - goal draws
++    /** What the mob knows about its goals. Null if Paper's way has to be used. */
++    @javax.annotation.Nullable
++    private weft.ai.GoalDraws weft$draws() {
++        final net.minecraft.world.entity.Mob mob = this.weft$mob;
++        return weft.ai.GoalDraws.SWITCH.on() && mob != null && (mob.goalSelector == this || mob.targetSelector == this) ? weft.ai.GoalDraws.of(mob) : null;
++    }
++
++    public final Map<Goal.Flag, WrappedGoal> weft$lockedFlags() {
++        return this.lockedFlags;
++    }
++
++    public final Set<WrappedGoal> weft$set() {
++        return this.availableGoals;
++    }
++
++    /** Those of {@link #disableControlFlag}, a bit for each. */
++    public final int weft$disabledFlags() {
++        return (int) this.goalTypes.getBackingSet();
++    }
++
++    private void weft$disabledFlagsChanged() {
++        if (this.weft$mob != null && this.weft$mob.weft$goalDraws != null) this.weft$mob.weft$goalDraws.disabledFlagsChanged(this, this.weft$disabledFlags());
++    }
++
++    /**
++     * The goals that {@link #tick()} would ask now, a bit for each index in {@code draws}. Does not free the flags of stopped
++     * goals: Paper does that once in a tick, and a goal that is replaced keeps its other flags until the next one.
++     */
++    public final long weft$askedGoals(final weft.ai.GoalDraws draws, final int from, final int to) {
++        // a goal can have a flag if its priority is lower than this number
++        final int[] below = new int[GOAL_FLAG_VALUES.length];
++        for (final Goal.Flag flag : GOAL_FLAG_VALUES) {
++            final WrappedGoal holder = this.lockedFlags.getOrDefault(flag, NO_GOAL);
++            below[flag.ordinal()] = holder.isInterruptable() ? holder.getPriority() : Integer.MIN_VALUE;
++            // that can change, and so can a goal that was removed while it was running and still holds its flags
++            if (holder != NO_GOAL && (holder.weft$draws != draws || !weft.ai.GoalRules.isInterruptableForGood(holder.getGoal().getClass()))) {
++                draws.askEveryTime(this);
++            }
++        }
++        final long disabled = this.goalTypes.getBackingSet();
++        long asked = 0L;
++        for (int i = from; i < to; ++i) {
++            if (!draws.mayStart(i, disabled)) {
++                continue;
++            }
++            boolean free = true;
++            for (int flags = draws.flags(i); flags != 0; flags &= flags - 1) {
++                free &= draws.priority(i) < below[Integer.numberOfTrailingZeros(flags)];
++            }
++            if (free) {
++                asked |= 1L << i;
++            }
++        }
++        return asked;
++    }
++
++    /** Paper's way to the same answer, for one goal. */
++    public final boolean weft$asks(final WrappedGoal goal) {
++        return !goal.isRunning() && !goalContainsAnyFlags(goal, this.goalTypes) && goalCanBeReplacedForAllFlags(goal, this.lockedFlags);
++    }
++
++    /** The rest of {@link #tick()} when the first loop over {@code goals} has come to {@code index}, and that goal changed the set. */
++    public final void weft$tickAfterStopping(final weft.entity.GoalSet set, final WrappedGoal[] goals, final int index) {
++        this.weft$stopGoals(set, set.rest(goals, index));
++        this.weft$unlockFlags();
++        this.weft$startGoals(set, set.array());
++        this.tickRunningGoals(true);
++    }
++
++    /** The same for the second loop. */
++    public final void weft$tickAfterStarting(final weft.entity.GoalSet set, final WrappedGoal[] goals, final int index) {
++        this.weft$startGoals(set, set.rest(goals, index));
++        this.tickRunningGoals(true);
++    }
++
++    /** The same for the loop of {@link #tickRunningGoals}. */
++    public final void weft$tickRunningGoalsAfter(final weft.entity.GoalSet set, final WrappedGoal[] goals, final int index, final boolean tickAllRunning) {
++        this.weft$tickRunningGoals(set, set.rest(goals, index), tickAllRunning);
++    }
++
++    /** In so many of the next calls {@link #inactiveTick()} is certain to return false. */
++    public final int weft$idleTurns() {
++        return this.curRate >= 0 && this.curRate < Integer.MAX_VALUE - 3 ? 2 - this.curRate % 3 : 0;
++    }
++
++    /** {@link #inactiveTick()} was not called that many times. */
++    public final void weft$idled(final int turns) {
++        this.curRate += turns;
++    }
++    // Weft end - goal draws
++
+     public void tick() {
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push("goalCleanup");
++        // Weft start - goal array
++        final weft.entity.GoalSet goals = this.weft$goals();
++        if (goals != null) {
++            this.weft$stopGoals(goals, goals.array());
++            this.weft$unlockFlags();
++            profilerFiller.pop();
++            profilerFiller.push("goalUpdate");
++            this.weft$startGoals(goals, goals.array());
++            profilerFiller.pop();
++            this.tickRunningGoals(true);
++            return;
++        }
++        // Weft end - goal array
+ 
+         for (WrappedGoal wrappedGoal : this.availableGoals) {
+             if (wrappedGoal.isRunning() && (goalContainsAnyFlags(wrappedGoal, this.goalTypes) || !wrappedGoal.canContinueToUse())) { // Paper - Perf: optimize goal types by removing streams
+@@ -99,7 +_,7 @@
+ 
+         for (WrappedGoal wrappedGoalx : this.availableGoals) {
+             // Paper start
+-            if (!wrappedGoalx.isRunning() && !goalContainsAnyFlags(wrappedGoalx, this.goalTypes) && goalCanBeReplacedForAllFlags(wrappedGoalx, this.lockedFlags) && wrappedGoalx.canUse()) {
++            if (!wrappedGoalx.isRunning() && !goalContainsAnyFlags(wrappedGoalx, this.goalTypes) && goalCanBeReplacedForAllFlags(wrappedGoalx, this.lockedFlags) && (weft.Weft.VERIFY ? weft.ai.GoalCheck.canUse(wrappedGoalx, this.weft$mob) : wrappedGoalx.canUse())) { // Weft - goal draws
+                 long flagIterator = wrappedGoalx.getFlags().getBackingSet();
+                 int wrappedGoalSize = wrappedGoalx.getFlags().size();
+                 for (int i = 0; i < wrappedGoalSize; ++i) {
+@@ -122,6 +_,14 @@
+     public void tickRunningGoals(boolean tickAllRunning) {
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push("goalTick");
++        // Weft start - goal array
++        final weft.entity.GoalSet goals = this.weft$goals();
++        if (goals != null) {
++            this.weft$tickRunningGoals(goals, goals.array(), tickAllRunning);
++            profilerFiller.pop();
++            return;
++        }
++        // Weft end - goal array
+ 
+         for (WrappedGoal wrappedGoal : this.availableGoals) {
+             if (wrappedGoal.isRunning() && (tickAllRunning || wrappedGoal.requiresUpdateEveryTick())) {
+@@ -132,16 +_,40 @@
+         profilerFiller.pop();
+     }
+ 
++    // Weft start - read ahead
++    public int weft$size() {
++        return this.availableGoals.size();
++    }
++
++    public int weft$readGoals() {
++        int sum = 0;
++        if (this.availableGoals instanceof final weft.entity.GoalSet goals) {
++            for (final WrappedGoal goal : goals.array()) {
++                sum += goal.isRunning() ? 1 : 0;
++            }
++        }
++        return sum;
++    }
++    // Weft end - read ahead
++
++    // Weft start - bat turn
++    /** Whether tick() has nothing to do. */
++    public final boolean weft$isEmpty() {
++        return this.availableGoals.isEmpty() && this.getClass() == GoalSelector.class;
++    }
++    // Weft end - bat turn
++
+     public Set<WrappedGoal> getAvailableGoals() {
++        if (this.weft$mob != null && this.weft$mob.weft$goalDraws != null) this.weft$mob.weft$goalDraws.touched(); // Weft - goal draws
+         return this.availableGoals;
+     }
+ 
+     public void disableControlFlag(Goal.Flag flag) {
+-        this.goalTypes.addUnchecked(flag); // Paper - remove streams from GoalSelector
++        if (this.goalTypes.addUnchecked(flag)) this.weft$disabledFlagsChanged(); // Paper - remove streams from GoalSelector // Weft - goal draws
+     }
+ 
+     public void enableControlFlag(Goal.Flag flag) {
+-        this.goalTypes.removeUnchecked(flag); // Paper - remove streams from GoalSelector
++        if (this.goalTypes.removeUnchecked(flag)) this.weft$disabledFlagsChanged(); // Paper - remove streams from GoalSelector // Weft - goal draws
+     }
+ 
+     public void setControlFlag(Goal.Flag flag, boolean enabled) {

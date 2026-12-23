@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/entity/ai/control/LookControl.java
++++ b/net/minecraft/world/entity/ai/control/LookControl.java
+@@ -43,7 +_,15 @@
+         this.yMaxRotSpeed = deltaYaw;
+         this.xMaxRotAngle = deltaPitch;
+         this.lookAtCooldown = 2;
+-    }
++        this.mob.weft$quiet = false; // Weft - bat turn
++    }
++
++    // Weft start - bat turn
++    /** Whether tick() only turns the head to the front. */
++    public final boolean weft$waits() {
++        return this.lookAtCooldown == 0 && this.getClass() == LookControl.class;
++    }
++    // Weft end - bat turn
+ 
+     public void tick() {
+         if (this.resetXRotOnTick()) {

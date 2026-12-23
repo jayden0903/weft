@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/entity/SpawnPlacements.java
++++ b/net/minecraft/world/entity/SpawnPlacements.java
+@@ -176,6 +_,22 @@
+         register(EntityType.WARDEN, SpawnPlacementTypes.NO_RESTRICTIONS, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Monster::checkMonsterSpawnRules);
+     }
+ 
++    // Weft start - spawn tables
++    private static final Map<EntityType<?>, SpawnPlacements.Data> weft$SERVER_RULES = Map.copyOf(DATA_BY_TYPE);
++
++    /** The entry in force, to be compared by identity: spawn plugins replace entries of the map. */
++    @Nullable
++    public static Object weft$rules(EntityType<?> entityType) {
++        return DATA_BY_TYPE.get(entityType);
++    }
++
++    /** Whether the server's own spawn rules are in force for this type. */
++    public static boolean weft$hasServerRules(EntityType<?> entityType) {
++        SpawnPlacements.Data data = weft$SERVER_RULES.get(entityType);
++        return data != null && data == DATA_BY_TYPE.get(entityType);
++    }
++    // Weft end - spawn tables
++
+     record Data(Heightmap.Types heightMap, SpawnPlacementType placement, SpawnPlacements.SpawnPredicate<?> predicate) {
+     }
+ 

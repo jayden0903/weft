@@ -1,0 +1,33 @@
+--- a/net/minecraft/advancements/critereon/SimpleCriterionTrigger.java
++++ b/net/minecraft/advancements/critereon/SimpleCriterionTrigger.java
+@@ -19,7 +_,7 @@
+ 
+     @Override
+     public final void addPlayerListener(PlayerAdvancements playerAdvancements, CriterionTrigger.Listener<T> listener) {
+-        playerAdvancements.criterionData.computeIfAbsent(this, managerx -> Sets.newHashSet()).add(listener); // Paper - fix PlayerAdvancements leak
++        playerAdvancements.criterionData.computeIfAbsent(this, managerx -> managerx instanceof InventoryChangeTrigger ? (Set) new weft.entity.ItemCriteria.Listeners() : Sets.newHashSet()).add(listener); // Paper - fix PlayerAdvancements leak // Weft - ask only criteria for this item
+     }
+ 
+     @Override
+@@ -39,13 +_,20 @@
+     }
+ 
+     protected void trigger(ServerPlayer player, Predicate<T> testTrigger) {
++        // Weft start - ask only criteria for this item
++        this.weft$trigger(player, testTrigger, null);
++    }
++
++    /** @param candidates all listeners that can match, in their order, or null */
++    final void weft$trigger(ServerPlayer player, Predicate<T> testTrigger, @javax.annotation.Nullable List<CriterionTrigger.Listener<T>> candidates) {
++        // Weft end - ask only criteria for this item
+         PlayerAdvancements advancements = player.getAdvancements();
+         Set<CriterionTrigger.Listener<T>> set = (Set) advancements.criterionData.get(this); // Paper - fix PlayerAdvancements leak
+         if (set != null && !set.isEmpty()) {
+             LootContext lootContext = null; // EntityPredicate.createContext(player, player); // Paper - Perf: lazily create LootContext for criterions
+             List<CriterionTrigger.Listener<T>> list = null;
+ 
+-            for (CriterionTrigger.Listener<T> listener : set) {
++            for (CriterionTrigger.Listener<T> listener : candidates == null ? set : candidates) { // Weft - ask only criteria for this item
+                 T simpleInstance = listener.trigger();
+                 if (testTrigger.test(simpleInstance)) {
+                     Optional<ContextAwarePredicate> optional = simpleInstance.player();

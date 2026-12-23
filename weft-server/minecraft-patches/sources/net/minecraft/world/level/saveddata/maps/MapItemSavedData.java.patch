@@ -1,0 +1,267 @@
+--- a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
++++ b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
+@@ -66,6 +_,30 @@
+     public final Map<Player, MapItemSavedData.HoldingPlayer> carriedByPlayers = Maps.newHashMap();
+     private final Map<String, MapBanner> bannerMarkers = Maps.newHashMap();
+     public final Map<String, MapDecoration> decorations = Maps.newLinkedHashMap();
++    // Weft start - state
++    // Several players can hold the same map, each in an area of its own, so what changes the collections holds the lock of the map. No renderer of a plugin and no
++    // event runs under it, and no gate is asked: it could wait for somebody who wants the lock. A color is only an element of an array.
++    /** As it is now, nobody changes it any more. */
++    public synchronized Map<String, MapDecoration> weft$decorations() {
++        return new java.util.LinkedHashMap<>(this.decorations);
++    }
++
++    /** The player has left. */
++    public synchronized void weft$removePlayer(final Player player) {
++        this.carriedByPlayers.remove(player);
++        if (this.carriedBy.removeIf(holdingPlayer -> holdingPlayer.player == player)) {
++            this.decorations.remove(player.getName().getString());
++        }
++    }
++
++    /** Player of another area: only its own area may look into its inventory, which it does in each tick in which the player has the map. */
++    private static boolean weft$holds(final MapItemSavedData.HoldingPlayer holding, final Predicate<ItemStack> map) {
++        if (weft.state.Shared.isShared() && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(holding.player)) {
++            return net.minecraft.server.MinecraftServer.currentTick - holding.weft$seen <= 1;
++        }
++        return holding.player.getInventory().contains(map);
++    }
++    // Weft end - state
+     private final Map<String, MapFrame> frameMarkers = Maps.newHashMap();
+     private int trackedDecorationCount;
+ 
+@@ -201,7 +_,8 @@
+     }
+ 
+     @Override
+-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
++    // Weft - state - synchronized
++    public synchronized CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+         ResourceLocation.CODEC
+             .encodeStart(NbtOps.INSTANCE, this.dimension.location())
+             .resultOrPartial(LOGGER::error)
+@@ -244,7 +_,8 @@
+         return tag;
+     }
+ 
+-    public MapItemSavedData locked() {
++    // Weft - state - synchronized
++    public synchronized MapItemSavedData locked() {
+         MapItemSavedData mapItemSavedData = new MapItemSavedData(
+             this.centerX, this.centerZ, this.scale, this.trackingPosition, this.unlimitedTracking, true, this.dimension
+         );
+@@ -265,12 +_,15 @@
+     }
+ 
+     public void tickCarriedBy(Player player, ItemStack mapStack) {
++        weft.area.Gate.outside(weft.area.Cause.MAP); // Weft - areas
++        synchronized (this) { // Weft - state
+         if (!this.carriedByPlayers.containsKey(player)) {
+             MapItemSavedData.HoldingPlayer holdingPlayer = new MapItemSavedData.HoldingPlayer(player);
+             this.carriedByPlayers.put(player, holdingPlayer);
+             this.carriedBy.add(holdingPlayer);
+         }
+ 
++        this.carriedByPlayers.get(player).weft$seen = net.minecraft.server.MinecraftServer.currentTick; // Weft - state
+         Predicate<ItemStack> predicate = mapMatcher(mapStack);
+         if (!player.getInventory().contains(predicate)) {
+             this.removeDecoration(player.getName().getString());
+@@ -280,7 +_,7 @@
+             MapItemSavedData.HoldingPlayer holdingPlayer1 = this.carriedBy.get(i);
+             Player player1 = holdingPlayer1.player;
+             String string = player1.getName().getString();
+-            if (!player1.isRemoved() && (player1.getInventory().contains(predicate) || mapStack.isFramed())) {
++            if (!player1.isRemoved() && (weft$holds(holdingPlayer1, predicate) || mapStack.isFramed())) { // Weft - state
+                 if (!mapStack.isFramed() && player1.level().dimension() == this.dimension && this.trackingPosition) {
+                     this.addDecoration(MapDecorationTypes.PLAYER, player1.level(), string, player1.getX(), player1.getZ(), player1.getYRot(), null);
+                 }
+@@ -320,6 +_,7 @@
+                 }
+             });
+         }
++        } // Weft - state
+     }
+ 
+     private static boolean hasMapInvisibilityItemEquipped(Player player) {
+@@ -340,7 +_,7 @@
+             this.trackedDecorationCount--;
+         }
+ 
+-        if (mapDecoration != null) this.setDecorationsDirty(); // Paper - only mark dirty if a change occurs
++        if (mapDecoration != null) this.weft$decorationsDirty(); // Paper - only mark dirty if a change occurs
+     }
+ 
+     public static void addTargetDecoration(ItemStack stack, BlockPos pos, String type, Holder<MapDecorationType> mapDecorationType) {
+@@ -378,7 +_,7 @@
+                     this.trackedDecorationCount++;
+                 }
+ 
+-                this.setDecorationsDirty();
++                this.weft$decorationsDirty(); // Weft - areas
+             }
+         }
+     }
+@@ -448,11 +_,19 @@
+ 
+     @Nullable
+     public Packet<?> getUpdatePacket(MapId mapId, Player player) {
+-        MapItemSavedData.HoldingPlayer holdingPlayer = this.carriedByPlayers.get(player);
++        final MapItemSavedData.HoldingPlayer holdingPlayer; // Weft - state
++        synchronized (this) { // Weft - state
++        holdingPlayer = this.carriedByPlayers.get(player);
++        } // Weft - state
+         return holdingPlayer == null ? null : holdingPlayer.nextUpdatePacket(mapId);
+     }
+ 
+     public void setColorsDirty(int x, int z) {
++        weft.area.Gate.outside(weft.area.Cause.MAP); // Weft - areas
++        this.weft$colorsDirty(x, z);
++    }
++
++    private synchronized void weft$colorsDirty(int x, int z) { // Weft - state
+         this.setDirty();
+ 
+         for (MapItemSavedData.HoldingPlayer holdingPlayer : this.carriedBy) {
+@@ -461,11 +_,17 @@
+     }
+ 
+     public void setDecorationsDirty() {
++        weft.area.Gate.outside(weft.area.Cause.MAP); // Weft - areas
++        this.weft$decorationsDirty();
++    }
++
++    private synchronized void weft$decorationsDirty() { // Weft - state
+         this.setDirty();
+         this.carriedBy.forEach(MapItemSavedData.HoldingPlayer::markDecorationsDirty);
+     }
+ 
+-    public MapItemSavedData.HoldingPlayer getHoldingPlayer(Player player) {
++    // Weft - state - synchronized
++    public synchronized MapItemSavedData.HoldingPlayer getHoldingPlayer(Player player) {
+         MapItemSavedData.HoldingPlayer holdingPlayer = this.carriedByPlayers.get(player);
+         if (holdingPlayer == null) {
+             holdingPlayer = new MapItemSavedData.HoldingPlayer(player);
+@@ -477,6 +_,7 @@
+     }
+ 
+     public boolean toggleBanner(LevelAccessor accessor, BlockPos pos) {
++        weft.area.Gate.outside(weft.area.Cause.MAP); // Weft - areas
+         double d = pos.getX() + 0.5;
+         double d1 = pos.getZ() + 0.5;
+         int i = 1 << this.scale;
+@@ -489,6 +_,7 @@
+                 return false;
+             }
+ 
++            synchronized (this) { // Weft - state - after the world was asked
+             if (this.bannerMarkers.remove(mapBanner.getId(), mapBanner)) {
+                 this.removeDecoration(mapBanner.getId());
+                 return true;
+@@ -499,34 +_,49 @@
+                 this.addDecoration(mapBanner.getDecoration(), accessor, mapBanner.getId(), d, d1, 180.0, mapBanner.name().orElse(null));
+                 return true;
+             }
++            } // Weft - state
+         }
+ 
+         return false;
+     }
+ 
+     public void checkBanners(BlockGetter reader, int x, int z) {
+-        Iterator<MapBanner> iterator = this.bannerMarkers.values().iterator();
+-
+-        while (iterator.hasNext()) {
+-            MapBanner mapBanner = iterator.next();
+-            if (mapBanner.pos().getX() == x && mapBanner.pos().getZ() == z) {
+-                MapBanner mapBanner1 = MapBanner.fromWorld(reader, mapBanner.pos());
+-                if (!mapBanner.equals(mapBanner1)) {
+-                    iterator.remove();
+-                    this.removeDecoration(mapBanner.getId());
++        // Weft start - state - the same, but the world is asked without the lock
++        for (final MapBanner mapBanner : this.weft$bannersAt(x, z)) {
++            if (!mapBanner.equals(MapBanner.fromWorld(reader, mapBanner.pos()))) {
++                weft.area.Gate.outside(weft.area.Cause.MAP);
++                synchronized (this) {
++                    if (this.bannerMarkers.remove(mapBanner.getId(), mapBanner)) {
++                        this.removeDecoration(mapBanner.getId());
++                    }
+                 }
+             }
+         }
+     }
++
++    private synchronized List<MapBanner> weft$bannersAt(final int x, final int z) {
++        List<MapBanner> found = List.of();
++        for (final MapBanner banner : this.bannerMarkers.values()) {
++            if (banner.pos().getX() == x && banner.pos().getZ() == z) {
++                if (found.isEmpty()) found = new java.util.ArrayList<>();
++                found.add(banner);
++            }
++        }
++        return found;
++    }
++    // Weft end - state
+ 
+     public Collection<MapBanner> getBanners() {
+         return this.bannerMarkers.values();
+     }
+ 
+     public void removedFromFrame(BlockPos pos, int entityId) {
++        weft.area.Gate.outside(weft.area.Cause.MAP); // Weft - areas
++        synchronized (this) { // Weft - state
+         this.removeDecoration(getFrameKey(entityId));
+         this.frameMarkers.remove(MapFrame.frameId(pos));
+         this.setDirty();
++        } // Weft - state
+     }
+ 
+     public boolean updateColor(int x, int z, byte color) {
+@@ -540,11 +_,13 @@
+     }
+ 
+     public void setColor(int x, int z, byte color) {
++        weft.area.Gate.outside(weft.area.Cause.MAP); // Weft - areas
+         this.colors[x + z * 128] = color;
+-        this.setColorsDirty(x, z);
++        this.weft$colorsDirty(x, z); // Weft - areas
+     }
+ 
+-    public boolean isExplorationMap() {
++    // Weft - state - synchronized
++    public synchronized boolean isExplorationMap() {
+         for (MapDecoration mapDecoration : this.decorations.values()) {
+             if (mapDecoration.type().value().explorationMapElement()) {
+                 return true;
+@@ -589,6 +_,7 @@
+         private boolean dirtyDecorations = true;
+         private int tick;
+         public int step;
++        private int weft$seen; // Weft - state - the last tick in which the player had the map
+ 
+         HoldingPlayer(final Player player) {
+             this.player = player;
+@@ -624,12 +_,14 @@
+             // Use Vanilla map renderer when possible - much simpler/faster than the CB rendering
+             org.bukkit.craftbukkit.map.RenderData render = !vanillaMaps ? MapItemSavedData.this.mapView.render((org.bukkit.craftbukkit.entity.CraftPlayer) this.player.getBukkitEntity()) : MapItemSavedData.this.vanillaRender;
+             // Paper end
++            synchronized (MapItemSavedData.this) { // Weft - state
+             if (this.dirtyData) {
+                 this.dirtyData = false;
+                 mapPatch = this.createPatch(render.buffer); // CraftBukkit
+             } else {
+                 mapPatch = null;
+             }
++            } // Weft - state
+ 
+             Collection<MapDecoration> collection;
+             if ((!vanillaMaps || this.dirtyDecorations) && this.tick++ % 5 == 0) { // Paper - bypass dirtyDecorations for custom maps
+@@ -676,7 +_,7 @@
+         // Paper start
+         private void addSeenPlayers(java.util.Collection<MapDecoration> icons) {
+             org.bukkit.entity.Player player = (org.bukkit.entity.Player) this.player.getBukkitEntity();
+-            MapItemSavedData.this.decorations.forEach((name, mapIcon) -> {
++            MapItemSavedData.this.weft$decorations().forEach((name, mapIcon) -> { // Weft - state
+                 // If this cursor is for a player check visibility with vanish system
+                 org.bukkit.entity.Player other = org.bukkit.Bukkit.getPlayerExact(name); // Spigot
+                 if (other == null || player.canSee(other)) {

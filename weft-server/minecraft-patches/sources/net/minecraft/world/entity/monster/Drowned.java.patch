@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/entity/monster/Drowned.java
++++ b/net/minecraft/world/entity/monster/Drowned.java
+@@ -316,6 +_,13 @@
+             return super.canContinueToUse();
+         }
+ 
++        // Weft start - block search
++        @Override
++        protected long weft$wantedBlocks() {
++            return weft.ai.SectionInterest.AIR;
++        }
++        // Weft end - block search
++
+         @Override
+         protected boolean isValidTarget(LevelReader level, BlockPos pos) {
+             BlockPos blockPos = pos.above();

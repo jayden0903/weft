@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/level/block/SculkSpreader.java
++++ b/net/minecraft/world/level/block/SculkSpreader.java
+@@ -95,8 +_,19 @@
+         return this.isWorldGeneration;
+     }
+ 
++    // Weft start - sleeping block entities
++    /** The catalyst that sleeps until there is a cursor. */
++    @javax.annotation.Nullable
++    public net.minecraft.world.level.block.entity.BlockEntity weft$sleeper;
++
++    public final boolean weft$isIdle() {
++        return this.cursors.isEmpty();
++    }
++    // Weft end - sleeping block entities
++
+     @VisibleForTesting
+     public List<SculkSpreader.ChargeCursor> getCursors() {
++        if (this.weft$sleeper != null) this.weft$sleeper.weft$wake(); // Weft - sleeping block entities - the caller may add some
+         return this.cursors;
+     }
+ 
+@@ -150,6 +_,7 @@
+             }
+             // CraftBukkit end
+             this.cursors.add(cursor);
++            if (this.weft$sleeper != null) this.weft$sleeper.weft$wake(); // Weft - sleeping block entities
+         }
+     }
+ 

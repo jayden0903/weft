@@ -1,0 +1,11 @@
+--- a/src/main/java/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.java
++++ b/src/main/java/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.java
+@@ -39,7 +_,7 @@
+ 
+     @ApiStatus.Internal
+     public AsyncPlayerSendCommandsEvent(final Player player, final RootCommandNode<S> node, final boolean hasFiredAsync) {
+-        super(player, !Bukkit.isPrimaryThread());
++        super(player, !weft.api.TickThreads.isTickThread()); // Weft - lane
+         this.node = node;
+         this.hasFiredAsync = hasFiredAsync;
+     }

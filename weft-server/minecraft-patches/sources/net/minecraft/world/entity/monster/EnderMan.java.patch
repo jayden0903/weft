@@ -1,0 +1,58 @@
+--- a/net/minecraft/world/entity/monster/EnderMan.java
++++ b/net/minecraft/world/entity/monster/EnderMan.java
+@@ -374,6 +_,7 @@
+ 
+     public void setCarriedBlock(@Nullable BlockState state) {
+         this.entityData.set(DATA_CARRY_STATE, Optional.ofNullable(state));
++        weft.spawn.MobLedger.changed(this); // Weft - mob ledger
+     }
+ 
+     @Nullable
+@@ -453,6 +_,17 @@
+             this.setFlags(EnumSet.of(Goal.Flag.JUMP, Goal.Flag.MOVE));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            if (this.enderman.getTarget() instanceof Player) {
++                return weft.ai.GoalDraws.ASK;
++            }
++            this.target = this.enderman.getTarget();
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             this.target = this.enderman.getTarget();
+@@ -482,6 +_,14 @@
+             this.enderman = enderman;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.enderman.getCarriedBlock() != null && getServerLevel(this.enderman).getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
++                && this.enderman.getRandom().nextInt(reducedTickDelay(2000)) == 0 ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.enderman.getCarriedBlock() != null
+@@ -630,6 +_,14 @@
+         public EndermanTakeBlockGoal(EnderMan enderman) {
+             this.enderman = enderman;
+         }
++
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.enderman.getCarriedBlock() == null && getServerLevel(this.enderman).getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
++                && this.enderman.getRandom().nextInt(reducedTickDelay(20)) == 0 ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
+ 
+         @Override
+         public boolean canUse() {

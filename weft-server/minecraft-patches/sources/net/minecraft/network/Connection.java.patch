@@ -1,0 +1,147 @@
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -149,6 +_,7 @@
+     public boolean isPending = true;
+     public boolean queueImmunity;
+     // Paper end - Optimize network
++    public final weft.net.LazySend weft$lazySend = new weft.net.LazySend(); // Weft - send without waking up the event loop
+ 
+     public Connection(PacketFlow receiving) {
+         this.receiving = receiving;
+@@ -353,7 +_,16 @@
+         }
+     }
+ 
++    // Weft start - one wait per protocol change
++    public static final weft.Switch weft$ONE_WAIT = weft.Switch.of("join.oneWait", true);
++
+     public void setupOutboundProtocol(ProtocolInfo<?> protocolInfo) {
++        syncAfterConfigurationChange(this.weft$setupOutboundProtocolLater(protocolInfo));
++    }
++
++    /** What {@link #setupOutboundProtocol} waits for, for {@link #weft$await}. Packets that are sent from now on already use the new protocol. */
++    public ChannelFuture weft$setupOutboundProtocolLater(ProtocolInfo<?> protocolInfo) {
++        // Weft end - one wait per protocol change
+         if (protocolInfo.flow() != this.getSending()) {
+             throw new IllegalStateException("Invalid outbound protocol: " + protocolInfo.id());
+         } else {
+@@ -367,9 +_,15 @@
+             }
+ 
+             boolean flag = protocolInfo.id() == ConnectionProtocol.LOGIN;
+-            syncAfterConfigurationChange(this.channel.writeAndFlush(outboundConfigurationTask.andThen(context -> this.sendLoginDisconnect = flag)));
++            return this.channel.writeAndFlush(outboundConfigurationTask.andThen(context -> this.sendLoginDisconnect = flag)); // Weft - one wait per protocol change
+         }
+     }
++
++    // Weft start - one wait per protocol change
++    public static void weft$await(final ChannelFuture protocolChange) {
++        syncAfterConfigurationChange(protocolChange);
++    }
++    // Weft end - one wait per protocol change
+ 
+     public void setListenerForServerboundHandshake(PacketListener packetListener) {
+         if (this.packetListener != null) {
+@@ -427,6 +_,7 @@
+     }
+ 
+     public void send(Packet<?> packet, @Nullable PacketSendListener listener, boolean flush) {
++        if (this.weft$batch != null && io.papermc.paper.util.MCUtil.isMainThread()) this.weft$batch.submit(false); // Weft - one task per player for tracker packets - keep the order
+         // Paper start - Optimize network: Handle oversized packets better
+         final boolean connected = this.isConnected();
+         if (!connected && !this.preparing) {
+@@ -434,7 +_,7 @@
+         }
+ 
+         packet.onPacketDispatch(this.getPlayer());
+-        if (connected && (InnerUtil.canSendImmediate(this, packet)
++        if (connected && (weft.net.LazySend.SWITCH.on() && this.weft$isReadyOnMain(packet) || InnerUtil.canSendImmediate(this, packet) // Weft - the cheaper test first, all of them only read
+             || (io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
+             && (packet.getExtraPackets() == null || packet.getExtraPackets().isEmpty())))) {
+             this.sendPacket(packet, listener, flush);
+@@ -462,6 +_,39 @@
+         }
+     }
+ 
++    // Weft start - one task per player for tracker packets
++    /** Main thread only. Set while packets of the entity tracker are collected. */
++    @Nullable
++    public weft.net.TrackerBatch weft$batch;
++
++    /** What the server gave the encoder for the play phase, to notice another one. Written before the encoder gets it. */
++    @Nullable
++    public volatile ProtocolInfo<?> weft$playProtocol;
++
++    /** Main thread: whether {@link #send} would hand over a packet right away. */
++    public boolean weft$sendsAtOnce() {
++        return this.isConnected() && this.pendingActions.isEmpty();
++    }
++
++    /** Main thread: runs the task on the event loop, after the packets that have been sent before. */
++    public void weft$submit(Runnable task, int packets, boolean wake) {
++        this.sentPackets += packets;
++        this.weft$lazySend.execute(this.channel, null, wake, task);
++    }
++
++    /** On the event loop. */
++    public void weft$write(Packet<?> packet) {
++        this.doSendPacket(packet, null, false);
++    }
++    // Weft end - one task per player for tracker packets
++
++    // Weft start - the cheaper test first
++    private boolean weft$isReadyOnMain(final Packet<?> packet) {
++        return io.papermc.paper.util.MCUtil.isMainThread() && packet.isReady() && this.pendingActions.isEmpty()
++            && (packet.getExtraPackets() == null || packet.getExtraPackets().isEmpty());
++    }
++    // Weft end - the cheaper test first
++
+     public void runOnceConnected(Consumer<Connection> action) {
+         if (this.isConnected()) {
+             this.flushQueue();
+@@ -475,6 +_,11 @@
+         this.sentPackets++;
+         if (this.channel.eventLoop().inEventLoop()) {
+             this.doSendPacket(packet, sendListener, flush);
++        // Weft start - send without waking up the event loop
++        } else if (!flush && weft.net.LazySend.SWITCH.on() || weft.Weft.VERIFY) {
++            final Runnable task = () -> this.doSendPacket(packet, sendListener, flush);
++            this.weft$lazySend.execute(this.channel, packet, flush, weft.Weft.VERIFY ? this.weft$lazySend.verifyOrder(task) : task);
++        // Weft end - send without waking up the event loop
+         } else {
+             this.channel.eventLoop().execute(() -> this.doSendPacket(packet, sendListener, flush));
+         }
+@@ -489,7 +_,12 @@
+         }
+         try {
+         // Paper end - Optimize network
+-        ChannelFuture channelFuture = flush ? this.channel.writeAndFlush(packet) : this.channel.write(packet);
++        // Weft start - share chunk data between players
++        ChannelFuture channelFuture = packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket chunk
++            ? weft.net.ChunkShare.write(this, chunk, flush) : null;
++        if (channelFuture == null)
++        // Weft end - share chunk data between players
++        channelFuture = flush ? this.channel.writeAndFlush(packet) : this.channel.write(packet);
+         if (sendListener != null) {
+             channelFuture.addListener(future -> {
+                 if (future.isSuccess()) {
+@@ -528,6 +_,10 @@
+     private void flush() {
+         if (this.channel.eventLoop().inEventLoop()) {
+             this.channel.flush();
++        // Weft start - send without waking up the event loop
++        } else if (weft.Weft.VERIFY && io.papermc.paper.util.MCUtil.isMainThread()) {
++            this.channel.eventLoop().execute(this.weft$lazySend.verifyFlush(() -> this.channel.flush()));
++        // Weft end - send without waking up the event loop
+         } else {
+             this.channel.eventLoop().execute(() -> this.channel.flush());
+         }
+@@ -600,7 +_,7 @@
+             // Paper start - Buffer joins to world
+             if (!(this.packetListener instanceof net.minecraft.server.network.ServerLoginPacketListenerImpl loginPacketListener)
+                 || loginPacketListener.state != net.minecraft.server.network.ServerLoginPacketListenerImpl.State.VERIFYING
+-                || Connection.joinAttemptsThisTick++ < MAX_PER_TICK) {
++                || Connection.joinAttemptsThisTick++ < MAX_PER_TICK && weft.net.JoinQueue.mayLogin(loginPacketListener.weft$readySince)) { // Weft - join queue
+             // Paper start - detailed watchdog information
+             net.minecraft.network.protocol.PacketUtils.packetProcessing.push(this.packetListener);
+             try {

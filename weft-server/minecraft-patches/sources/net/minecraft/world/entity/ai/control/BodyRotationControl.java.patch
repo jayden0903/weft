@@ -1,0 +1,26 @@
+--- a/net/minecraft/world/entity/ai/control/BodyRotationControl.java
++++ b/net/minecraft/world/entity/ai/control/BodyRotationControl.java
+@@ -15,6 +_,23 @@
+         this.mob = mob;
+     }
+ 
++    // Weft start - bat turn
++    /** What clientTick() has left if the mob has moved. */
++    public final void weft$moved(final float yHeadRot) {
++        this.lastStableYHeadRot = yHeadRot;
++        this.headStableTime = 0;
++    }
++
++    public final long weft$state() {
++        return (long)this.headStableTime << 32 | Float.floatToIntBits(this.lastStableYHeadRot) & 0xFFFF_FFFFL;
++    }
++
++    public final void weft$state(final long state) {
++        this.headStableTime = (int)(state >> 32);
++        this.lastStableYHeadRot = Float.intBitsToFloat((int)state);
++    }
++    // Weft end - bat turn
++
+     public void clientTick() {
+         if (this.isMoving()) {
+             this.mob.yBodyRot = this.mob.getYRot();

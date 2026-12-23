@@ -1,0 +1,61 @@
+--- a/net/minecraft/stats/StatType.java
++++ b/net/minecraft/stats/StatType.java
+@@ -1,8 +_,6 @@
+ package net.minecraft.stats;
+ 
+-import java.util.IdentityHashMap;
+ import java.util.Iterator;
+-import java.util.Map;
+ import net.minecraft.core.Registry;
+ import net.minecraft.network.RegistryFriendlyByteBuf;
+ import net.minecraft.network.chat.Component;
+@@ -11,7 +_,7 @@
+ 
+ public class StatType<T> implements Iterable<Stat<T>> {
+     private final Registry<T> registry;
+-    private final Map<T, Stat<T>> map = new IdentityHashMap<>();
++    private final weft.state.SharedMap<T, Stat<T>> map = new weft.state.SharedMap<>(); // Weft - state - players of all areas ask, and the first who does something adds its statistic
+     private final Component displayName;
+     private final StreamCodec<RegistryFriendlyByteBuf, Stat<T>> streamCodec;
+ 
+@@ -26,11 +_,23 @@
+     }
+ 
+     public boolean contains(T value) {
+-        return this.map.containsKey(value);
++        return this.map.get(value) != null; // Weft - state
+     }
+ 
+     public Stat<T> get(T value, StatFormatter formatter) {
+-        return this.map.computeIfAbsent(value, key -> new Stat<>(this, (T)key, formatter));
++        // Weft start - state
++        final Stat<T> known = this.map.get(value);
++        if (known != null) {
++            return known;
++        }
++        synchronized (this.map) {
++            Stat<T> stat = this.map.get(value);
++            if (stat == null) {
++                this.map.put(value, stat = new Stat<>(this, value, formatter));
++            }
++            return stat;
++        }
++        // Weft end - state
+     }
+ 
+     public Registry<T> getRegistry() {
+@@ -39,7 +_,13 @@
+ 
+     @Override
+     public Iterator<Stat<T>> iterator() {
+-        return this.map.values().iterator();
++        // Weft start - state
++        final java.util.List<Stat<T>> all = new java.util.ArrayList<>();
++        synchronized (this.map) {
++            this.map.forEach((value, stat) -> all.add(stat));
++        }
++        return all.iterator();
++        // Weft end - state
+     }
+ 
+     public Stat<T> get(T value) {

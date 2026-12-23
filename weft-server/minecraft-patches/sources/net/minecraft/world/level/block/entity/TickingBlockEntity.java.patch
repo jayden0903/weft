@@ -1,0 +1,37 @@
+--- a/net/minecraft/world/level/block/entity/TickingBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/TickingBlockEntity.java
+@@ -10,4 +_,34 @@
+     BlockPos getPos();
+ 
+     String getType();
++
++    // Weft start - skip idle block entities
++    /** True only if {@link #tick} would do nothing now. Reads only: no events, no random numbers. */
++    default boolean weft$isIdle(net.minecraft.server.level.ServerLevel level) {
++        return false;
++    }
++
++    /** Null if unknown. */
++    @javax.annotation.Nullable
++    default BlockEntity weft$blockEntity() {
++        return null;
++    }
++    // Weft end - skip idle block entities
++    // Weft start - read ahead
++    /** The ticker that this one passes its calls on to, or this one. */
++    default TickingBlockEntity weft$target() {
++        return this;
++    }
++    // Weft end - read ahead
++    // Weft start - block entity gate
++    /** Same answer as {@code level.shouldTickBlocksAt(this.getPos())}. */
++    default boolean weft$chunkTicks(final net.minecraft.world.level.Level level) {
++        return level.shouldTickBlocksAt(this.getPos());
++    }
++    // Weft end - block entity gate
++    // Weft start - hopper precheck
++    default boolean weft$mayRunPluginCode() {
++        return true;
++    }
++    // Weft end - hopper precheck
+ }

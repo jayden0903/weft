@@ -1,0 +1,73 @@
+--- a/net/minecraft/world/entity/ai/goal/Goal.java
++++ b/net/minecraft/world/entity/ai/goal/Goal.java
+@@ -48,6 +_,7 @@
+             this.goalTypes.addUnchecked(Flag.UNKNOWN_BEHAVIOR);
+         }
+         // Paper end - remove streams from GoalSelector
++        if (this.weft$draws != null) this.weft$draws.goalsChanged(); // Weft - goal draws
+     }
+ 
+     @Override
+@@ -69,8 +_,62 @@
+ 
+     public void addFlag(final Goal.Flag flag) {
+         this.goalTypes.addUnchecked(flag);
++        if (this.weft$draws != null) this.weft$draws.goalsChanged(); // Weft - goal draws
+     }
+     // Paper end - Mob Goal API
++
++    // Weft start - goal draws
++    /** What the mob knows about its goals, set as long as this is one of them. */
++    @javax.annotation.Nullable
++    public weft.ai.GoalDraws weft$draws;
++    /** The number of this goal there. */
++    public int weft$index;
++
++    /** Something changed that the rule for this class in {@link weft.ai.GoalRules} does not read again every time. */
++    public final void weft$changed() {
++        if (this.weft$draws != null) this.weft$draws.changed(this.weft$index);
++    }
++
++    /** Before anybody but {@link weft.ai.GoalDraws} calls {@link #canUse()}, {@link #start()} or {@link #stop()}. */
++    public final void weft$touched() {
++        if (this.weft$draws != null) this.weft$draws.touched(this.weft$index);
++    }
++
++    /**
++     * {@link #canUse()} up to the point where it is no longer certain what happens, for goals whose rule needs more than facts
++     * about the mob and one draw.
++     *
++     * @return REFUSES, ACCEPTED or ASK of {@link weft.ai.GoalDraws}
++     */
++    public int weft$ask() {
++        return weft.ai.GoalDraws.ASK;
++    }
++
++    /** What is left of {@link #canUse()} after a random draw that did not refuse. */
++    public boolean weft$canUseAfterDraw() {
++        return true;
++    }
++
++    /** How often {@link #canUse()} is certain to refuse from now on and to do nothing but count that down, if nothing else refuses first. */
++    public int weft$waits() {
++        return 0;
++    }
++
++    /** {@link #canUse()} was not called that many times when it would only have counted. */
++    public void weft$waited(final int times) {
++        throw new UnsupportedOperationException();
++    }
++
++    /** {@link #canUse()} is certain to refuse and to do nothing before this game time. */
++    public long weft$nextCheck() {
++        return Long.MIN_VALUE;
++    }
++
++    /** For goals that begin with the search for a player: no player further away than this has any effect. */
++    public double weft$playerRange() {
++        return Double.POSITIVE_INFINITY;
++    }
++    // Weft end - goal draws
+ 
+     protected int adjustedTickDelay(int adjustment) {
+         return this.requiresUpdateEveryTick() ? adjustment : reducedTickDelay(adjustment);

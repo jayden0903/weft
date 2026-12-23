@@ -1,0 +1,20 @@
+--- a/src/main/java/org/bukkit/craftbukkit/map/CraftMapRenderer.java
++++ b/src/main/java/org/bukkit/craftbukkit/map/CraftMapRenderer.java
+@@ -37,14 +_,15 @@
+             cursors.removeCursor(cursors.getCursor(0));
+         }
+ 
+-        for (String key : this.worldMap.decorations.keySet()) {
++        final java.util.Map<String, MapDecoration> decorations = this.worldMap.weft$decorations(); // Weft - state
++        for (String key : decorations.keySet()) { // Weft - state
+             // If this cursor is for a player check visibility with vanish system
+             Player other = Bukkit.getPlayerExact((String) key);
+             if (other != null && !player.canSee(other)) {
+                 continue;
+             }
+ 
+-            MapDecoration decoration = this.worldMap.decorations.get(key);
++            MapDecoration decoration = decorations.get(key); // Weft - state
+             cursors.addCursor(new MapCursor(decoration.x(), decoration.y(), (byte) (decoration.rot() & 15), CraftMapCursor.CraftType.minecraftHolderToBukkit(decoration.type()), true, decoration.name().isEmpty() ? null : io.papermc.paper.adventure.PaperAdventure.asAdventure(decoration.name().get()))); // Paper
+         }
+     }

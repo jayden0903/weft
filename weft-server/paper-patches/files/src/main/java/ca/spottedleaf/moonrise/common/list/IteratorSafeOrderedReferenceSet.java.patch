@@ -1,0 +1,35 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/list/IteratorSafeOrderedReferenceSet.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/list/IteratorSafeOrderedReferenceSet.java
+@@ -78,6 +_,18 @@
+         return 1.0 - ((double)this.indexMap.size() / (double)this.listSize);
+     }
+ 
++    // Weft start - areas
++    /** Behind the last index that is in use. */
++    public int weft$end() {
++        return this.listSize;
++    }
++
++    /** The index for {@link #rawGet}, or -1. It stays the same while an iterator is open. */
++    public int weft$indexOf(final E element) {
++        return this.indexMap.getInt(element);
++    }
++    // Weft end - areas
++
+     public int createRawIterator() {
+         ++this.iteratorCount;
+         if (this.indexMap.isEmpty()) {
+@@ -208,6 +_,13 @@
+     public E rawGet(final int index) {
+         return this.listElements[index];
+     }
++
++    // Weft start - read ahead
++    /** The end of the indices for {@link #rawGet}. */
++    public int weft$listSize() {
++        return this.listSize;
++    }
++    // Weft end - read ahead
+ 
+     public int size() {
+         // always returns the correct amount - listSize can be different

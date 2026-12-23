@@ -1,0 +1,15 @@
+--- a/net/minecraft/network/PacketBundleUnpacker.java
++++ b/net/minecraft/network/PacketBundleUnpacker.java
+@@ -13,6 +_,12 @@
+         this.bundlerInfo = bundlerInfo;
+     }
+ 
++    // Weft start - write the same bytes to several players, see weft.net.StockPipeline
++    public BundlerInfo weft$bundlerInfo() {
++        return this.bundlerInfo;
++    }
++    // Weft end - write the same bytes to several players
++
+     @Override
+     protected void encode(ChannelHandlerContext context, Packet<?> packet, List<Object> list) throws Exception {
+         this.bundlerInfo.unbundlePacket(packet, list::add);

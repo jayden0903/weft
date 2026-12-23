@@ -1,0 +1,55 @@
+--- a/net/minecraft/world/item/trading/MerchantOffer.java
++++ b/net/minecraft/world/item/trading/MerchantOffer.java
+@@ -143,6 +_,7 @@
+     }
+ 
+     public void updateDemand() {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.demand = Math.max(0, this.demand + this.uses - (this.maxUses - this.uses)); // Paper - Fix MC-163962
+     }
+ 
+@@ -155,6 +_,7 @@
+     }
+ 
+     public void resetUses() {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.uses = 0;
+     }
+ 
+@@ -163,6 +_,7 @@
+     }
+ 
+     public void increaseUses() {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.uses++;
+     }
+ 
+@@ -171,10 +_,12 @@
+     }
+ 
+     public void addToSpecialPriceDiff(int add) {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.specialPriceDiff += add;
+     }
+ 
+     public void resetSpecialPriceDiff() {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.specialPriceDiff = 0;
+     }
+ 
+@@ -183,6 +_,7 @@
+     }
+ 
+     public void setSpecialPriceDiff(int price) {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.specialPriceDiff = price;
+     }
+ 
+@@ -199,6 +_,7 @@
+     }
+ 
+     public void setToOutOfStock() {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.uses = this.maxUses;
+     }
+ 

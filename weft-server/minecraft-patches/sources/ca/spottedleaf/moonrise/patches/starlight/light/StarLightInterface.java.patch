@@ -1,0 +1,36 @@
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+@@ -608,7 +_,21 @@
+                 this.queuedEdgeChecksBlock.addAll(values);
+             }
+ 
++            // Weft start - light callbacks
++            /** The callbacks remove the ticket that keeps the chunk loaded, so they also run after an exception. */
+             protected final void runTasks() {
++                try {
++                    this.weft$updateLight();
++                } finally {
++                    Runnable run;
++                    while ((run = this.onComplete.pollOrBlockAdds()) != null) {
++                        run.run();
++                    }
++                }
++            }
++
++            private void weft$updateLight() {
++            // Weft end - light callbacks
+                 boolean litChunk = false;
+                 if (this.lightTasks != null) {
+                     for (final BooleanSupplier run : this.lightTasks) {
+@@ -647,11 +_,6 @@
+                         this.lightEngine.releaseSkyLightEngine(skyEngine);
+                         this.lightEngine.releaseBlockLightEngine(blockEngine);
+                     }
+-                }
+-
+-                Runnable run;
+-                while ((run = this.onComplete.pollOrBlockAdds()) != null) {
+-                    run.run();
+                 }
+             }
+         }

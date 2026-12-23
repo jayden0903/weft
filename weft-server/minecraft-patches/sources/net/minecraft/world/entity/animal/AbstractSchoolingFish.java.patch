@@ -1,0 +1,23 @@
+--- a/net/minecraft/world/entity/animal/AbstractSchoolingFish.java
++++ b/net/minecraft/world/entity/animal/AbstractSchoolingFish.java
+@@ -41,10 +_,11 @@
+     }
+ 
+     public boolean isFollower() {
+-        return this.leader != null && this.leader.isAlive();
++        return this.leader != null && weft.area.Gate.looksAt(this.leader) && this.leader.isAlive(); // Weft - areas - others ask it too
+     }
+ 
+     public AbstractSchoolingFish startFollowing(AbstractSchoolingFish leader) {
++        weft.area.Gate.changes(leader, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.leader = leader;
+         leader.addFollower();
+         return leader;
+@@ -52,6 +_,7 @@
+ 
+     public void stopFollowing() {
+         if (this.leader == null) return; // Paper - Avoid NPE, plugins can now set the leader and certain fish goals might cause this method to be called
++        weft.area.Gate.changes(this.leader, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.leader.removeFollower();
+         this.leader = null;
+     }

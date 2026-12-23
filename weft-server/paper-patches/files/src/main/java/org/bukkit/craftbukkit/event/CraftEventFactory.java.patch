@@ -1,0 +1,20 @@
+--- a/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
++++ b/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
+@@ -951,7 +_,7 @@
+         return CraftEventFactory.handleBlockSpreadEvent(world, source, target, block, 2);
+     }
+ 
+-    public static BlockPos sourceBlockOverride = null; // SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPosition up to five methods deep.
++    public static BlockPos sourceBlockOverride = null; // Weft - state - no longer used, see TurnState - // SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPosition up to five methods deep.
+ 
+     public static boolean handleBlockSpreadEvent(LevelAccessor world, BlockPos source, BlockPos target, net.minecraft.world.level.block.state.BlockState block, int flag) {
+         // Suppress during worldgen
+@@ -963,7 +_,7 @@
+         CraftBlockState state = CraftBlockStates.getBlockState(world, target, flag);
+         state.setData(block);
+ 
+-        BlockSpreadEvent event = new BlockSpreadEvent(state.getBlock(), CraftBlock.at(world, CraftEventFactory.sourceBlockOverride != null ? CraftEventFactory.sourceBlockOverride : source), state);
++        BlockSpreadEvent event = new BlockSpreadEvent(state.getBlock(), CraftBlock.at(world, weft.state.TurnState.now().spreadSource != null ? weft.state.TurnState.now().spreadSource : source), state);
+         Bukkit.getPluginManager().callEvent(event);
+ 
+         if (!event.isCancelled()) {

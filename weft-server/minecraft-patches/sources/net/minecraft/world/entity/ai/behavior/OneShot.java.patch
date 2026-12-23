@@ -1,0 +1,26 @@
+--- a/net/minecraft/world/entity/ai/behavior/OneShot.java
++++ b/net/minecraft/world/entity/ai/behavior/OneShot.java
+@@ -6,6 +_,15 @@
+ 
+ public abstract class OneShot<E extends LivingEntity> implements BehaviorControl<E>, Trigger<E> {
+     private Behavior.Status status = Behavior.Status.STOPPED;
++    // Weft start - brain plan
++    /** This does nothing before the game time in here. */
++    @javax.annotation.Nullable public org.apache.commons.lang3.mutable.MutableLong weft$pause;
++
++    @Override
++    public final long weft$quietUntil() {
++        return this.weft$pause == null ? 0L : this.weft$pause.longValue();
++    }
++    // Weft end - brain plan
+ 
+     @Override
+     public final Behavior.Status getStatus() {
+@@ -16,6 +_,7 @@
+     public final boolean tryStart(ServerLevel level, E entity, long gameTime) {
+         if (this.trigger(level, entity, gameTime)) {
+             this.status = Behavior.Status.RUNNING;
++            weft.ai.BrainPlan.started(); // Weft - brain plan
+             return true;
+         } else {
+             return false;

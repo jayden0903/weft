@@ -1,0 +1,11 @@
+--- a/src/main/java/org/bukkit/event/server/ServerEvent.java
++++ b/src/main/java/org/bukkit/event/server/ServerEvent.java
+@@ -9,7 +_,7 @@
+ public abstract class ServerEvent extends Event {
+ 
+     public ServerEvent() {
+-        super(!Bukkit.isPrimaryThread()); // Paper
++        super(!weft.api.TickThreads.isTickThread()); // Paper // Weft - lane
+     }
+ 
+     public ServerEvent(boolean isAsync) {

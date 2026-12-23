@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/entity/ai/goal/target/HurtByTargetGoal.java
++++ b/net/minecraft/world/entity/ai/goal/target/HurtByTargetGoal.java
+@@ -30,6 +_,14 @@
+         this.setFlags(EnumSet.of(Goal.Flag.TARGET));
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        // the attacker is remembered for some time after the goal has dealt with him
++        return this.mob.getLastHurtByMob() == null || this.mob.getLastHurtByMobTimestamp() == this.timestamp ? weft.ai.GoalDraws.REFUSES : weft.ai.GoalDraws.ASK;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         int lastHurtByMobTimestamp = this.mob.getLastHurtByMobTimestamp();

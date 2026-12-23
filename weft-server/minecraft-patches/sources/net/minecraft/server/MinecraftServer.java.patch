@@ -1,0 +1,260 @@
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -355,8 +_,44 @@
+         return executed;
+     }
+ 
++    // Weft start - mid-tick precheck
++    private static final weft.Switch weft$MID_TICK = weft.Switch.of("midTickPrecheck", true);
++    private Map<ResourceKey<Level>, ServerLevel> weft$midTickKey; // the value of this.levels that the array was made from
++    private ServerChunkCache[] weft$midTickCaches;
++
++    /** The two fields must not keep a level that is unloaded: if no other level ticks anything, nobody asks for them again. */
++    private void weft$levelsChanged() {
++        this.weft$midTickKey = null;
++        this.weft$midTickCaches = null;
++    }
++
++    /**
++     * Whether a poll of any world would find something to do. This is asked before Paper reads the clock, which it does
++     * after every entity and block. The back-off then starts at the last poll that had work, so a task that arrives after
++     * a quiet time can run a few microseconds earlier than the back-off of an empty poll would allow.
++     */
++    private boolean weft$hasMidTickWork() {
++        if (this.weft$midTickKey != this.levels) {
++            this.weft$midTickKey = this.levels;
++            this.weft$midTickCaches = this.levels.values().stream().map(ServerLevel::getChunkSource).toArray(ServerChunkCache[]::new);
++        }
++        for (final ServerChunkCache cache : this.weft$midTickCaches) {
++            if (cache.weft$hasPollWork()) {
++                return true;
++            }
++        }
++        return false;
++    }
++    // Weft end - mid-tick precheck
++
+     @Override
+     public final void moonrise$executeMidTickTasks() {
++        if (weft.area.Here.onAreaThread()) return; // Weft - areas - the main thread does it, beside them
++        // Weft start - mid-tick precheck
++        if (weft$MID_TICK.on() && !this.weft$hasMidTickWork()) {
++            return;
++        }
++        // Weft end - mid-tick precheck
+         final long startTime = System.nanoTime();
+         if ((startTime - this.lastMidTickExecute) <= CHUNK_TASK_QUEUE_BACKOFF_MIN_TIME || (startTime - this.lastMidTickExecuteFailure) <= TASK_EXECUTION_FAILURE_BACKOFF) {
+             // it's shown to be bad to constantly hit the queue (chunk loads slow to a crawl), even if no tasks are executed.
+@@ -385,6 +_,7 @@
+                 final long extraSleep = (long)Math.round(overuseCount*CHUNK_TASK_QUEUE_BACKOFF_MIN_TIME);
+ 
+                 this.lastMidTickExecute = currTime + extraSleep;
++                weft.Timings.end(weft.Timings.Phase.MID_TICK, startTime); // Weft - timings
+                 return;
+             }
+         }
+@@ -1000,6 +_,7 @@
+         }
+ 
+         LOGGER.info("Stopping server");
++        weft.area.Crew.stop(); // Weft - engine
+         Commands.COMMAND_SENDING_POOL.shutdownNow(); // Paper - Perf: Async command map building; Shutdown and don't bother finishing
+         // CraftBukkit start
+         if (this.server != null) {
+@@ -1163,6 +_,8 @@
+             if (!this.initServer()) {
+                 throw new IllegalStateException("Failed to initialize server");
+             }
++            weft.net.JoinWarmup.run(this); // Weft - join warm-up
++            if (weft.engine.WeftEngine.SWITCH.enabled()) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
+ 
+             this.nextTickTimeNanos = Util.getNanos();
+             this.statusIcon = this.loadStatusIcon().orElse(null);
+@@ -1379,8 +_,16 @@
+         super.managedBlock(() -> throwIfFatalException() && isDone.getAsBoolean());
+     }
+ 
++    // Weft start - join queue
++    public final long weft$nextTickTime() {
++        return this.nextTickTimeNanos;
++    }
++    // Weft end - join queue
++
+     protected void waitUntilNextTick() {
++        weft.net.JoinQueue.drain(this); // Weft - join queue
+         this.runAllTasks();
++        weft.world.Pause.use(this); // Weft - work between ticks
+         this.waitingForNextTick = true;
+ 
+         try {
+@@ -1485,6 +_,8 @@
+         return false;
+     }
+ 
++    private long weft$tickStart; // Weft - timings
++
+     public void tickServer(BooleanSupplier hasTimeLeft) {
+         org.spigotmc.WatchdogThread.tick(); // Spigot
+         long nanos = Util.getNanos();
+@@ -1522,16 +_,22 @@
+             }
+         }
+ 
++        final long weftTick = this.weft$tickStart = weft.Timings.startTick(); // Weft - timings
++        weft.entity.Surroundings.startTick(); // Weft - surroundings
++        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.FRONT); // Weft - lane - count what plugins do
+         this.server.spark.tickStart(); // Paper - spark
+         new com.destroystokyo.paper.event.server.ServerTickStartEvent(this.tickCount+1).callEvent(); // Paper - Server Tick Events
+         this.tickCount++;
+         this.tickRateManager.tick();
+         this.tickChildren(hasTimeLeft);
++        long weftT = weft.Timings.start(); // Weft - timings
+         if (nanos - this.lastServerStatus >= STATUS_EXPIRE_TIME_NANOS) {
+             this.lastServerStatus = nanos;
+             this.status = this.buildServerStatus();
+         }
+ 
++        weft.Timings.end(weft.Timings.Phase.TASKS, weftT); // Weft - timings
++        weftT = weft.Timings.start(); // Weft - timings
+         this.ticksUntilAutosave--;
+         // Paper start - Incremental chunk and player saving
+         final ProfilerFiller profiler = Profiler.get();
+@@ -1556,6 +_,8 @@
+         }
+         profiler.pop();
+         // Paper end - Incremental chunk and player saving
++        weft.Timings.end(weft.Timings.Phase.SAVING, weftT); // Weft - timings
++        weftT = weft.Timings.start(); // Weft - timings
+ 
+         ProfilerFiller profilerFiller = Profiler.get();
+         this.runAllTasks(); // Paper - move runAllTasks() into full server tick (previously for timings)
+@@ -1563,8 +_,13 @@
+         // Paper start - Server Tick Events
+         long endTime = System.nanoTime();
+         long remaining = (TICK_TIME - (endTime - lastTick)) - catchupTime;
++        weft.Timings.end(weft.Timings.Phase.TASKS, weftT); // Weft - timings
++        final long weftListeners = weft.Timings.start(); // Weft - timings
+         new com.destroystokyo.paper.event.server.ServerTickEndEvent(this.tickCount, ((double)(endTime - lastTick) / 1000000D), remaining).callEvent();
++        weft.Timings.end(weft.Timings.Phase.END_LISTENERS, weftListeners); // Weft - timings
+         // Paper end - Server Tick Events
++        weft.Timings.endTick(weftTick); // Weft - timings
++        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.BETWEEN); // Weft - lane
+         this.server.spark.tickEnd(((double)(endTime - lastTick) / 1000000D)); // Paper - spark
+         profilerFiller.push("tallying");
+         long l = Util.getNanos() - nanos;
+@@ -1656,9 +_,15 @@
+     protected void tickChildren(BooleanSupplier hasTimeLeft) {
+         ProfilerFiller profilerFiller = Profiler.get();
+         this.getPlayerList().getPlayers().forEach(serverPlayer1 -> serverPlayer1.connection.suspendFlushing());
++        weft.Timings.end(weft.Timings.Phase.TICK_START, this.weft$tickStart); // Weft - timings
++        final long weftScheduler = weft.Timings.start(); // Weft - timings
+         this.server.getScheduler().mainThreadHeartbeat(); // CraftBukkit
+         // Paper start - Folia scheduler API
+         ((io.papermc.paper.threadedregions.scheduler.FoliaGlobalRegionScheduler) org.bukkit.Bukkit.getGlobalRegionScheduler()).tick();
++        // Weft start - skip idle entity schedulers
++        final boolean weftSkipIdle = io.papermc.paper.threadedregions.EntityScheduler.weft$SKIP_IDLE.on();
++        if (!weftSkipIdle || weft.Weft.VERIFY || io.papermc.paper.threadedregions.EntityScheduler.weft$anyPending())
++        // Weft end - skip idle entity schedulers
+         getAllLevels().forEach(level -> {
+             for (final net.minecraft.world.entity.Entity entity : level.getEntities().getAll()) {
+                 if (entity.isRemoved()) {
+@@ -1666,11 +_,19 @@
+                 }
+                 final org.bukkit.craftbukkit.entity.CraftEntity bukkit = entity.getBukkitEntityRaw();
+                 if (bukkit != null) {
++                    // Weft start - skip idle entity schedulers
++                    if (weftSkipIdle && !bukkit.taskScheduler.weft$hasPending()) {
++                        if (weft.Weft.VERIFY) bukkit.taskScheduler.weft$verifyIdle();
++                        continue;
++                    }
++                    // Weft end - skip idle entity schedulers
+                     bukkit.taskScheduler.executeTick();
+                 }
+             }
+         });
+         // Paper end - Folia scheduler API
++        weft.Timings.end(weft.Timings.Phase.SCHEDULER, weftScheduler); // Weft - timings
++        final long weftFunctions = weft.Timings.start(); // Weft - timings
+         io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.CALLBACK_MANAGER.handleQueue(this.tickCount); // Paper
+         profilerFiller.push("commandFunctions");
+         this.getFunctions().tick();
+@@ -1703,12 +_,16 @@
+             }
+         }
+ 
++        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.WORLD); // Weft - lane
++        weft.Timings.end(weft.Timings.Phase.FUNCTIONS, weftFunctions); // Weft - timings
++        weft.area.Areas.begin(false); // Weft - areas - the front is over
++        try { // Weft - areas
+         this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
+         for (ServerLevel serverLevel : this.getAllLevels()) {
+             serverLevel.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
+             serverLevel.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
+             serverLevel.updateLagCompensationTick(); // Paper - lag compensation
+-            net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = serverLevel.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // Paper - Perf: Optimize Hoppers
++            serverLevel.weft$skipHopperEvents = net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = serverLevel.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // Paper - Perf: Optimize Hoppers
+             profilerFiller.push(() -> serverLevel + " " + serverLevel.dimension().location());
+             /* Drop global time updates
+             if (this.tickCount % 20 == 0) {
+@@ -1721,7 +_,9 @@
+             profilerFiller.push("tick");
+ 
+             try {
++                weft.state.Shared.pretend(serverLevel); // Weft - state
+                 serverLevel.tick(hasTimeLeft);
++                weft.state.Shared.endPretend(); // Weft - state
+             } catch (Throwable var7) {
+                 CrashReport crashReport = CrashReport.forThrowable(var7, "Exception ticking world");
+                 serverLevel.fillReportDetails(crashReport);
+@@ -1730,14 +_,20 @@
+ 
+             profilerFiller.pop();
+             profilerFiller.pop();
+-            serverLevel.explosionDensityCache.clear(); // Paper - Optimize explosions
++            if (!serverLevel.explosionDensityCache.isEmpty()) serverLevel.explosionDensityCache.clear(); // Paper - Optimize explosions // Weft - state - a large empty table is not gone through
+         }
+         this.isIteratingOverLevels = false; // Paper - Throw exception on world create while being ticked
++        } finally { weft.area.Areas.end(); } // Weft - areas
+ 
+         profilerFiller.popPush("connection");
++        final long weftConnections = weft.Timings.start(); // Weft - timings
++        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.PLAYERS); // Weft - lane
+         this.tickConnection();
++        weft.Timings.end(weft.Timings.Phase.CONNECTION_TICK, weftConnections); // Weft - timings
+         profilerFiller.popPush("players");
++        final long weftPlayers = weft.Timings.start(); // Weft - timings
+         this.playerList.tick();
++        weft.Timings.end(weft.Timings.Phase.PLAYER_LIST, weftPlayers); // Weft - timings
+         if (SharedConstants.IS_RUNNING_IN_IDE && this.tickRateManager.runsNormally()) {
+             GameTestTicker.SINGLETON.tick();
+         }
+@@ -1750,10 +_,13 @@
+ 
+         profilerFiller.popPush("send chunks");
+ 
++        final long weftSend = weft.Timings.start(); // Weft - timings
+         for (ServerPlayer serverPlayer : this.playerList.getPlayers()) {
+             serverPlayer.connection.chunkSender.sendNextChunks(serverPlayer);
+             serverPlayer.connection.resumeFlushing();
+         }
++        weft.Timings.end(weft.Timings.Phase.SEND_CHUNKS, weftSend); // Weft - timings
++        weft.Timings.end(weft.Timings.Phase.CONNECTIONS, weftConnections); // Weft - timings
+ 
+         profilerFiller.pop();
+     }
+@@ -1816,6 +_,7 @@
+         Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
+         newLevels.put(level.dimension(), level);
+         this.levels = Collections.unmodifiableMap(newLevels);
++        this.weft$levelsChanged(); // Weft - mid-tick precheck
+     }
+ 
+     public void removeLevel(ServerLevel level) {
+@@ -1823,6 +_,7 @@
+         Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
+         newLevels.remove(level.dimension());
+         this.levels = Collections.unmodifiableMap(newLevels);
++        this.weft$levelsChanged(); // Weft - mid-tick precheck
+     }
+     // CraftBukkit end
+ 

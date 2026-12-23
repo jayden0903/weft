@@ -1,0 +1,16 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/list/EntityList.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/list/EntityList.java
+@@ -71,6 +_,13 @@
+         return true;
+     }
+ 
++    // Weft start - mob ledger
++    /** Integer.MIN_VALUE if the entity is not in the list. */
++    public int weft$indexOf(final Entity entity) {
++        return this.entityToIndex.get(entity.getId());
++    }
++    // Weft end - mob ledger
++
+     public Entity getChecked(final int index) {
+         if (index < 0 || index >= this.count) {
+             throw new IndexOutOfBoundsException("Index: " + index + " is out of bounds, size: " + this.count);

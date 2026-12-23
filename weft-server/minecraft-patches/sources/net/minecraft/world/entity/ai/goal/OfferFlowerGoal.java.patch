@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/entity/ai/goal/OfferFlowerGoal.java
++++ b/net/minecraft/world/entity/ai/goal/OfferFlowerGoal.java
+@@ -24,6 +_,16 @@
+         } else if (this.golem.getRandom().nextInt(8000) != 0) {
+             return false;
+         } else {
++            return this.weft$canUseAfterDraw(); // Weft - goal draws
++        }
++    }
++
++    // Weft start - goal draws
++    @Override
++    public boolean weft$canUseAfterDraw() {
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++        {
++            // Weft end - goal draws
+             this.villager = getServerLevel(this.golem)
+                 .getNearestEntity(
+                     Villager.class,

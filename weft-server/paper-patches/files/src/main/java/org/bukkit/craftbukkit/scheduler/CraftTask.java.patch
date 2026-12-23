@@ -1,0 +1,27 @@
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftTask.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftTask.java
+@@ -74,12 +_,24 @@
+ 
+     @Override
+     public void run() {
++        if (weft.lane.PluginCount.ON && this.plugin != null) { this.weft$count(); return; } // Weft - lane - count what plugins do
+         if (this.rTask != null) {
+             this.rTask.run();
+         } else {
+             this.cTask.accept(this);
+         }
+     }
++
++    // Weft start - lane - count what plugins do
++    private void weft$count() {
++        final Object call = weft.lane.PluginCount.begin(this.plugin, "task", this.rTask != null ? this.rTask : this.cTask);
++        try {
++            if (this.rTask != null) this.rTask.run(); else this.cTask.accept(this);
++        } finally {
++            weft.lane.PluginCount.end(call);
++        }
++    }
++    // Weft end - lane
+ 
+     long getCreatedAt() {
+         return this.createdAt;

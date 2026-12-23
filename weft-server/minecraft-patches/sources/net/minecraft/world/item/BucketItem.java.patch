@@ -1,0 +1,33 @@
+--- a/net/minecraft/world/item/BucketItem.java
++++ b/net/minecraft/world/item/BucketItem.java
+@@ -29,7 +_,6 @@
+ import net.minecraft.world.phys.HitResult;
+ 
+ public class BucketItem extends Item implements DispensibleContainerItem {
+-    private static @Nullable ItemStack itemLeftInHandAfterPlayerBucketEmptyEvent = null; // Paper - Fix PlayerBucketEmptyEvent result itemstack
+     public final Fluid content;
+ 
+     public BucketItem(Fluid content, Item.Properties properties) {
+@@ -103,9 +_,10 @@
+ 
+     public static ItemStack getEmptySuccessItem(ItemStack bucketStack, Player player) {
+         // Paper start - Fix PlayerBucketEmptyEvent result itemstack
+-        if (itemLeftInHandAfterPlayerBucketEmptyEvent != null) {
+-            ItemStack itemInHand = itemLeftInHandAfterPlayerBucketEmptyEvent;
+-            itemLeftInHandAfterPlayerBucketEmptyEvent = null;
++        final weft.state.TurnState turn = weft.state.TurnState.now(); // Weft - state
++        if (turn.itemLeftInHand != null) { // Weft - state
++            ItemStack itemInHand = turn.itemLeftInHand; // Weft - state
++            turn.itemLeftInHand = null; // Weft - state
+             return itemInHand;
+         }
+         // Paper end - Fix PlayerBucketEmptyEvent result itemstack
+@@ -142,7 +_,7 @@
+                     ((ServerPlayer) player).getBukkitEntity().updateInventory(); // SPIGOT-4541
+                     return false;
+                 }
+-                itemLeftInHandAfterPlayerBucketEmptyEvent = event.getItemStack() != null ? event.getItemStack().equals(org.bukkit.craftbukkit.inventory.CraftItemStack.asNewCraftStack(net.minecraft.world.item.Items.BUCKET)) ? null : org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItemStack()) : ItemStack.EMPTY; // Paper - Fix PlayerBucketEmptyEvent result itemstack
++                weft.state.TurnState.now().itemLeftInHand = event.getItemStack() != null ? event.getItemStack().equals(org.bukkit.craftbukkit.inventory.CraftItemStack.asNewCraftStack(net.minecraft.world.item.Items.BUCKET)) ? null : org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItemStack()) : ItemStack.EMPTY; // Paper - Fix PlayerBucketEmptyEvent result itemstack
+             }
+             // CraftBukkit end
+             if (!flag) {

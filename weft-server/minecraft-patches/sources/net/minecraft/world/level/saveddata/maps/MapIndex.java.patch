@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/level/saveddata/maps/MapIndex.java
++++ b/net/minecraft/world/level/saveddata/maps/MapIndex.java
+@@ -41,7 +_,7 @@
+         return tag;
+     }
+ 
+-    public MapId getFreeAuxValueForMap() {
++    public synchronized MapId getFreeAuxValueForMap() { // Weft - state - synchronized
+         int i = this.usedAuxIds.getInt("map") + 1;
+         this.usedAuxIds.put("map", i);
+         this.setDirty();

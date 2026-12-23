@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/entity/ai/goal/RemoveBlockGoal.java
++++ b/net/minecraft/world/entity/ai/goal/RemoveBlockGoal.java
+@@ -147,6 +_,13 @@
+         }
+     }
+ 
++    // Weft start - block search
++    @Override
++    protected long weft$wantedBlocks() {
++        return this.blockToRemove == net.minecraft.world.level.block.Blocks.TURTLE_EGG ? weft.ai.SectionInterest.TURTLE_EGG : 0L;
++    }
++    // Weft end - block search
++
+     @Override
+     protected boolean isValidTarget(LevelReader level, BlockPos pos) {
+         ChunkAccess chunk = level.getChunkIfLoadedImmediately(pos.getX() >> 4, pos.getZ() >> 4); // Paper - Prevent AI rules from loading chunks

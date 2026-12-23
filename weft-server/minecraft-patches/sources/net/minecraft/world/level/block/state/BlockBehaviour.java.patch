@@ -1,0 +1,73 @@
+--- a/net/minecraft/world/level/block/state/BlockBehaviour.java
++++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
+@@ -454,6 +_,34 @@
+         private VoxelShape[] occlusionShapesByFace;
+         private boolean propagatesSkylightDown;
+         private int lightBlock;
++        // Weft start - block state flags
++        /**
++         * True proves that {@link #isRedstoneConductor} and {@link #isCollisionShapeFullBlock} are true in every level and at
++         * every position. False for soul sand and mud: they conduct, but are not a full cube.
++         */
++        public boolean weft$alwaysConductor;
++        /** An entity inside this block has no effect. Not lava; but the fire tag has to be checked too, it can change. */
++        public boolean weft$passiveInside;
++        /** The collision shape is the whole block, for everybody and everywhere. */
++        public boolean weft$fullCube;
++        // Weft end - block state flags
++        @Nullable public weft.ai.StateFacts weft$facts; // Weft - block state facts - read it with StateFacts.of
++        public int weft$growth = -1; // Weft - live ticks - what this state means for ticking blocks around it, only for LiveTicks
++        public int weft$surroundings = -1; // Weft - surroundings - the kind of this state, only for the class of that name
++        // Weft start - spawn walk
++        private byte weft$floor; // 0 not asked yet, 1 for no entity type, 2 maybe for some
++
++        /** False proves that {@link #isValidSpawn} is false for every entity type, in every level and at every position. Any thread: all find the same. */
++        public final boolean weft$maybeFloor() {
++            if (this.weft$floor == 0) {
++                // the server's own predicates ask for the entity type, the light emission and the top face, which is constant if there is a cache
++                final boolean maybe = this.cache == null || !weft.entity.ClassInfo.isVanilla(this.getBlock().properties.isValidSpawn.getClass())
++                    || net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.stream().anyMatch(type -> this.isValidSpawn(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, type));
++                this.weft$floor = (byte)(maybe ? 2 : 1);
++            }
++            return this.weft$floor == 2;
++        }
++        // Weft end - spawn walk
+ 
+         // Paper start - rewrite chunk system
+         private boolean isConditionallyFullOpaque;
+@@ -553,8 +_,15 @@
+         private org.bukkit.craftbukkit.block.data.CraftBlockData cachedCraftBlockData;
+ 
+         public org.bukkit.craftbukkit.block.data.CraftBlockData createCraftBlockData() {
+-            if (this.cachedCraftBlockData == null) this.cachedCraftBlockData = org.bukkit.craftbukkit.block.data.CraftBlockData.createData(this.asState());
+-            return (org.bukkit.craftbukkit.block.data.CraftBlockData) this.cachedCraftBlockData.clone();
++            // Weft start - state - several threads may ask first, and whoever sees the data has to see what is in it
++            org.bukkit.craftbukkit.block.data.CraftBlockData data = this.cachedCraftBlockData;
++            if (data == null) {
++                data = org.bukkit.craftbukkit.block.data.CraftBlockData.createData(this.asState());
++                java.lang.invoke.VarHandle.releaseFence();
++                this.cachedCraftBlockData = data;
++            }
++            return (org.bukkit.craftbukkit.block.data.CraftBlockData) data.clone();
++            // Weft end - state
+         }
+         // Paper end - Perf: impl cached craft block data, lazy load to fix issue with loading at the wrong time
+ 
+@@ -638,6 +_,17 @@
+                 }
+             }
+             // Paper end - optimise collisions
++            // Weft start - block state flags
++            // Without a cache the shape depends on the position. The server's own predicates are "never", "always" and the default,
++            // which returns a constant from the cache; one from a plugin may look at the position.
++            this.weft$alwaysConductor = this.cache != null && weft.entity.ClassInfo.isVanilla(this.isRedstoneConductor.getClass())
++                && this.isRedstoneConductor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) && this.cache.isCollisionShapeFullBlock;
++            // only fluids and blocks with a dynamicShape (no cache) have a shape that depends on more than the state
++            this.weft$fullCube = this.cache != null && this.cache.isCollisionShapeFullBlock && weft.entity.ClassInfo.isVanilla(this.owner.getClass());
++            this.weft$passiveInside = weft.entity.InsideBlocks.isPassive(this.owner) && !(this.fluidState.getType() instanceof net.minecraft.world.level.material.LavaFluid);
++            // Weft end - block state flags
++            this.weft$floor = 0; // Weft - spawn walk
++            weft.ai.StateFacts.stateChanged(); // Weft - block state facts - last, whoever sees the new generation sees the new state
+         }
+ 
+         public Block getBlock() {

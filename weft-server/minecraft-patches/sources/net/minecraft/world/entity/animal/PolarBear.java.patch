@@ -1,0 +1,39 @@
+--- a/net/minecraft/world/entity/animal/PolarBear.java
++++ b/net/minecraft/world/entity/animal/PolarBear.java
+@@ -249,12 +_,36 @@
+             super(PolarBear.this, Player.class, 20, true, true, null);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return !PolarBear.this.isBaby() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return super.weft$canUseAfterDraw() && this.weft$isNearBaby();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (PolarBear.this.isBaby()) {
+                 return false;
+             } else {
+                 if (super.canUse()) {
++                    return this.weft$isNearBaby(); // Weft - goal draws
++                }
++
++                return false;
++            }
++        }
++
++        // Weft start - goal draws
++        private boolean weft$isNearBaby() {
++            {
++                {
++                    // Weft end - goal draws
+                     for (PolarBear polarBear : PolarBear.this.level()
+                         .getEntitiesOfClass(PolarBear.class, PolarBear.this.getBoundingBox().inflate(8.0, 4.0, 8.0))) {
+                         if (polarBear.isBaby()) {

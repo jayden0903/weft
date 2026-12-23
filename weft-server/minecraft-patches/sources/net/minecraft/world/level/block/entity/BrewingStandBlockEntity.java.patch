@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
+@@ -127,6 +_,22 @@
+         this.items = items;
+     }
+ 
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        // without an ingredient nothing can brew, which leaves the fuel and the bottles shown by the block
++        if (this.brewTime > 0 || !this.items.get(3).isEmpty() || this.lastPotionCount == null || this.fuel <= 0 && this.items.get(4).is(ItemTags.BREWING_FUEL)) {
++            return false;
++        }
++        for (int i = 0; i < 3; i++) {
++            if (this.lastPotionCount[i] == this.items.get(i).isEmpty()) {
++                return false;
++            }
++        }
++        return true;
++    }
++    // Weft end - skip idle block entities
++
+     public static void serverTick(Level level, BlockPos pos, BlockState state, BrewingStandBlockEntity blockEntity) {
+         ItemStack itemStack = blockEntity.items.get(4);
+         if (blockEntity.fuel <= 0 && itemStack.is(ItemTags.BREWING_FUEL)) {

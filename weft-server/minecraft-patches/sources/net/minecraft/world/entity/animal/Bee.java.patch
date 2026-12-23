@@ -1,0 +1,100 @@
+--- a/net/minecraft/world/entity/animal/Bee.java
++++ b/net/minecraft/world/entity/animal/Bee.java
+@@ -745,6 +_,13 @@
+             super(mob, Player.class, 10, true, false, mob::isAngryAt);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.beeCanTarget() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.beeCanTarget() && super.canUse();
+@@ -768,6 +_,13 @@
+     }
+ 
+     class BeeEnterHiveGoal extends Bee.BaseBeeGoal {
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Bee.this.hivePos != null && Bee.this.wantsToEnterHive() && Bee.this.hivePos.closerToCenterThan(Bee.this.position(), 2.0) ? weft.ai.GoalDraws.ASK : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canBeeUse() {
+             if (Bee.this.hivePos != null && Bee.this.wantsToEnterHive() && Bee.this.hivePos.closerToCenterThan(Bee.this.position(), 2.0)) {
+@@ -973,9 +_,26 @@
+     class BeeGrowCropGoal extends Bee.BaseBeeGoal {
+         static final int GROW_CHANCE = 30;
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Bee.this.getCropsGrownSincePollination() < 10 && !(Bee.this.random.nextFloat() < 0.3F) ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++
++        private boolean weft$canGrow() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            return Bee.this.hasNectar() && Bee.this.isHiveValid();
++        }
++
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$canGrow() && !Bee.this.isAngry();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canBeeUse() {
+-            return Bee.this.getCropsGrownSincePollination() < 10 && !(Bee.this.random.nextFloat() < 0.3F) && Bee.this.hasNectar() && Bee.this.isHiveValid();
++            return Bee.this.getCropsGrownSincePollination() < 10 && !(Bee.this.random.nextFloat() < 0.3F) && this.weft$canGrow(); // Weft - goal draws
+         }
+ 
+         @Override
+@@ -1122,6 +_,13 @@
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Bee.this.remainingCooldownBeforeLocatingNewFlower > 0 || Bee.this.hasNectar() || Bee.this.level().isRaining() ? weft.ai.GoalDraws.REFUSES : weft.ai.GoalDraws.ASK;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canBeeUse() {
+             if (Bee.this.remainingCooldownBeforeLocatingNewFlower > 0) {
+@@ -1248,6 +_,13 @@
+         }
+ 
+         private Optional<BlockPos> findNearbyFlower() {
++            // Weft start - block scans
++            if (weft.ai.AiSwitches.BLOCK_SCAN.on() && Bee.this.level() instanceof net.minecraft.server.level.ServerLevel level
++                && weft.ai.BlockScans.none(level, Bee.this.blockPosition(), 5, 5, weft.ai.SectionInterest.BEE_FLOWER)) {
++                this.unreachableFlowerCache = weft.ai.BlockScans.stillUnreachable(this.unreachableFlowerCache, Bee.this.blockPosition(), 5, level.getGameTime());
++                return Optional.empty();
++            }
++            // Weft end - block scans
+             Iterable<BlockPos> iterable = BlockPos.withinManhattan(Bee.this.blockPosition(), 5, 5, 5);
+             Long2LongOpenHashMap map = new Long2LongOpenHashMap();
+ 
+@@ -1274,6 +_,13 @@
+         BeeWanderGoal() {
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+         }
++
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Bee.this.navigation.isDone() && Bee.this.random.nextInt(10) == 0 ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
+ 
+         @Override
+         public boolean canUse() {

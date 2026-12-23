@@ -1,0 +1,43 @@
+--- a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+@@ -31,6 +_,15 @@
+         this.skyUpdates = Lists.newArrayList();
+         this.blockUpdates = Lists.newArrayList();
+ 
++        // Weft start - collect light data without copying it twice
++        if (weft.net.LightData.SWITCH.on() && weft.net.LightData.collect(
++            chunkPos, lightEngine, skyLight, blockLight, this.skyYMask, this.blockYMask, this.emptySkyYMask, this.emptyBlockYMask, this.skyUpdates, this.blockUpdates
++        )) {
++            if (weft.Weft.VERIFY) weft.net.LightData.verify(this, chunkPos, lightEngine, skyLight, blockLight);
++            return;
++        }
++        // Weft end - collect light data without copying it twice
++
+         for (int i = 0; i < lightEngine.getLightSectionCount(); i++) {
+             if (skyLight == null || skyLight.get(i)) {
+                 this.prepareSectionData(chunkPos, lightEngine, LightLayer.SKY, i, this.skyYMask, this.emptySkyYMask, this.skyUpdates);
+@@ -50,6 +_,24 @@
+         this.skyUpdates = buffer.readList(DATA_LAYER_STREAM_CODEC);
+         this.blockUpdates = buffer.readList(DATA_LAYER_STREAM_CODEC);
+     }
++
++    // Weft start - share chunk data between players
++    private ClientboundLightUpdatePacketData(ClientboundLightUpdatePacketData other) {
++        this.skyYMask = (BitSet)other.skyYMask.clone();
++        this.blockYMask = (BitSet)other.blockYMask.clone();
++        this.emptySkyYMask = (BitSet)other.emptySkyYMask.clone();
++        this.emptyBlockYMask = (BitSet)other.emptyBlockYMask.clone();
++        this.skyUpdates = Lists.newArrayList();
++        this.blockUpdates = Lists.newArrayList();
++        other.skyUpdates.forEach(data -> this.skyUpdates.add(data.clone()));
++        other.blockUpdates.forEach(data -> this.blockUpdates.add(data.clone()));
++    }
++
++    /** Nothing in the copy belongs to this one. */
++    ClientboundLightUpdatePacketData weft$copy() {
++        return new ClientboundLightUpdatePacketData(this);
++    }
++    // Weft end - share chunk data between players
+ 
+     public void write(FriendlyByteBuf buffer) {
+         buffer.writeBitSet(this.skyYMask);

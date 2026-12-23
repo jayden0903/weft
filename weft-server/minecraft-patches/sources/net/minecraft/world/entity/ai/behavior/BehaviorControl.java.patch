@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/entity/ai/behavior/BehaviorControl.java
++++ b/net/minecraft/world/entity/ai/behavior/BehaviorControl.java
+@@ -13,4 +_,17 @@
+     void doStop(ServerLevel level, E entity, long gameTime);
+ 
+     String debugString();
++
++    // Weft start - brain plan
++    /** The memories without which this cannot start; null if it always has to be asked. */
++    @javax.annotation.Nullable
++    default weft.ai.MemoryMask weft$mask() {
++        return null;
++    }
++
++    /** {@link #tryStart} does nothing and returns false before this game time. */
++    default long weft$quietUntil() {
++        return 0L;
++    }
++    // Weft end - brain plan
+ }

@@ -1,0 +1,36 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed8WayDistancePropagator2D.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed8WayDistancePropagator2D.java
+@@ -560,6 +_,33 @@
+             super(expected, loadFactor);
+         }
+ 
++        // Weft start - state
++        /** Like {@code get}, but it always comes to an end, also while another thread changes the map. Only a {@link weft.state.Version} says whether it is right. */
++        public byte weft$look(final long k) {
++            final long[] key = this.key;
++            final byte[] value = this.value;
++            final int mask = key.length - 2; // one more than a power of two, the last is for the key 0
++            if (value.length != key.length) {
++                return this.defRetValue;
++            }
++            if (k == 0L) {
++                return this.containsNullKey ? value[mask + 1] : this.defRetValue;
++            }
++            int pos = (int)HashCommon.mix(k) & mask;
++            for (int i = 0; i <= mask; ++i) {
++                final long curr = key[pos];
++                if (curr == k) {
++                    return value[pos];
++                }
++                if (curr == 0L) {
++                    break;
++                }
++                pos = pos + 1 & mask;
++            }
++            return this.defRetValue;
++        }
++        // Weft end - state
++
+         // copied from superclass
+         private int find(final long k) {
+             if (k == 0L) {

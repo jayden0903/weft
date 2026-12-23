@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/entity/ai/goal/CatSitOnBlockGoal.java
++++ b/net/minecraft/world/entity/ai/goal/CatSitOnBlockGoal.java
+@@ -19,6 +_,13 @@
+         this.cat = cat;
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        return this.cat.isTame() && !this.cat.isOrderedToSit() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         return this.cat.isTame() && !this.cat.isOrderedToSit() && super.canUse();
+@@ -41,6 +_,13 @@
+         super.tick();
+         this.cat.setInSittingPose(this.isReachedTarget());
+     }
++
++    // Weft start - block search
++    @Override
++    protected long weft$wantedBlocks() {
++        return weft.ai.SectionInterest.CAT_SIT;
++    }
++    // Weft end - block search
+ 
+     @Override
+     protected boolean isValidTarget(LevelReader level, BlockPos pos) {

@@ -1,0 +1,26 @@
+--- a/net/minecraft/world/SimpleContainer.java
++++ b/net/minecraft/world/SimpleContainer.java
+@@ -197,6 +_,7 @@
+         if (itemStack.isEmpty()) {
+             return ItemStack.EMPTY;
+         } else {
++            weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+             this.items.set(index, ItemStack.EMPTY);
+             return itemStack;
+         }
+@@ -204,6 +_,7 @@
+ 
+     @Override
+     public void setItem(int index, ItemStack stack) {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.items.set(index, stack);
+         stack.limitSize(this.getMaxStackSize(stack));
+         this.setChanged();
+@@ -241,6 +_,7 @@
+ 
+     @Override
+     public void clearContent() {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.items.clear();
+         this.setChanged();
+     }

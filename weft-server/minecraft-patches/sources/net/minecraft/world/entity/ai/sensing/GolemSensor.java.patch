@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/entity/ai/sensing/GolemSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/GolemSensor.java
+@@ -34,6 +_,17 @@
+     public static void checkForNearbyGolem(LivingEntity livingEntity) {
+         Optional<List<LivingEntity>> memory = livingEntity.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES);
+         if (!memory.isEmpty()) {
++            // Weft start - sensor loops
++            if (weft.ai.AiSwitches.SENSOR_LOOPS.on()) {
++                for (final LivingEntity entity : memory.get()) {
++                    if (entity.getType().equals(EntityType.IRON_GOLEM)) {
++                        golemDetected(livingEntity);
++                        return;
++                    }
++                }
++                return;
++            }
++            // Weft end - sensor loops
+             boolean flag = memory.get().stream().anyMatch(entity -> entity.getType().equals(EntityType.IRON_GOLEM));
+             if (flag) {
+                 golemDetected(livingEntity);

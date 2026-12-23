@@ -1,0 +1,18 @@
+--- a/net/minecraft/world/phys/shapes/VoxelShape.java
++++ b/net/minecraft/world/phys/shapes/VoxelShape.java
+@@ -125,6 +_,7 @@
+             );
+             this.cachedBounds = this.singleAABBRepresentation;
+         }
++        java.lang.invoke.VarHandle.releaseFence(); // Weft - state - every constructor ends here, and faces and unions of the shapes of blocks are given to all threads
+     }
+ 
+     @Override
+@@ -174,6 +_,7 @@
+             }
+         }
+ 
++        java.lang.invoke.VarHandle.storeStoreFence(); // Weft - engine - other threads must not see a half-built shape
+         cache[direction.ordinal()] = ret;
+ 
+         return ret;

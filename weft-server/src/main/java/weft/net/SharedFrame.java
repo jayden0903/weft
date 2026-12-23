@@ -1,0 +1,86 @@
+package weft.net;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
+import java.util.Arrays;
+import javax.annotation.Nullable;
+import net.minecraft.network.VarInt;
+import net.minecraft.network.protocol.Packet;
+import weft.Verify;
+
+/**
+ * The bytes of one packet as they go to the socket (before encryption), for all players who get the same packet. The
+ * event loop that needs them first encodes and compresses them; if two do so at once, both get the same result.
+ */
+public final class SharedFrame {
+
+    /** What fits into the three bytes of the length. Larger packets take the normal path, which knows how to fail. */
+    private static final int MAX_BYTES = (1 << 21) - 1;
+    private static final byte[] TOO_LARGE = new byte[0];
+
+    private final Packet<?> packet;
+    private volatile Encoded encoded;
+
+    private record Encoded(int threshold, byte[] bytes) {
+    }
+
+    /** @param packet no plugin may have seen it, and nothing in it may change any more */
+    SharedFrame(final Packet<?> packet) {
+        this.packet = packet;
+    }
+
+    /** On the event loop. Null if the packet has to take the normal path. */
+    @Nullable
+    ChannelFuture write(final Channel channel, final StockPipeline pipeline) throws Exception {
+        final int threshold = pipeline.threshold();
+        Encoded encoded = this.encoded;
+        if (encoded == null || encoded.threshold != threshold) {
+            encoded = this.encoded = new Encoded(threshold, encode(channel, pipeline, threshold, this.packet));
+        }
+        final byte[] bytes = encoded.bytes;
+        if (bytes == TOO_LARGE) {
+            return null;
+        }
+        // Encryption works in place, so every connection needs its own buffer.
+        return pipeline.prepender().write(channel.alloc().directBuffer(bytes.length).writeBytes(bytes));
+    }
+
+    /** What the encoder, the compressor and the prepender would make of the packet. */
+    private static byte[] encode(final Channel channel, final StockPipeline pipeline, final int threshold, final Packet<?> packet) throws Exception {
+        final ByteBuf body = channel.alloc().directBuffer();
+        ByteBuf payload = body;
+        try {
+            pipeline.encoder().weft$encode(packet, body);
+            if (body.readableBytes() > MAX_BYTES) {
+                return TOO_LARGE;
+            }
+            if (threshold >= 0) {
+                payload = pipeline.compressor().weft$encode(pipeline.compressorContext(), body);
+            }
+            final int length = payload.readableBytes();
+            if (length > MAX_BYTES) {
+                return TOO_LARGE;
+            }
+            final byte[] frame = new byte[VarInt.getByteSize(length) + length];
+            VarInt.write(Unpooled.wrappedBuffer(frame).writerIndex(0), length);
+            payload.getBytes(payload.readerIndex(), frame, frame.length - length, length);
+            return frame;
+        } finally {
+            if (payload != body) {
+                payload.release();
+            }
+            body.release();
+        }
+    }
+
+    /** Verify mode: whether another packet for this frame would have become the same bytes. */
+    void verify(final String check, final Channel channel, final StockPipeline pipeline, final Packet<?> packet) throws Exception {
+        final Encoded encoded = this.encoded;
+        if (encoded != null) {
+            final byte[] own = encode(channel, pipeline, encoded.threshold, packet);
+            Verify.check(check, Arrays.equals(own, encoded.bytes), () -> packet.type() + " has " + own.length + " bytes, shared " + encoded.bytes.length);
+        }
+    }
+}

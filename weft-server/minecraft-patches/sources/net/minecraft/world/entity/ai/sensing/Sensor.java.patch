@@ -1,0 +1,73 @@
+--- a/net/minecraft/world/entity/ai/sensing/Sensor.java
++++ b/net/minecraft/world/entity/ai/sensing/Sensor.java
+@@ -28,7 +_,7 @@
+         .ignoreLineOfSight()
+         .ignoreInvisibilityTesting();
+     private final int scanRate;
+-    private long timeToTick;
++    public long timeToTick; // Weft - brain plan - was private; stands still while the brain has a SensorClock
+     private final String configKey; // Paper - configurable sensor tick rate and timings
+ 
+     public Sensor(int scanRate) {
+@@ -41,7 +_,7 @@
+         this.configKey = key.toLowerCase(java.util.Locale.ROOT);
+         // Paper end
+         this.scanRate = scanRate;
+-        this.timeToTick = RANDOM.nextInt(scanRate);
++        this.timeToTick = weft.turn.Turns.random(RANDOM).nextInt(scanRate); // Weft - areas
+     }
+ 
+     public Sensor() {
+@@ -58,6 +_,7 @@
+ 
+     private void updateTargetingConditionRanges(E entity) {
+         double attributeValue = entity.getAttributeValue(Attributes.FOLLOW_RANGE);
++        if (weft.state.Shared.isShared()) { weft.state.TurnState.now().sensorRange(attributeValue); return; } // Weft - state
+         TARGET_CONDITIONS.range(attributeValue);
+         TARGET_CONDITIONS_IGNORE_INVISIBILITY_TESTING.range(attributeValue);
+         ATTACK_TARGET_CONDITIONS.range(attributeValue);
+@@ -66,17 +_,33 @@
+         ATTACK_TARGET_CONDITIONS_IGNORE_INVISIBILITY_AND_LINE_OF_SIGHT.range(attributeValue);
+     }
+ 
++    // Weft start - state
++    /** While several threads tick each has its own conditions. Null: those for all. */
++    @javax.annotation.Nullable
++    private static weft.state.SensorRange weft$own() {
++        return weft.state.Shared.isShared() ? weft.state.TurnState.now().sensors() : null;
++    }
++    // Weft end - state
++
+     protected abstract void doTick(ServerLevel level, E entity);
+ 
+     public abstract Set<MemoryModuleType<?>> requires();
+ 
+     public static boolean isEntityTargetable(ServerLevel level, LivingEntity entity, LivingEntity target) {
++        // Weft start - state
++        final weft.state.SensorRange own = weft$own();
++        if (own != null) return (entity.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, target) ? own.attackTarget : own.seen).test(level, entity, target);
++        // Weft end - state
+         return entity.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, target)
+             ? TARGET_CONDITIONS_IGNORE_INVISIBILITY_TESTING.test(level, entity, target)
+             : TARGET_CONDITIONS.test(level, entity, target);
+     }
+ 
+     public static boolean isEntityAttackable(ServerLevel level, LivingEntity entity, LivingEntity target) {
++        // Weft start - state
++        final weft.state.SensorRange own = weft$own();
++        if (own != null) return (entity.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, target) ? own.attackableTarget : own.attackable).test(level, entity, target);
++        // Weft end - state
+         return entity.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, target)
+             ? ATTACK_TARGET_CONDITIONS_IGNORE_INVISIBILITY_TESTING.test(level, entity, target)
+             : ATTACK_TARGET_CONDITIONS.test(level, entity, target);
+@@ -87,6 +_,10 @@
+     }
+ 
+     public static boolean isEntityAttackableIgnoringLineOfSight(ServerLevel level, LivingEntity entity, LivingEntity target) {
++        // Weft start - state
++        final weft.state.SensorRange own = weft$own();
++        if (own != null) return (entity.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, target) ? own.attackableTargetBehindWalls : own.attackableBehindWalls).test(level, entity, target);
++        // Weft end - state
+         return entity.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, target)
+             ? ATTACK_TARGET_CONDITIONS_IGNORE_INVISIBILITY_AND_LINE_OF_SIGHT.test(level, entity, target)
+             : ATTACK_TARGET_CONDITIONS_IGNORE_LINE_OF_SIGHT.test(level, entity, target);

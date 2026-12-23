@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/entity/animal/Rabbit.java
++++ b/net/minecraft/world/entity/animal/Rabbit.java
+@@ -425,6 +_,13 @@
+             this.rabbit = rabbit;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.rabbit.getVariant() != Rabbit.Variant.EVIL ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.rabbit.getVariant() != Rabbit.Variant.EVIL && super.canUse();
+@@ -578,6 +_,13 @@
+                 this.nextStartTick = 10;
+             }
+         }
++
++        // Weft start - block search
++        @Override
++        protected long weft$wantedBlocks() {
++            return this.wantsToRaid ? weft.ai.SectionInterest.FARMLAND : weft.ai.SectionInterest.NOTHING;
++        }
++        // Weft end - block search
+ 
+         @Override
+         protected boolean isValidTarget(LevelReader level, BlockPos pos) {

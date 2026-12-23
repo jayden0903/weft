@@ -1,0 +1,387 @@
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -111,6 +_,24 @@
+     public final void moonrise$setChunkAndHolder(final net.minecraft.server.level.ServerChunkCache.ChunkAndHolder holder) {
+         this.chunkAndHolder = holder;
+     }
++
++    /** To whom this chunk belongs. Null until it is FULL: then it belongs to whoever loads it. */
++    @Nullable public weft.area.Area weft$area; // Weft - areas
++    /** heightmaps.get(WORLD_SURFACE), which nobody ever replaces, without the way through the map. */
++    public final Heightmap weft$surface; // Weft - spawn start
++    // Weft start - spawn reach
++    /** See {@link weft.spawn.SpawnReach}, which is the only one to use these. */
++    public int weft$spawnsHere = weft.spawn.SpawnReach.UNKNOWN;
++    public int weft$spawnsAround = weft.spawn.SpawnReach.UNKNOWN;
++    @Nullable public weft.spawn.SpawnLayers weft$layersHere, weft$layersAround; // only together with the known numbers above
++    public int weft$spawnsVersion;
++    public volatile boolean weft$spawnsChanged;
++
++    @Override
++    protected void weft$spawnsMayChange() {
++        if (this.loaded && weft.spawn.SpawnReach.SWITCH.enabled()) weft.spawn.SpawnReach.changed(this); // before that nobody has looked
++    }
++    // Weft end - spawn reach
+     // Paper end - rewrite chunk system
+     // Paper start - get block chunk optimisation
+     private static final BlockState AIR_BLOCKSTATE = Blocks.AIR.defaultBlockState();
+@@ -127,6 +_,131 @@
+     }
+     // Paper end - get block chunk optimisation
+ 
++    // Weft start - tick table
++    /** These belong to {@link weft.world.TickTable}: the row of this chunk or -1, up to when its ticks are counted, and what is known about spawn attempts here. */
++    public int weft$row = -1;
++    public long weft$inhabitedSince;
++    @Nullable
++    public weft.spawn.SpawnStarts weft$starts;
++    /** Set by other threads, which may not touch the table. It looks for this at the start of a tick. */
++    public volatile boolean weft$changedElsewhere;
++
++    /** Some position of the chunk may have become possible as the start of a spawn attempt, or the height of the surface changed. */
++    public final void weft$startsChanged() {
++        if (this.weft$starts == null) {
++            return;
++        }
++        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
++            this.weft$setStarts(null);
++        } else {
++            this.weft$changeElsewhere();
++        }
++    }
++
++    /** One of the sections has gained or lost a ticking block. */
++    public final void weft$tickingBlocksChanged() {
++        this.weft$randomTicksChanged = true;
++        if (this.weft$row < 0) {
++            return;
++        }
++        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
++            ((ServerLevel)this.level).weft$tickTable.blocksChanged(this);
++        } else {
++            this.weft$changeElsewhere();
++        }
++    }
++
++    private void weft$changeElsewhere() {
++        this.weft$changedElsewhere = true;
++        ((ServerLevel)this.level).weft$tickTable.changedElsewhere();
++    }
++
++    public final void weft$setStarts(@Nullable final weft.spawn.SpawnStarts starts) {
++        this.weft$starts = starts;
++        if (this.weft$row >= 0) ((ServerLevel)this.level).weft$tickTable.startsChanged(this);
++    }
++
++    /** The solid cells of the sections. From now on a section reports it if one of them gets an opening. */
++    public final long[] weft$watchSolid() {
++        this.weft$ownSections(); // Weft - live ticks
++        final long[] solid = new long[this.sections.length];
++        for (int i = 0; i < solid.length; ++i) {
++            final LevelChunkSection section = this.sections[i];
++            solid[i] = section.weft$watched = section.weft$solidQuarts();
++        }
++        return solid;
++    }
++
++    @Override
++    public void setInhabitedTime(final long inhabitedTime) {
++        if (this.weft$row >= 0) ((ServerLevel)this.level).weft$tickTable.forgetInhabited(this);
++        super.setInhabitedTime(inhabitedTime);
++    }
++    // Weft end - tick table
++
++    // Weft start - random ticks
++    /** Set by the sections of this chunk whenever one gains or loses a ticking block. */
++    public boolean weft$randomTicksChanged = true;
++    /** The sum of {@link weft.world.RandomTicks#perSection} over all sections. */
++    public double weft$randomTickHazard;
++    /** Bit i: section i has ticking blocks. All bits if there are more than 64 sections. */
++    public long weft$randomTickSections;
++
++    // Weft start - live ticks
++    /** The last tick in which a block changed that ticking blocks here may depend on. */
++    public int weft$liveChanged = -100;
++    private boolean weft$owned; // the sections have reported to this chunk before
++
++    /** From now on the sections report their changes to this chunk. */
++    public final void weft$ownSections() {
++        boolean replaced = false;
++        for (final LevelChunkSection section : this.sections) {
++            if (section.weft$randomTickOwner != this) { // at the first count, or a plugin has replaced the section
++                section.weft$randomTickOwner = this;
++                replaced = true;
++            }
++        }
++        if (replaced) {
++            this.weft$startsChanged(); // Weft - tick table
++            if (this.weft$owned && weft.world.LiveTicks.SWITCH.enabled()) weft.world.LiveTicks.forgetAround(this);
++        }
++        this.weft$owned = true;
++    }
++
++    /** A plugin may have put sections of its own into this chunk. They do not report anything yet, so without a look their blocks tick only after the next round of checks. */
++    public final void weft$lookForNewSections() {
++        if (!this.weft$owned) {
++            return; // nobody has counted this chunk yet
++        }
++        for (final LevelChunkSection section : this.sections) {
++            if (section.weft$randomTickOwner != this) {
++                this.weft$tickingBlocksChanged();
++                return;
++            }
++        }
++    }
++    // Weft end - live ticks
++
++    public final void weft$countRandomTicks() {
++        this.weft$ownSections(); // Weft - live ticks
++        this.weft$randomTicksChanged = false;
++        double hazard = 0.0;
++        long ticking = 0L;
++        final LevelChunkSection[] sections = this.sections;
++        for (int i = 0; i < sections.length; ++i) {
++            final LevelChunkSection section = sections[i];
++            final int ticks = section.isRandomlyTickingBlocks() ? section.weft$ticks() : 0; // Weft - live ticks
++            if (ticks != 0) {
++                hazard += weft.world.RandomTicks.perSection(ticks);
++                ticking |= 1L << i;
++            }
++        }
++        this.weft$randomTickHazard = hazard;
++        this.weft$randomTickSections = sections.length > 64 ? -1L : ticking;
++        if (this.weft$row >= 0) ((ServerLevel)this.level).weft$tickTable.blocksCounted(this); // Weft - tick table
++    }
++    // Weft end - random ticks
++
+     public LevelChunk(Level level, ChunkPos pos) {
+         this(level, pos, UpgradeData.EMPTY, new LevelChunkTicks<>(), new LevelChunkTicks<>(), 0L, null, null, null);
+     }
+@@ -151,6 +_,7 @@
+                 this.heightmaps.put(types, new Heightmap(this, types));
+             }
+         }
++        this.weft$surface = this.heightmaps.get(Heightmap.Types.WORLD_SURFACE); // Weft - spawn start
+ 
+         this.postLoad = postLoad;
+         this.blockTicks = blockTicks;
+@@ -224,7 +_,7 @@
+     // Paper start
+     @Override
+     public long getInhabitedTime() {
+-        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
++        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() + (this.weft$row < 0 ? 0L : ((ServerLevel)this.level).weft$tickTable.inhabited(this)) /* Weft - tick table */ : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
+     }
+     // Paper end
+ 
+@@ -260,6 +_,18 @@
+             : super.getListenerRegistry(sectionY);
+     }
+ 
++    // Weft start - unheard game events
++    public final boolean weft$hasGameEventListeners() {
++        return !this.gameEventListenerRegistrySections.isEmpty();
++    }
++
++    /** Like {@link #getListenerRegistry}, but does not create it. */
++    @Nullable
++    public final GameEventListenerRegistry weft$listenerRegistryIfPresent(final int sectionY) {
++        return this.gameEventListenerRegistrySections.get(sectionY);
++    }
++    // Weft end - unheard game events
++
+     // Paper start - Perf: Reduce instructions and provide final method
+     public BlockState getBlockState(final int x, final int y, final int z) {
+         return this.getBlockStateFinal(x, y, z);
+@@ -361,6 +_,10 @@
+     @Nullable
+     public BlockState setBlockState(BlockPos pos, BlockState state, boolean isMoving, boolean doPlace) {
+         // CraftBukkit end
++        if (weft.engine.WeftEngine.inLoop()) throw weft.engine.WeftAbort.INSTANCE; // Weft - engine - the first thread check below comes after the write
++        weft.area.Gate.outside(weft.area.Cause.BLOCK_WRITE, this); // Weft - areas
++        if (weft.engine.HopperPrecheck.FEATURE.enabled()) weft.engine.HopperPrecheck.changed(pos); // Weft - hopper precheck
++        if (weft.world.ChunkPreview.FEATURE.enabled()) weft.world.ChunkPreview.written(this); // Weft - chunk preview
+         int y = pos.getY();
+         LevelChunkSection section = this.getSection(this.getSectionIndex(y));
+         boolean hasOnlyAir = section.hasOnlyAir();
+@@ -378,7 +_,7 @@
+                 this.heightmaps.get(Heightmap.Types.MOTION_BLOCKING).update(i, y, i2, state);
+                 this.heightmaps.get(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES).update(i, y, i2, state);
+                 this.heightmaps.get(Heightmap.Types.OCEAN_FLOOR).update(i, y, i2, state);
+-                this.heightmaps.get(Heightmap.Types.WORLD_SURFACE).update(i, y, i2, state);
++                if (this.heightmaps.get(Heightmap.Types.WORLD_SURFACE).update(i, y, i2, state)) this.weft$startsChanged(); // Weft - tick table
+                 boolean hasOnlyAir1 = section.hasOnlyAir();
+                 if (hasOnlyAir != hasOnlyAir1) {
+                     this.level.getChunkSource().getLightEngine().updateSectionStatus(pos, hasOnlyAir1);
+@@ -395,7 +_,7 @@
+                 }
+ 
+                 boolean hasBlockEntity = blockState.hasBlockEntity();
+-                if (!this.level.isClientSide && !this.level.isBlockPlaceCancelled) { // Paper - prevent calling cleanup logic when undoing a block place upon a cancelled BlockPlaceEvent
++                if (!this.level.isClientSide && !this.level.weft$isPlaceCancelled()) { // Paper - prevent calling cleanup logic when undoing a block place upon a cancelled BlockPlaceEvent // Weft - state
+                     blockState.onRemove(this.level, pos, state, isMoving);
+                 } else if (!blockState.is(block) && hasBlockEntity) {
+                     this.removeBlockEntity(pos);
+@@ -404,7 +_,7 @@
+                 if (!section.getBlockState(i, i1, i2).is(block)) {
+                     return null;
+                 } else {
+-                    if (!this.level.isClientSide && doPlace && (!this.level.captureBlockStates || block instanceof net.minecraft.world.level.block.BaseEntityBlock)) { // CraftBukkit - Don't place while processing the BlockPlaceEvent, unless it's a BlockContainer. Prevents blocks such as TNT from activating when cancelled.
++                    if (!this.level.isClientSide && doPlace && (!this.level.weft$capturesBlocks() || block instanceof net.minecraft.world.level.block.BaseEntityBlock)) { // CraftBukkit - Don't place while processing the BlockPlaceEvent, unless it's a BlockContainer. Prevents blocks such as TNT from activating when cancelled. // Weft - state
+                         state.onPlace(this.level, pos, blockState, isMoving);
+                     }
+ 
+@@ -458,8 +_,9 @@
+ 
+     @Nullable
+     public BlockEntity getBlockEntity(BlockPos pos, LevelChunk.EntityCreationType creationType) {
++        weft.area.Gate.outside(weft.area.Cause.BLOCK_ENTITY, this); // Weft - areas
+         // CraftBukkit start
+-        BlockEntity blockEntity = this.level.capturedTileEntities.get(pos);
++        BlockEntity blockEntity = this.level.weft$captures == null && this.level.capturedTileEntities.isEmpty() ? null : this.level.weft$capturedBlockEntities().get(pos); // Weft - state
+         if (blockEntity == null) {
+             blockEntity = this.blockEntities.get(pos);
+         }
+@@ -504,7 +_,23 @@
+         return this.loaded || this.level.isClientSide();
+     }
+ 
++    // Weft start - block entity gate
++    /** Whether blocks tick here, without looking the holder up by position. Same as ServerLevel.shouldTickBlocksAt for a loaded chunk, and implies that the entities are loaded. */
++    private boolean weft$isBlockTicking() {
++        return this.chunkAndHolder.holder().moonrise$getRealChunkHolder().isTickingReady();
++    }
++
++    private boolean weft$useGate() {
++        return weft.world.IdleBlockEntities.GATE.on() && this.chunkAndHolder != null;
++    }
++    // Weft end - block entity gate
++
+     boolean isTicking(BlockPos pos) {
++        // Weft start - block entity gate
++        if (this.weft$useGate()) {
++            return this.level.getWorldBorder().isWithinBounds(pos) && this.weft$isBlockTicking();
++        }
++        // Weft end - block entity gate
+         return this.level.getWorldBorder().isWithinBounds(pos)
+             && (
+                 !(this.level instanceof ServerLevel serverLevel)
+@@ -514,7 +_,9 @@
+ 
+     @Override
+     public void setBlockEntity(BlockEntity blockEntity) {
++        weft.area.Gate.outside(weft.area.Cause.BLOCK_ENTITY, this); // Weft - areas
+         BlockPos blockPos = blockEntity.getBlockPos();
++        if (weft.engine.HopperPrecheck.FEATURE.enabled()) weft.engine.HopperPrecheck.changed(blockPos); // Weft - hopper precheck
+         BlockState blockState = this.getBlockState(blockPos);
+         if (!blockState.hasBlockEntity()) {
+             // Paper start - ServerExceptionEvent
+@@ -569,6 +_,8 @@
+ 
+     @Override
+     public void removeBlockEntity(BlockPos pos) {
++        weft.area.Gate.outside(weft.area.Cause.BLOCK_ENTITY, this); // Weft - areas
++        if (weft.engine.HopperPrecheck.FEATURE.enabled()) weft.engine.HopperPrecheck.changed(pos); // Weft - hopper precheck
+         if (this.isInLevel()) {
+             BlockEntity blockEntity = this.blockEntities.remove(pos);
+             // CraftBukkit start - SPIGOT-5561: Also remove from pending map
+@@ -899,11 +_,50 @@
+         private final T blockEntity;
+         private final BlockEntityTicker<T> ticker;
+         private boolean loggedInvalidBlockState;
++        private final boolean weft$canBeIdle; // Weft - skip idle block entities
+ 
+         BoundTickingBlockEntity(final T blockEntity, final BlockEntityTicker<T> ticker) {
+             this.blockEntity = blockEntity;
+             this.ticker = ticker;
+-        }
++            this.weft$canBeIdle = weft.world.IdleBlockEntities.canBeIdle(blockEntity, ticker); // Weft - skip idle block entities
++        }
++
++        // Weft start - skip idle block entities
++        @Override
++        public boolean weft$isIdle(final ServerLevel level) {
++            try {
++                return this.weft$canBeIdle && this.blockEntity.weft$isIdle(level, LevelChunk.this);
++            } catch (final Throwable broken) {
++                return false; // a plugin left it in an impossible state: tick() fails the same way, reports it and removes the block entity
++            }
++        }
++
++        @Override
++        public BlockEntity weft$blockEntity() {
++            return this.blockEntity;
++        }
++        // Weft end - skip idle block entities
++        // Weft start - block entity gate
++        @Override
++        public boolean weft$chunkTicks(final Level level) {
++            if (!LevelChunk.this.weft$useGate()) {
++                return level.shouldTickBlocksAt(this.getPos());
++            }
++            final boolean ticks = LevelChunk.this.weft$isBlockTicking();
++            if (weft.Weft.VERIFY) {
++                weft.Verify.check("block_entity_gate", ticks == (level.shouldTickBlocksAt(this.getPos())
++                    && LevelChunk.this.getFullStatus().isOrAfter(FullChunkStatus.BLOCK_TICKING)
++                    && LevelChunk.this.level.areEntitiesLoaded(LevelChunk.this.chunkPos.longKey)), this::toString);
++            }
++            return ticks;
++        }
++        // Weft end - block entity gate
++        // Weft start - hopper precheck
++        @Override
++        public boolean weft$mayRunPluginCode() {
++            return !weft.entity.ClassInfo.isVanilla(this.blockEntity.getClass()) || !weft.entity.ClassInfo.isVanilla(this.ticker.getClass());
++        }
++        // Weft end - hopper precheck
+ 
+         @Override
+         public void tick() {
+@@ -980,8 +_,16 @@
+         }
+ 
+         void rebind(TickingBlockEntity ticker) {
++            if (this.ticker.weft$blockEntity() != null) this.ticker.weft$blockEntity().weft$wake(); // Weft - sleeping block entities
+             this.ticker = ticker;
+         }
++
++        // Weft start - hopper precheck
++        @Override
++        public boolean weft$mayRunPluginCode() {
++            return this.ticker.weft$mayRunPluginCode();
++        }
++        // Weft end - hopper precheck
+ 
+         @Override
+         public void tick() {
+@@ -1002,6 +_,30 @@
+         public String getType() {
+             return this.ticker.getType();
+         }
++
++        // Weft start - skip idle block entities
++        @Override
++        public boolean weft$isIdle(final ServerLevel level) {
++            return this.ticker.weft$isIdle(level);
++        }
++
++        @Override
++        public BlockEntity weft$blockEntity() {
++            return this.ticker.weft$blockEntity();
++        }
++        // Weft end - skip idle block entities
++        // Weft start - read ahead
++        @Override
++        public TickingBlockEntity weft$target() {
++            return this.ticker;
++        }
++        // Weft end - read ahead
++        // Weft start - block entity gate
++        @Override
++        public boolean weft$chunkTicks(final Level level) {
++            return this.ticker.weft$chunkTicks(level);
++        }
++        // Weft end - block entity gate
+ 
+         @Override
+         public String toString() {

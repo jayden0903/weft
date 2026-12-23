@@ -1,0 +1,91 @@
+--- a/net/minecraft/network/syncher/SynchedEntityData.java
++++ b/net/minecraft/network/syncher/SynchedEntityData.java
+@@ -24,7 +_,29 @@
+     SynchedEntityData(SyncedDataHolder entity, SynchedEntityData.DataItem<?>[] itemsById) {
+         this.entity = entity;
+         this.itemsById = itemsById;
+-    }
++        // Weft start - data mirror
++        if (weft.entity.DataMirror.SWITCH.enabled()) {
++            for (final SynchedEntityData.DataItem<?> item : itemsById) {
++                item.weft$holder = entity;
++                entity.weft$dataChanged(item.accessor.id(), item.value);
++            }
++        }
++        // Weft end - data mirror
++    }
++
++    // Weft start - read ahead
++    public int weft$size() {
++        return this.itemsById.length;
++    }
++
++    public int weft$readItems() {
++        int sum = 0;
++        for (final SynchedEntityData.DataItem<?> item : this.itemsById) {
++            sum += item.isDirty() ? 1 : 0;
++        }
++        return sum;
++    }
++    // Weft end - read ahead
+ 
+     public static <T> EntityDataAccessor<T> defineId(Class<? extends SyncedDataHolder> clazz, EntityDataSerializer<T> serializer) {
+         if (LOGGER.isDebugEnabled()) {
+@@ -60,20 +_,41 @@
+     public <T> void set(EntityDataAccessor<T> key, T value, boolean force) {
+         SynchedEntityData.DataItem<T> item = this.getItem(key);
+         if (force || ObjectUtils.notEqual(value, item.getValue())) {
++            if (weft.area.Areas.isAsking()) this.weft$changing(); // Weft - areas
+             item.setValue(value);
+             this.entity.onSyncedDataUpdated(key);
+             item.setDirty(true);
+             this.isDirty = true;
++            this.weft$tellEntity(); // Weft - skip idle entities in the tracker
+         }
+     }
+ 
+     // CraftBukkit start - add method from above
+     public <T> void markDirty(final EntityDataAccessor<T> entityDataAccessor) {
++        if (weft.area.Areas.isAsking()) this.weft$changing(); // Weft - areas
+         this.getItem(entityDataAccessor).setDirty(true);
+         this.isDirty = true;
++        this.weft$tellEntity(); // Weft - skip idle entities in the tracker
+     }
+     // CraftBukkit end
+ 
++    // Weft start - areas
++    /** Before an item gets another value or becomes dirty. */
++    private void weft$changing() {
++        if (this.entity instanceof final net.minecraft.world.entity.Entity changed) {
++            weft.area.Gate.writes(changed, weft.area.Cause.OTHER_ENTITY);
++        }
++    }
++    // Weft end - areas
++
++    // Weft start - skip idle entities in the tracker
++    private void weft$tellEntity() {
++        if (this.entity instanceof net.minecraft.world.entity.Entity holder) {
++            holder.weft$dataDirty = true;
++        }
++    }
++    // Weft end - skip idle entities in the tracker
++
+     public boolean isDirty() {
+         return this.isDirty;
+     }
+@@ -193,6 +_,7 @@
+     public static class DataItem<T> {
+         final EntityDataAccessor<T> accessor;
+         T value;
++        @Nullable SyncedDataHolder weft$holder; // Weft - data mirror
+         private final T initialValue;
+         private boolean dirty;
+ 
+@@ -208,6 +_,7 @@
+ 
+         public void setValue(T value) {
+             this.value = value;
++            if (this.weft$holder != null) this.weft$holder.weft$dataChanged(this.accessor.id(), value); // Weft - data mirror
+         }
+ 
+         public T getValue() {

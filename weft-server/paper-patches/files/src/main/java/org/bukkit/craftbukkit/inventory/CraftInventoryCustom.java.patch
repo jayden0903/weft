@@ -1,0 +1,15 @@
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryCustom.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryCustom.java
+@@ -69,6 +_,12 @@
+     }
+     // Paper end
+ 
++    // Weft start - areas - its holder can be anything
++    public static boolean weft$isCustom(final Container container) {
++        return container instanceof MinecraftInventory || container instanceof io.papermc.paper.inventory.PaperInventoryCustomHolderContainer;
++    }
++    // Weft end - areas
++
+     static class MinecraftInventory implements Container {
+         private final NonNullList<ItemStack> items;
+         private int maxStack = MAX_STACK;

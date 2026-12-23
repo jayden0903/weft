@@ -1,0 +1,68 @@
+--- a/net/minecraft/world/entity/monster/Shulker.java
++++ b/net/minecraft/world/entity/monster/Shulker.java
+@@ -236,6 +_,7 @@
+                     EntitySelector.NO_SPECTATORS.and(entity1 -> !entity1.isPassengerOfSameVehicle(this))
+                 )) {
+                 if (!(entity instanceof Shulker) && !entity.noPhysics) {
++                    weft.area.Gate.writes(entity, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+                     entity.move(MoverType.SHULKER, new Vec3(f * opposite.getStepX(), f * opposite.getStepY(), f * opposite.getStepZ()));
+                 }
+             }
+@@ -653,6 +_,13 @@
+             super(shulker, LivingEntity.class, 10, true, false, (entity, level) -> entity instanceof Enemy);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.mob.getTeam() != null ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.mob.getTeam() != null && super.canUse();
+@@ -707,6 +_,13 @@
+             super(shulker, Player.class, true);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Shulker.this.level().getDifficulty() != Difficulty.PEACEFUL ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return Shulker.this.level().getDifficulty() != Difficulty.PEACEFUL && super.canUse();
+@@ -728,11 +_,28 @@
+     class ShulkerPeekGoal extends Goal {
+         private int peekTime;
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Shulker.this.getTarget() == null && Shulker.this.random.nextInt(reducedTickDelay(40)) == 0 ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++
++        private boolean weft$canPeek() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            return Shulker.this.canStayAt(Shulker.this.blockPosition(), Shulker.this.getAttachFace());
++        }
++
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$canPeek();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return Shulker.this.getTarget() == null
+                 && Shulker.this.random.nextInt(reducedTickDelay(40)) == 0
+-                && Shulker.this.canStayAt(Shulker.this.blockPosition(), Shulker.this.getAttachFace());
++                && this.weft$canPeek(); // Weft - goal draws
+         }
+ 
+         @Override

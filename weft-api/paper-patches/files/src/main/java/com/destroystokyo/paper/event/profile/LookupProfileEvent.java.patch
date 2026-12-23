@@ -1,0 +1,11 @@
+--- a/src/main/java/com/destroystokyo/paper/event/profile/LookupProfileEvent.java
++++ b/src/main/java/com/destroystokyo/paper/event/profile/LookupProfileEvent.java
+@@ -23,7 +_,7 @@
+ 
+     @ApiStatus.Internal
+     public LookupProfileEvent(final PlayerProfile profile) {
+-        super(!Bukkit.isPrimaryThread());
++        super(!weft.api.TickThreads.isTickThread()); // Weft - lane
+         this.profile = profile;
+     }
+ 

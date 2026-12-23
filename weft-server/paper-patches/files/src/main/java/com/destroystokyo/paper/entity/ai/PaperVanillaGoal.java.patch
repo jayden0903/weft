@@ -1,0 +1,28 @@
+--- a/src/main/java/com/destroystokyo/paper/entity/ai/PaperVanillaGoal.java
++++ b/src/main/java/com/destroystokyo/paper/entity/ai/PaperVanillaGoal.java
+@@ -26,21 +_,25 @@
+ 
+     @Override
+     public boolean shouldActivate() {
++        handle.weft$touched(); // Weft - goal draws
+         return handle.canUse();
+     }
+ 
+     @Override
+     public boolean shouldStayActive() {
++        handle.weft$touched(); // Weft - goal draws - some ask canUse()
+         return handle.canContinueToUse();
+     }
+ 
+     @Override
+     public void start() {
++        handle.weft$touched(); // Weft - goal draws
+         handle.start();
+     }
+ 
+     @Override
+     public void stop() {
++        handle.weft$touched(); // Weft - goal draws
+         handle.stop();
+     }
+ 

@@ -1,0 +1,36 @@
+--- a/net/minecraft/world/entity/ai/goal/LookAtPlayerGoal.java
++++ b/net/minecraft/world/entity/ai/goal/LookAtPlayerGoal.java
+@@ -40,7 +_,7 @@
+         this.setFlags(EnumSet.of(Goal.Flag.LOOK));
+         if (lookAtType == Player.class) {
+             Predicate<Entity> predicate = EntitySelector.notRiding(mob);
+-            this.lookAtContext = TargetingConditions.forNonCombat().range(lookDistance).selector((entity, level) -> predicate.test(entity));
++            this.lookAtContext = TargetingConditions.forNonCombat().range(lookDistance).selector((entity, level) -> predicate.test(entity)).weft$pure(); // Weft - target range first
+         } else {
+             this.lookAtContext = TargetingConditions.forNonCombat().range(lookDistance);
+         }
+@@ -51,6 +_,24 @@
+         if (this.mob.getRandom().nextFloat() >= this.probability) {
+             return false;
+         } else {
++            return this.weft$findSomebody(); // Weft - goal draws
++        }
++    }
++
++    // Weft start - goal draws
++    @Override
++    public boolean weft$canUseAfterDraw() {
++        return this.weft$findSomebody();
++    }
++
++    public final float weft$probability() {
++        return this.probability;
++    }
++
++    private boolean weft$findSomebody() {
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++        {
++            // Weft end - goal draws
+             if (this.mob.getTarget() != null) {
+                 this.lookAt = this.mob.getTarget();
+             }

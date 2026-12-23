@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/entity/ai/goal/CatLieOnBedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/CatLieOnBedGoal.java
+@@ -17,6 +_,13 @@
+         this.setFlags(EnumSet.of(Goal.Flag.JUMP, Goal.Flag.MOVE));
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        return this.cat.isTame() && !this.cat.isOrderedToSit() && !this.cat.isLying() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         return this.cat.isTame() && !this.cat.isOrderedToSit() && !this.cat.isLying() && super.canUse();
+@@ -49,6 +_,13 @@
+             this.cat.setLying(true);
+         }
+     }
++
++    // Weft start - block search
++    @Override
++    protected long weft$wantedBlocks() {
++        return weft.ai.SectionInterest.BED;
++    }
++    // Weft end - block search
+ 
+     @Override
+     protected boolean isValidTarget(LevelReader level, BlockPos pos) {

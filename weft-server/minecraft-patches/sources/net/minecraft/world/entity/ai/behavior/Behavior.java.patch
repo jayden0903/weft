@@ -1,0 +1,52 @@
+--- a/net/minecraft/world/entity/ai/behavior/Behavior.java
++++ b/net/minecraft/world/entity/ai/behavior/Behavior.java
+@@ -15,6 +_,7 @@
+     private final int minDuration;
+     private final int maxDuration;
+     private final String configKey; // Paper - configurable behavior tick rate and timings
++    @javax.annotation.Nullable private final weft.ai.MemoryMask weft$mask; // Weft - memory masks - entryCondition if it cannot change
+ 
+     public Behavior(Map<MemoryModuleType<?>, MemoryStatus> entryCondition) {
+         this(entryCondition, 60);
+@@ -28,6 +_,7 @@
+         this.minDuration = minDuration;
+         this.maxDuration = maxDuration;
+         this.entryCondition = entryCondition;
++        this.weft$mask = entryCondition instanceof com.google.common.collect.ImmutableMap<MemoryModuleType<?>, MemoryStatus> fixed ? weft.ai.MemoryMask.of(fixed.entrySet()) : null; // Weft - memory masks
+         // Paper start - configurable behavior tick rate and timings
+         String key = io.papermc.paper.util.MappingEnvironment.reobf() ? io.papermc.paper.util.ObfHelper.INSTANCE.deobfClassName(this.getClass().getName()) : this.getClass().getName();
+         int lastSeparator = key.lastIndexOf('.');
+@@ -38,6 +_,13 @@
+         // Paper end - configurable behavior tick rate and timings
+     }
+ 
++    // Weft start - brain plan
++    @Override
++    public final weft.ai.MemoryMask weft$mask() {
++        return this.weft$mask;
++    }
++    // Weft end - brain plan
++
+     @Override
+     public Behavior.Status getStatus() {
+         return this.status;
+@@ -53,6 +_,7 @@
+         // Paper end - configurable behavior tick rate and timings
+         if (this.hasRequiredMemories(owner) && this.checkExtraStartConditions(level, owner)) {
+             this.status = Behavior.Status.RUNNING;
++            weft.ai.BrainPlan.started(); // Weft - brain plan
+             int i = this.minDuration + level.getRandom().nextInt(this.maxDuration + 1 - this.minDuration);
+             this.endTimestamp = gameTime + i;
+             this.start(level, owner, gameTime);
+@@ -104,6 +_,11 @@
+     }
+ 
+     protected boolean hasRequiredMemories(E owner) {
++        // Weft start - memory masks
++        if (this.weft$mask != null && weft.ai.AiSwitches.BRAIN_MASKS.on() && owner.getBrain().weft$bits != null) {
++            return this.weft$mask.test(owner.getBrain());
++        }
++        // Weft end - memory masks
+         for (Entry<MemoryModuleType<?>, MemoryStatus> entry : this.entryCondition.entrySet()) {
+             MemoryModuleType<?> memoryModuleType = entry.getKey();
+             MemoryStatus memoryStatus = entry.getValue();

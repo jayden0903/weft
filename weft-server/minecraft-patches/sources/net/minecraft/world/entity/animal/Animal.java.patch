@@ -1,0 +1,26 @@
+--- a/net/minecraft/world/entity/animal/Animal.java
++++ b/net/minecraft/world/entity/animal/Animal.java
+@@ -207,6 +_,7 @@
+     }
+ 
+     public void setInLoveTime(int inLove) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.inLove = inLove;
+     }
+ 
+@@ -229,6 +_,7 @@
+     }
+ 
+     public void resetLove() {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - of both parents
+         this.inLove = 0;
+     }
+ 
+@@ -263,6 +_,7 @@
+     }
+ 
+     public void finalizeSpawnChildFromBreeding(ServerLevel level, Animal animal, @Nullable AgeableMob baby, int experience) {
++        weft.area.Gate.writes(animal, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         // CraftBukkit end - call EntityBreedEvent
+         // Paper start - call EntityBreedEvent
+         ServerPlayer player = this.getLoveCause();

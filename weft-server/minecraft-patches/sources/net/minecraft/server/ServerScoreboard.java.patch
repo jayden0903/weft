@@ -1,0 +1,11 @@
+--- a/net/minecraft/server/ServerScoreboard.java
++++ b/net/minecraft/server/ServerScoreboard.java
+@@ -28,7 +_,7 @@
+ 
+ public class ServerScoreboard extends Scoreboard {
+     private final MinecraftServer server;
+-    private final Set<Objective> trackedObjectives = Sets.newHashSet();
++    private final Set<Objective> trackedObjectives = java.util.concurrent.ConcurrentHashMap.newKeySet(); // Weft - state - asked for each changed score, changed by commands
+     private final List<Runnable> dirtyListeners = Lists.newArrayList();
+ 
+     public ServerScoreboard(MinecraftServer server) {

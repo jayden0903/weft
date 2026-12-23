@@ -1,0 +1,23 @@
+--- a/net/minecraft/world/entity/ai/goal/FollowFlockLeaderGoal.java
++++ b/net/minecraft/world/entity/ai/goal/FollowFlockLeaderGoal.java
+@@ -20,6 +_,20 @@
+         return reducedTickDelay(200 + taskOwner.getRandom().nextInt(200) % 20);
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        if (this.mob.hasFollowers()) {
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        if (this.mob.isFollower() || this.nextStartTick <= 0) {
++            return weft.ai.GoalDraws.ASK;
++        }
++        this.nextStartTick--;
++        return weft.ai.GoalDraws.REFUSES;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         if (this.mob.hasFollowers()) {

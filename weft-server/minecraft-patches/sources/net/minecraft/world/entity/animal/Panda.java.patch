@@ -1,0 +1,104 @@
+--- a/net/minecraft/world/entity/animal/Panda.java
++++ b/net/minecraft/world/entity/animal/Panda.java
+@@ -778,6 +_,13 @@
+             this.panda = panda;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.panda.canPerformAction() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.panda.canPerformAction() && super.canUse();
+@@ -792,6 +_,13 @@
+             this.panda = panda;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.panda.isWorried() && this.panda.canPerformAction() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.panda.isWorried() && this.panda.canPerformAction() && super.canUse();
+@@ -882,6 +_,14 @@
+             this.panda = panda;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.cooldown < this.panda.tickCount && this.panda.isLazy() && this.panda.canPerformAction() && this.panda.random.nextInt(reducedTickDelay(400)) == 1
++                ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.cooldown < this.panda.tickCount
+@@ -927,11 +_,27 @@
+             return this.lookAt != null && super.canContinueToUse();
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$findSomebody();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (this.mob.getRandom().nextFloat() >= this.probability) {
+                 return false;
+             } else {
++                return this.weft$findSomebody(); // Weft - goal draws
++            }
++        }
++
++        // Weft start - goal draws
++        private boolean weft$findSomebody() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            {
++                // Weft end - goal draws
+                 if (this.lookAt == null) {
+                     ServerLevel serverLevel = getServerLevel(this.mob);
+                     if (this.lookAtType == Player.class) {
+@@ -1007,6 +_,13 @@
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK, Goal.Flag.JUMP));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return (this.panda.isBaby() || this.panda.isPlayful()) && this.panda.onGround() && this.panda.canPerformAction() ? weft.ai.GoalDraws.ASK : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if ((this.panda.isBaby() || this.panda.isPlayful()) && this.panda.onGround()) {
+@@ -1116,6 +_,16 @@
+         public PandaSneezeGoal(Panda panda) {
+             this.panda = panda;
+         }
++
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.panda.isBaby()
++                && this.panda.canPerformAction()
++                && (this.panda.isWeak() && this.panda.random.nextInt(reducedTickDelay(500)) == 1 || this.panda.random.nextInt(reducedTickDelay(6000)) == 1)
++                ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
+ 
+         @Override
+         public boolean canUse() {

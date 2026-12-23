@@ -1,0 +1,13 @@
+--- a/src/main/java/io/papermc/paper/threadedregions/scheduler/FoliaGlobalRegionScheduler.java
++++ b/src/main/java/io/papermc/paper/threadedregions/scheduler/FoliaGlobalRegionScheduler.java
+@@ -176,7 +_,10 @@
+             }
+ 
+             try {
++                final Object weftCall = weft.lane.PluginCount.ON ? weft.lane.PluginCount.begin(this.plugin, "task", this.run) : null; // Weft - lane - count what plugins do
++                try { // Weft - lane
+                 this.run.accept(this);
++                } finally { if (weftCall != null) weft.lane.PluginCount.end(weftCall); } // Weft - lane
+             } catch (final Throwable throwable) {
+                 this.plugin.getLogger().log(Level.WARNING, "Global task for " + this.plugin.getDescription().getFullName() + " generated an exception", throwable);
+             } finally {

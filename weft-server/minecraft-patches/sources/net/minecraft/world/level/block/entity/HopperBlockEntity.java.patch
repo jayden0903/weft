@@ -1,0 +1,140 @@
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -37,6 +_,15 @@
+     private long tickedGameTime;
+     private Direction facing;
+ 
++    // Weft start - hopper precheck - see weft.engine.HopperPrecheck
++    public int weft$idleRound;
++    public long weft$idleSlots;
++
++    public final Direction weft$facing() {
++        return this.facing;
++    }
++    // Weft end - hopper precheck
++
+     // CraftBukkit start - add fields and methods
+     public List<org.bukkit.entity.HumanEntity> transaction = new java.util.ArrayList<>();
+     private int maxStack = MAX_STACK;
+@@ -129,9 +_,11 @@
+         if (!blockEntity.isOnCooldown()) {
+             blockEntity.setCooldown(0);
+             // Spigot start
+-            boolean result = tryMoveItems(level, pos, state, blockEntity, () -> {
++            final boolean weftIdle = weft.engine.HopperPrecheck.FEATURE.enabled() && weft.engine.HopperPrecheck.isIdle(blockEntity); // Weft - hopper precheck
++            boolean result = (!weftIdle || weft.Weft.VERIFY) && tryMoveItems(level, pos, state, blockEntity, () -> { // Weft - hopper precheck
+                 return suckInItems(level, blockEntity);
+             });
++            if (weftIdle && weft.Weft.VERIFY) weft.engine.HopperPrecheck.verify(blockEntity, result); // Weft - hopper precheck
+             if (!result && blockEntity.level.spigotConfig.hopperCheck > 1) {
+                 blockEntity.setCooldown(blockEntity.level.spigotConfig.hopperCheck);
+             }
+@@ -214,11 +_,10 @@
+ 
+     // Paper start - Perf: Optimize Hoppers
+     public static boolean skipHopperEvents;
+-    private static boolean skipPullModeEventFire;
+-    private static boolean skipPushModeEventFire;
+ 
+     private static boolean hopperPush(final Level level, final Container destination, final Direction direction, final HopperBlockEntity hopper) {
+-        skipPushModeEventFire = skipHopperEvents;
++        final weft.state.TurnState turn = weft.state.TurnState.now(); // Weft - state
++        turn.skipPush = level.weft$skipHopperEvents; // Weft - state
+         boolean foundItem = false;
+         for (int i = 0; i < hopper.getContainerSize(); ++i) {
+             final ItemStack item = hopper.getItem(i);
+@@ -233,7 +_,7 @@
+ 
+                 // We only need to fire the event once to give protection plugins a chance to cancel this event
+                 // Because nothing uses getItem, every event call should end up the same result.
+-                if (!skipPushModeEventFire) {
++                if (!turn.skipPush) { // Weft - state
+                     movedItem = callPushMoveEvent(destination, movedItem, hopper);
+                     if (movedItem == null) { // cancelled
+                         origItemStack.setCount(originalItemCount);
+@@ -269,7 +_,7 @@
+         container.setChanged(); // original logic always marks source inv as changed even if no move happens.
+         movedItem.setCount(movedItemCount);
+ 
+-        if (!skipPullModeEventFire) {
++        if (!weft.state.TurnState.now().skipPull) { // Weft - state
+             movedItem = callPullMoveEvent(hopper, container, movedItem);
+             if (movedItem == null) { // cancelled
+                 origItemStack.setCount(originalItemCount);
+@@ -289,9 +_,10 @@
+                 origItemStack.setCount(originalItemCount - movedItemCount + remainingItemCount);
+             }
+ 
+-            ignoreBlockEntityUpdates = true;
++            final weft.state.TurnState turn = weft.state.TurnState.now(); // Weft - state
++            turn.ignoreBlockEntityUpdates = true; // Weft - state
+             container.setItem(i, origItemStack);
+-            ignoreBlockEntityUpdates = false;
++            turn.ignoreBlockEntityUpdates = false; // Weft - state
+             container.setChanged();
+             return true;
+         }
+@@ -315,7 +_,7 @@
+         );
+         final boolean result = event.callEvent();
+         if (!event.calledGetItem && !event.calledSetItem) {
+-            skipPushModeEventFire = true;
++            weft.state.TurnState.now().skipPush = true; // Weft - state
+         }
+         if (!result) {
+             applyCooldown(hopper);
+@@ -338,7 +_,7 @@
+         final io.papermc.paper.event.inventory.PaperInventoryMoveItemEvent event = new io.papermc.paper.event.inventory.PaperInventoryMoveItemEvent(sourceInventory, org.bukkit.craftbukkit.inventory.CraftItemStack.asCraftMirror(itemstack), destination, false);
+         final boolean result = event.callEvent();
+         if (!event.calledGetItem && !event.calledSetItem) {
+-            skipPullModeEventFire = true;
++            weft.state.TurnState.now().skipPull = true; // Weft - state
+         }
+         if (!result) {
+             applyCooldown(hopper);
+@@ -490,6 +_,7 @@
+                     return ints;
+                 } else {
+                     int[] ints1 = createFlatSlots(containerSize);
++                    java.lang.invoke.VarHandle.releaseFence(); // Weft - state - another thread may read it at once
+                     CACHED_SLOTS[containerSize] = ints1;
+                     return ints1;
+                 }
+@@ -529,7 +_,7 @@
+         Container sourceContainer = getSourceContainer(level, hopper, blockPos, blockState);
+         if (sourceContainer != null) {
+             Direction direction = Direction.DOWN;
+-            skipPullModeEventFire = skipHopperEvents; // Paper - Perf: Optimize Hoppers
++            weft.state.TurnState.now().skipPull = level.weft$skipHopperEvents; // Paper - Perf: Optimize Hoppers // Weft - state
+ 
+             for (int i : getSlots(sourceContainer, direction)) {
+                 if (tryTakeInItemFromSlot(hopper, sourceContainer, i, direction, level)) { // Spigot
+@@ -678,9 +_,10 @@
+                     stack = stack.split(destination.getMaxStackSize());
+                 }
+                 // Spigot end
+-                ignoreBlockEntityUpdates = true; // Paper - Perf: Optimize Hoppers
++                final weft.state.TurnState turn = weft.state.TurnState.now(); // Weft - state
++                turn.ignoreBlockEntityUpdates = true; // Paper - Perf: Optimize Hoppers // Weft - state
+                 destination.setItem(slot, stack);
+-                ignoreBlockEntityUpdates = false; // Paper - Perf: Optimize Hoppers
++                turn.ignoreBlockEntityUpdates = false; // Paper - Perf: Optimize Hoppers // Weft - state
+                 stack = leftover; // Paper - Make hoppers respect inventory max stack size
+                 flag = true;
+             } else if (canMergeItems(item, stack)) {
+@@ -732,6 +_,7 @@
+         // CraftBukkit start
+         BlockPos searchPosition = pos.relative(blockEntity.facing);
+         Container inventory = getContainerAt(level, searchPosition);
++        if (weft.world.SilentEvents.skipHopperSearch(inventory)) return inventory; // Weft - no event without listeners
+ 
+         org.bukkit.craftbukkit.block.CraftBlock hopper = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos);
+         org.bukkit.craftbukkit.block.CraftBlock searchBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, searchPosition);
+@@ -748,6 +_,7 @@
+     private static Container getSourceContainer(Level level, Hopper hopper, BlockPos pos, BlockState state) {
+         // CraftBukkit start
+         final Container inventory = HopperBlockEntity.getContainerAt(level, pos, state, hopper.getLevelX(), hopper.getLevelY() + 1.0D, hopper.getLevelZ());
++        if (weft.world.SilentEvents.skipHopperSearch(inventory)) return inventory; // Weft - no event without listeners
+ 
+         final BlockPos blockPosition = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY(), hopper.getLevelZ());
+         org.bukkit.craftbukkit.block.CraftBlock hopperBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, blockPosition);

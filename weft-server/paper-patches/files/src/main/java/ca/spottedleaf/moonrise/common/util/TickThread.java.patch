@@ -1,0 +1,30 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
+@@ -15,6 +_,8 @@
+ 
+     private static final Logger LOGGER = LoggerFactory.getLogger(TickThread.class);
+ 
++    public weft.state.TurnState weft$turnState = new weft.state.TurnState(); // Weft - state - only this thread looks at it. The server thread borrows that of the thread it runs a listener for
++
+     private static String getThreadContext() {
+         return "thread=" + Thread.currentThread().getName();
+     }
+@@ -93,6 +_,9 @@
+         }
+     }
+ 
++    /** In which area this thread is, in whose turn, and what it has for itself. Never null. Only for this thread. */
++    public final weft.area.Here weft$here = new weft.area.Here(this); // Weft - areas
++
+     public final int id; /* We don't override getId as the spec requires that it be unique (with respect to all other threads) */
+ 
+     private static final AtomicInteger ID_GENERATOR = new AtomicInteger();
+@@ -119,7 +_,7 @@
+     }
+ 
+     public static boolean isTickThread() {
+-        return Thread.currentThread() instanceof TickThread;
++        return Thread.currentThread() instanceof TickThread thread && thread.weft$here.isTicking(); // Weft - areas - not a thread that only helps with a loop
+     }
+ 
+     public static boolean isShutdownThread() {

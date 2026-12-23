@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/inventory/MerchantMenu.java
++++ b/net/minecraft/world/inventory/MerchantMenu.java
+@@ -26,6 +_,12 @@
+     private static final int BUYSLOT_X = 220;
+     private static final int ROW_Y = 37;
+     private final Merchant trader;
++
++    // Weft start - areas
++    public final Merchant weft$trader() {
++        return this.trader;
++    }
++    // Weft end - areas
+     private final MerchantContainer tradeContainer;
+     private int merchantLevel;
+     private boolean showProgressBar;

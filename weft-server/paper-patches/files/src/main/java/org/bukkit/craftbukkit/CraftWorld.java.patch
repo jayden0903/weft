@@ -1,0 +1,36 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -176,6 +_,7 @@
+     @Override
+     public void setVoidDamageEnabled(final boolean enabled) {
+         this.voidDamageEnabled = enabled;
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+ 
+     @Override
+@@ -196,6 +_,7 @@
+     @Override
+     public void setVoidDamageMinBuildHeightOffset(double minBuildHeightOffset) {
+         this.voidDamageMinBuildHeightOffset = minBuildHeightOffset;
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+     // Paper end - void damage configuration
+ 
+@@ -213,6 +_,17 @@
+ 
+     @Override
+     public int getTileEntityCount() {
++        // Weft start - block entity count
++        final int weftCount = weft.world.BlockEntityCount.of(this.world);
++        if (weftCount >= 0) {
++            return weftCount;
++        }
++        // Weft end - block entity count
++        return this.weft$tileEntityCount();
++    }
++
++    /** Paper's way. */
++    public int weft$tileEntityCount() {
+         // We don't use the full world tile entity list, so we must iterate chunks
+         int size = 0;
+         for (ChunkHolder playerchunk : ca.spottedleaf.moonrise.common.PlatformHooks.get().getVisibleChunkHolders(this.world)) {

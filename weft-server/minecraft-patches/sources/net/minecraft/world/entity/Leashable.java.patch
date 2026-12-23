@@ -1,0 +1,18 @@
+--- a/net/minecraft/world/entity/Leashable.java
++++ b/net/minecraft/world/entity/Leashable.java
+@@ -160,6 +_,7 @@
+         }
+ 
+         if (leashData != null && leashData.leashHolder != null) {
++            weft.area.Gate.looksAt(leashData.leashHolder); // Weft - areas
+             if (!entity.isAlive() || !leashData.leashHolder.isAlive()) {
+                 // Paper start - Expand EntityUnleashEvent
+                 final org.bukkit.event.entity.EntityUnleashEvent event = new org.bukkit.event.entity.EntityUnleashEvent(
+@@ -238,6 +_,7 @@
+     }
+ 
+     private static <E extends Entity & Leashable> void setLeashedTo(E entity, Entity leashHolder, boolean broadcastPacket) {
++        weft.area.Gate.changes(entity, weft.area.Cause.LEASH); // Weft - areas
+         Leashable.LeashData leashData = entity.getLeashData();
+         if (leashData == null) {
+             leashData = new Leashable.LeashData(leashHolder);

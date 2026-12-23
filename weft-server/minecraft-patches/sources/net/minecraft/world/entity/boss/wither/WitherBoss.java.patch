@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/boss/wither/WitherBoss.java
++++ b/net/minecraft/world/entity/boss/wither/WitherBoss.java
+@@ -499,6 +_,7 @@
+             if (directEntity != null && directEntity.getType().is(EntityTypeTags.WITHER_FRIENDS)) {
+                 return false;
+             } else {
++                weft.area.Gate.writes(this, weft.area.Cause.DAMAGE); // Weft - areas
+                 if (this.destroyBlocksTick <= 0) {
+                     this.destroyBlocksTick = 20;
+                 }

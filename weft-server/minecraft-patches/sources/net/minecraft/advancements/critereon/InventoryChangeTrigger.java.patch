@@ -1,0 +1,49 @@
+--- a/net/minecraft/advancements/critereon/InventoryChangeTrigger.java
++++ b/net/minecraft/advancements/critereon/InventoryChangeTrigger.java
+@@ -23,6 +_,14 @@
+     }
+ 
+     public void trigger(ServerPlayer player, Inventory inventory, ItemStack stack) {
++        // Weft start - ask only criteria for this item
++        final weft.entity.ItemCriteria.Listeners weftAll = weft.entity.ItemCriteria.SWITCH.on()
++            && (Object) player.getAdvancements().criterionData.get(this) instanceof weft.entity.ItemCriteria.Listeners listeners ? listeners : null;
++        final List<net.minecraft.advancements.CriterionTrigger.Listener<InventoryChangeTrigger.TriggerInstance>> weftCandidates = weftAll == null ? null : weftAll.candidates(stack);
++        if (!weft.Weft.VERIFY && weftCandidates != null && weftCandidates.isEmpty() && inventory.getClass() == Inventory.class) {
++            return;
++        }
++        // Weft end - ask only criteria for this item
+         int i = 0;
+         int i1 = 0;
+         int i2 = 0;
+@@ -39,6 +_,16 @@
+             }
+         }
+ 
++        // Weft start - ask only criteria for this item
++        if (weftCandidates != null) {
++            final int full = i, empty = i1, occupied = i2;
++            final java.util.function.Predicate<InventoryChangeTrigger.TriggerInstance> test = instance -> instance.matches(inventory, stack, full, empty, occupied);
++            final List<net.minecraft.advancements.CriterionTrigger.Listener<InventoryChangeTrigger.TriggerInstance>> weftMatching = weftAll.matching(weftCandidates, test);
++            if (weft.Weft.VERIFY) weftAll.verify(weftMatching, test);
++            this.weft$trigger(player, test, weftMatching);
++            return;
++        }
++        // Weft end - ask only criteria for this item
+         this.trigger(player, inventory, stack, i, i1, i2);
+     }
+ 
+@@ -59,6 +_,14 @@
+                 )
+                 .apply(instance, InventoryChangeTrigger.TriggerInstance::new)
+         );
++
++        // Weft start - ask only criteria for this item
++        /** Every player who joins puts more than a thousand of these into a set, and the advancement next to it is hashed too. The full hash goes through nine objects. */
++        @Override
++        public int hashCode() {
++            return this.items.size();
++        }
++        // Weft end - ask only criteria for this item
+ 
+         public static Criterion<InventoryChangeTrigger.TriggerInstance> hasItems(ItemPredicate.Builder... items) {
+             return hasItems(Stream.of(items).map(ItemPredicate.Builder::build).toArray(ItemPredicate[]::new));

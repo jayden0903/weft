@@ -1,0 +1,37 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ThreadedTicketLevelPropagator.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ThreadedTicketLevelPropagator.java
+@@ -164,7 +_,7 @@
+ 
+         final int coordinateOffset = propagator.coordinateOffset;
+ 
+-        final ReentrantAreaLock.Node ticketNode = ticketLock == null ? null : ticketLock.lock(rad1MinX, rad1MinZ, rad1MaxX, rad1MaxZ);
++        final ReentrantAreaLock.Node ticketNode = ticketLock == null ? null : weft.lane.Locks.lock(ticketLock, rad1MinX, rad1MinZ, rad1MaxX, rad1MaxZ); // Weft - lane
+         final boolean ret;
+         try {
+             // first, check if this update was stolen
+@@ -313,14 +_,14 @@
+                     final int maxScheduleRadius = getMaxSchedulingRadius();
+ 
+                     // allow the chunkholders to process ticket level updates without needing to acquire the schedule lock every time
+-                    final ReentrantAreaLock.Node schedulingNode = schedulingLock.lock(
++                    final ReentrantAreaLock.Node schedulingNode = weft.lane.Locks.lock(schedulingLock, // Weft - lane
+                         rad1MinX - maxScheduleRadius, rad1MinZ - maxScheduleRadius,
+                         rad1MaxX + maxScheduleRadius, rad1MaxZ + maxScheduleRadius
+                     );
+                     try {
+                         this.processSchedulingUpdates(propagator.updatedPositions, scheduledTasks, changedFullStatus);
+                     } finally {
+-                        schedulingLock.unlock(schedulingNode);
++                        weft.lane.Locks.unlock(schedulingLock, schedulingNode); // Weft - lane
+                     }
+                 }
+ 
+@@ -328,7 +_,7 @@
+             }
+         } finally {
+             if (ticketLock != null) {
+-                ticketLock.unlock(ticketNode);
++                weft.lane.Locks.unlock(ticketLock, ticketNode); // Weft - lane
+             }
+         }
+ 

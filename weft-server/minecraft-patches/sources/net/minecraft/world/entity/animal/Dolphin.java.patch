@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/entity/animal/Dolphin.java
++++ b/net/minecraft/world/entity/animal/Dolphin.java
+@@ -495,6 +_,22 @@
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public double weft$playerRange() {
++            return this.player != null ? Double.POSITIVE_INFINITY : Math.sqrt(Dolphin.SWIM_WITH_PLAYER_TARGETING.weft$maxRangeSqr());
++        }
++
++        @Override
++        public int weft$ask() {
++            if (getServerLevel(this.dolphin).getNearestPlayer(Dolphin.SWIM_WITH_PLAYER_TARGETING, this.dolphin) != null) {
++                return weft.ai.GoalDraws.ASK;
++            }
++            this.player = null;
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             this.player = getServerLevel(this.dolphin).getNearestPlayer(Dolphin.SWIM_WITH_PLAYER_TARGETING, this.dolphin);

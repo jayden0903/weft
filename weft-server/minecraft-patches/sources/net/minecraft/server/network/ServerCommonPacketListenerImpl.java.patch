@@ -1,0 +1,33 @@
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -271,6 +_,13 @@
+         }
+     }
+ 
++    // Weft start - one task per player for tracker packets
++    /** Main thread: whether {@link #send} passes a packet on, but does not flush it. */
++    public final boolean weft$sendsWithoutFlush() {
++        return this.suspendFlushingOnServerThread && !this.processedDisconnect;
++    }
++    // Weft end - one task per player for tracker packets
++
+     public void suspendFlushing() {
+         this.suspendFlushingOnServerThread = true;
+     }
+@@ -334,6 +_,7 @@
+         if (this.processedDisconnect) {
+             return;
+         }
++        if (weft.area.Here.onAreaThread()) { weft.lane.Lane.call(weft.area.Here.now(), () -> this.disconnect(disconnectionDetails, cause)); return; } // Weft - lane - Waitable would wait for a queue that nobody reads now
+         if (!this.cserver.isPrimaryThread()) {
+             org.bukkit.craftbukkit.util.Waitable waitable = new org.bukkit.craftbukkit.util.Waitable() {
+                 @Override
+@@ -395,7 +_,7 @@
+     }
+ 
+     public void disconnectAsync(DisconnectionDetails disconnectionInfo, org.bukkit.event.player.PlayerKickEvent.Cause cause) {
+-        if (this.cserver.isPrimaryThread()) {
++        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) { // Weft - lane
+             this.disconnect(disconnectionInfo, cause);
+             return;
+         }

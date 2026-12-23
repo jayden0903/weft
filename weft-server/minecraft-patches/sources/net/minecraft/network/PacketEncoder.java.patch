@@ -1,0 +1,26 @@
+--- a/net/minecraft/network/PacketEncoder.java
++++ b/net/minecraft/network/PacketEncoder.java
+@@ -51,6 +_,23 @@
+         }
+     }
+ 
++    // Weft start - write the same bytes to several players, see weft.net.StockPipeline
++    public ProtocolInfo<T> weft$protocolInfo() {
++        return this.protocolInfo;
++    }
++
++    /** Whether somebody wants to know about every single packet. */
++    public boolean weft$reportsPackets() {
++        return LOGGER.isDebugEnabled();
++    }
++
++    /** What {@link #encode} writes for a packet that does not contain text, because text depends on the player's language. */
++    @SuppressWarnings("unchecked")
++    public void weft$encode(Packet<?> packet, ByteBuf into) {
++        this.protocolInfo.codec().encode(into, (Packet<T>)packet);
++    }
++    // Weft end - write the same bytes to several players
++
+     // Paper start
+     // packet size is encoded into 3-byte varint
+     private static final int MAX_FINAL_PACKET_SIZE = (1 << 21) - 1;

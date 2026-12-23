@@ -1,0 +1,32 @@
+--- a/net/minecraft/core/dispenser/DefaultDispenseItemBehavior.java
++++ b/net/minecraft/core/dispenser/DefaultDispenseItemBehavior.java
+@@ -11,7 +_,6 @@
+     private static final int DEFAULT_ACCURACY = 6;
+ 
+     // CraftBukkit start
+-    private Direction direction; // Paper - cache facing direction
+     private boolean dropper;
+ 
+     public DefaultDispenseItemBehavior(boolean dropper) {
+@@ -23,10 +_,10 @@
+ 
+     @Override
+     public final ItemStack dispense(BlockSource blockSource, ItemStack item) {
+-        this.direction = blockSource.state().getValue(DispenserBlock.FACING); // Paper - cache facing direction
++        final Direction direction = blockSource.state().getValue(DispenserBlock.FACING); // Paper - cache facing direction // Weft - state - was a field
+         ItemStack itemStack = this.execute(blockSource, item);
+         this.playSound(blockSource);
+-        this.playAnimation(blockSource, this.direction); // Paper - cache facing direction
++        this.playAnimation(blockSource, direction); // Paper - cache facing direction
+         return itemStack;
+     }
+ 
+@@ -35,7 +_,7 @@
+         Position dispensePosition = DispenserBlock.getDispensePosition(blockSource);
+         ItemStack itemStack = item.split(1);
+         // CraftBukkit start
+-        if (!DefaultDispenseItemBehavior.spawnItem(blockSource.level(), itemStack, 6, this.direction, dispensePosition, blockSource, this.dropper)) {
++        if (!DefaultDispenseItemBehavior.spawnItem(blockSource.level(), itemStack, 6, blockSource.state().getValue(DispenserBlock.FACING), dispensePosition, blockSource, this.dropper)) {
+             item.grow(1);
+         }
+         // CraftBukkit end

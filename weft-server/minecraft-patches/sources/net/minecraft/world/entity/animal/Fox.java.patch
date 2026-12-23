@@ -1,0 +1,213 @@
+--- a/net/minecraft/world/entity/animal/Fox.java
++++ b/net/minecraft/world/entity/animal/Fox.java
+@@ -745,11 +_,27 @@
+             super(Fox.this, targetType, 10, mustSee, mustReach, selector);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$findAttacker();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (this.randomInterval > 0 && this.mob.getRandom().nextInt(this.randomInterval) != 0) {
+                 return false;
+             } else {
++                return this.weft$findAttacker(); // Weft - goal draws
++            }
++        }
++
++        // Weft start - goal draws
++        private boolean weft$findAttacker() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            {
++                // Weft end - goal draws
+                 ServerLevel serverLevel = getServerLevel(Fox.this.level());
+ 
+                 for (UUID uuid : Fox.this.getTrustedUUIDs()) {
+@@ -930,6 +_,13 @@
+             return this.tryTicks % 100 == 0;
+         }
+ 
++        // Weft start - block search
++        @Override
++        protected long weft$wantedBlocks() {
++            return weft.ai.SectionInterest.BERRIES;
++        }
++        // Weft end - block search
++
+         @Override
+         protected boolean isValidTarget(LevelReader level, BlockPos pos) {
+             BlockState blockState = level.getBlockState(pos);
+@@ -986,6 +_,13 @@
+             Fox.this.level().gameEvent(GameEvent.BLOCK_CHANGE, this.blockPos, GameEvent.Context.of(Fox.this));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return !Fox.this.isSleeping() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return !Fox.this.isSleeping() && super.canUse();
+@@ -1055,6 +_,13 @@
+             super(mob, lookAtType, lookDistance);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return super.weft$canUseAfterDraw() && !Fox.this.isFaceplanted() && !Fox.this.isInterested();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return super.canUse() && !Fox.this.isFaceplanted() && !Fox.this.isInterested();
+@@ -1104,6 +_,13 @@
+             super.start();
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return !Fox.this.isSitting() && !Fox.this.isSleeping() && !Fox.this.isCrouching() && !Fox.this.isFaceplanted() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return !Fox.this.isSitting() && !Fox.this.isSleeping() && !Fox.this.isCrouching() && !Fox.this.isFaceplanted() && super.canUse();
+@@ -1236,6 +_,19 @@
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Fox.this.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty() && Fox.this.getTarget() == null && Fox.this.getLastHurtByMob() == null
++                && Fox.this.canMove() && Fox.this.getRandom().nextInt(reducedTickDelay(10)) == 0 ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$findItem();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (!Fox.this.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty()) {
+@@ -1247,6 +_,15 @@
+             } else if (Fox.this.getRandom().nextInt(reducedTickDelay(10)) != 0) {
+                 return false;
+             } else {
++                return this.weft$findItem(); // Weft - goal draws
++            }
++        }
++
++        // Weft start - goal draws
++        private boolean weft$findItem() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            {
++                // Weft end - goal draws
+                 List<ItemEntity> entitiesOfClass = Fox.this.level()
+                     .getEntitiesOfClass(ItemEntity.class, Fox.this.getBoundingBox().inflate(8.0, 8.0, 8.0), Fox.ALLOWED_ITEMS);
+                 return !entitiesOfClass.isEmpty() && Fox.this.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty();
+@@ -1284,6 +_,13 @@
+             super.start();
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return super.weft$canUseAfterDraw() && this.canFoxMove();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return super.canUse() && this.canFoxMove();
+@@ -1309,11 +_,30 @@
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return Fox.this.getLastHurtByMob() == null && Fox.this.getRandom().nextFloat() < 0.02F ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$isUndisturbed();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return Fox.this.getLastHurtByMob() == null
+                 && Fox.this.getRandom().nextFloat() < 0.02F
+-                && !Fox.this.isSleeping()
++                && this.weft$isUndisturbed(); // Weft - goal draws
++        }
++
++        // Weft start - goal draws
++        private boolean weft$isUndisturbed() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            return !Fox.this.isSleeping()
++                // Weft end - goal draws
+                 && Fox.this.getTarget() == null
+                 && Fox.this.getNavigation().isDone()
+                 && !this.alertable()
+@@ -1366,6 +_,20 @@
+             super(Fox.this, speedModifier);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            if (Fox.this.isSleeping() || this.mob.getTarget() != null) {
++                return weft.ai.GoalDraws.REFUSES;
++            }
++            if (this.interval <= 0 || Fox.this.level().isThundering() && Fox.this.level().canSeeSky(this.mob.blockPosition())) {
++                return weft.ai.GoalDraws.ASK;
++            }
++            this.interval--;
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (!Fox.this.isSleeping() && this.mob.getTarget() == null) {
+@@ -1401,6 +_,23 @@
+         public SleepGoal() {
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK, Goal.Flag.JUMP));
+         }
++
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            if (Fox.this.xxa != 0.0F || Fox.this.yya != 0.0F || Fox.this.zza != 0.0F) {
++                return weft.ai.GoalDraws.REFUSES;
++            }
++            if (Fox.this.isSleeping()) {
++                return weft.ai.GoalDraws.ASK;
++            }
++            if (this.countdown > 0) {
++                this.countdown--;
++                return weft.ai.GoalDraws.REFUSES;
++            }
++            return Fox.this.level().isDay() ? weft.ai.GoalDraws.ASK : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
+ 
+         @Override
+         public boolean canUse() {

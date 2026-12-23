@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/entity/ai/attributes/AttributeMap.java
++++ b/net/minecraft/world/entity/ai/attributes/AttributeMap.java
+@@ -28,7 +_,16 @@
+         this.supplier = supplier;
+     }
+ 
++    // Weft start - attribute values
++    /** The entity that counts the changes of all values and modifiers, as long as it is in a level. */
++    @Nullable
++    public net.minecraft.world.entity.LivingEntity weft$owner;
++    /** An attribute of a plugin does not report its changes. */
++    public boolean weft$silent;
++    // Weft end - attribute values
++
+     private void onAttributeModified(AttributeInstance instance) {
++        if (this.weft$owner != null) ++this.weft$owner.weft$attributeChanges; // Weft - attribute values
+         this.attributesToUpdate.add(instance);
+         if (instance.getAttribute().value().isClientSyncable()) {
+             this.attributesToSync.add(instance);
+@@ -167,6 +_,10 @@
+     public void registerAttribute(Holder<Attribute> attributeBase) {
+         AttributeInstance attributeModifiable = new AttributeInstance(attributeBase, AttributeInstance::getAttribute);
+         attributes.put(attributeBase, attributeModifiable);
++        // Weft start - attribute values
++        this.weft$silent = true;
++        if (this.weft$owner != null) this.weft$owner.weft$countAttributeChanges(false);
++        // Weft end - attribute values
+     }
+     // Paper - end - living entity allow attribute registration
+ 

@@ -1,0 +1,21 @@
+--- a/net/minecraft/util/ClassTreeIdRegistry.java
++++ b/net/minecraft/util/ClassTreeIdRegistry.java
+@@ -8,7 +_,8 @@
+     public static final int NO_ID_VALUE = -1;
+     private final Object2IntMap<Class<?>> classToLastIdCache = Util.make(new Object2IntOpenHashMap<>(), map -> map.defaultReturnValue(-1));
+ 
+-    public int getLastIdFor(Class<?> clazz) {
++    // Weft - state - synchronized: the class of an entity adds its fields when the first one is made, in whatever area that is
++    public synchronized int getLastIdFor(Class<?> clazz) {
+         int _int = this.classToLastIdCache.getInt(clazz);
+         if (_int != -1) {
+             return _int;
+@@ -30,7 +_,7 @@
+         return this.getLastIdFor(clazz) + 1;
+     }
+ 
+-    public int define(Class<?> clazz) {
++    public synchronized int define(Class<?> clazz) {
+         int lastIdFor = this.getLastIdFor(clazz);
+         int i = lastIdFor == -1 ? 0 : lastIdFor + 1;
+         this.classToLastIdCache.put(clazz, i);

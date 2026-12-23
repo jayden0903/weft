@@ -1,0 +1,17 @@
+--- a/src/main/java/io/papermc/paper/configuration/type/DespawnRange.java
++++ b/src/main/java/io/papermc/paper/configuration/type/DespawnRange.java
+@@ -63,6 +_,14 @@
+         }
+     }
+ 
++    // Weft start - distance clock
++    /** {@link #shouldDespawn} is {@code distance > radius} if the limit is the same in all directions, NaN if not. */
++    public double weft$radius(final Shape shape) {
++        return shape == Shape.ELLIPSOID && this.preComputedHorizontalLimitSquaredOverVerticalLimitSquared == 1.0
++            ? Math.sqrt(this.preComputedHorizontalLimitSquared) : Double.NaN;
++    }
++    // Weft end - distance clock
++
+     public boolean wasDefinedViaLongSyntax() {
+         return this.wasDefinedViaLongSyntax;
+     }

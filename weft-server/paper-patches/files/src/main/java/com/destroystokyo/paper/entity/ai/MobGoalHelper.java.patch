@@ -1,0 +1,11 @@
+--- a/src/main/java/com/destroystokyo/paper/entity/ai/MobGoalHelper.java
++++ b/src/main/java/com/destroystokyo/paper/entity/ai/MobGoalHelper.java
+@@ -128,7 +_,7 @@
+ public class MobGoalHelper {
+ 
+     private static final BiMap<String, String> deobfuscationMap = HashBiMap.create();
+-    private static final Map<Class<? extends Goal>, Class<? extends Mob>> entityClassCache = new HashMap<>();
++    private static final Map<Class<? extends Goal>, Class<? extends Mob>> entityClassCache = new java.util.concurrent.ConcurrentHashMap<>(); // Weft - state
+     private static final Map<Class<? extends net.minecraft.world.entity.Mob>, Class<? extends Mob>> bukkitMap = new HashMap<>();
+ 
+     static final Set<String> ignored = new HashSet<>();

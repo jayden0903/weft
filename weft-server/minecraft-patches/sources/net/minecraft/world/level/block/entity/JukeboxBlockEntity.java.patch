@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/block/entity/JukeboxBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/JukeboxBlockEntity.java
+@@ -98,6 +_,13 @@
+         }
+     }
+ 
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return !this.jukeboxSongPlayer.isPlaying();
++    }
++    // Weft end - skip idle block entities
++
+     public static void tick(Level level, BlockPos pos, BlockState state, JukeboxBlockEntity jukebox) {
+         jukebox.jukeboxSongPlayer.tick(level, state);
+     }

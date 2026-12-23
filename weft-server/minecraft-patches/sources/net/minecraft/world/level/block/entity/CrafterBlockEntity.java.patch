@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/block/entity/CrafterBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/CrafterBlockEntity.java
+@@ -269,6 +_,13 @@
+         return this.containerData.get(9) == 1;
+     }
+ 
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return this.craftingTicksRemaining <= 0;
++    }
++    // Weft end - skip idle block entities
++
+     public static void serverTick(Level level, BlockPos pos, BlockState state, CrafterBlockEntity crafter) {
+         int i = crafter.craftingTicksRemaining - 1;
+         if (i >= 0) {

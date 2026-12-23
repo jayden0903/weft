@@ -1,0 +1,72 @@
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+@@ -25,7 +_,7 @@
+ public class ClientboundLevelChunkPacketData {
+     private static final int TWO_MEGABYTES = 2097152;
+     private final CompoundTag heightmaps;
+-    private final byte[] buffer;
++    private byte[] buffer; // Weft - share chunk data between players - not final
+     private final List<ClientboundLevelChunkPacketData.BlockEntityInfo> blockEntitiesData;
+     // Paper start - Handle oversized block entities in chunks
+     private final java.util.List<net.minecraft.network.protocol.Packet<?>> extraPackets = new java.util.ArrayList<>();
+@@ -42,6 +_,13 @@
+         this(levelChunk, null);
+     }
+     public ClientboundLevelChunkPacketData(LevelChunk levelChunk, io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo) {
++        // Weft start - share chunk data between players
++        this(levelChunk, chunkPacketInfo, null);
++    }
++
++    /** @param sharedBuffer what {@link #weft$blockData} returned for the chunk as it is now, or null */
++    ClientboundLevelChunkPacketData(LevelChunk levelChunk, io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo, @Nullable byte[] sharedBuffer) {
++        // Weft end - share chunk data between players
+         // Paper end
+         this.heightmaps = new CompoundTag();
+ 
+@@ -51,12 +_,14 @@
+             }
+         }
+ 
++        if (sharedBuffer != null) { this.buffer = sharedBuffer; } else { // Weft - share chunk data between players
+         this.buffer = new byte[calculateChunkSize(levelChunk)];
+         // Paper start - Anti-Xray - Add chunk packet info
+         if (chunkPacketInfo != null) {
+             chunkPacketInfo.setBuffer(this.buffer);
+         }
+         extractChunkData(new FriendlyByteBuf(this.getWriteBuffer()), levelChunk, chunkPacketInfo);
++        } // Weft - share chunk data between players
+         this.blockEntitiesData = Lists.newArrayList();
+         int totalTileEntities = 0; // Paper - Handle oversized block entities in chunks
+ 
+@@ -73,6 +_,31 @@
+             this.blockEntitiesData.add(ClientboundLevelChunkPacketData.BlockEntityInfo.create(entryx.getValue()));
+         }
+     }
++
++    // Weft start - share chunk data between players
++    private ClientboundLevelChunkPacketData(CompoundTag heightmaps, byte[] buffer) {
++        this.heightmaps = heightmaps;
++        this.buffer = buffer;
++        this.blockEntitiesData = Lists.newArrayList();
++    }
++
++    /** The blocks and biomes of a chunk as they go into a packet. */
++    public static byte[] weft$blockData(LevelChunk chunk) {
++        byte[] data = new byte[calculateChunkSize(chunk)];
++        extractChunkData(new FriendlyByteBuf(Unpooled.wrappedBuffer(data).writerIndex(0)), chunk, null);
++        return data;
++    }
++
++    ClientboundLevelChunkPacketData weft$copyWith(java.util.Map<Heightmap.Types, long[]> heightmaps) {
++        CompoundTag tag = new CompoundTag();
++        heightmaps.forEach((type, data) -> tag.put(type.getSerializationKey(), new LongArrayTag(data)));
++        return new ClientboundLevelChunkPacketData(tag, this.buffer);
++    }
++
++    void weft$unshare() {
++        this.buffer = this.buffer.clone();
++    }
++    // Weft end - share chunk data between players
+ 
+     public ClientboundLevelChunkPacketData(RegistryFriendlyByteBuf buffer, int x, int z) {
+         this.heightmaps = buffer.readNbt();

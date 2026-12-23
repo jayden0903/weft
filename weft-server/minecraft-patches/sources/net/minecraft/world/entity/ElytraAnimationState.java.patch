@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/entity/ElytraAnimationState.java
++++ b/net/minecraft/world/entity/ElytraAnimationState.java
+@@ -18,6 +_,19 @@
+         this.entity = entity;
+     }
+ 
++    // Weft start - animations
++    /** Whether a tick of an entity that neither flies nor crouches changes nothing. */
++    boolean weft$rests() {
++        return this.rotXOld == this.rotX && this.rotYOld == this.rotY && this.rotZOld == this.rotZ
++            && this.rotX + (DEFAULT_X_ROT - this.rotX) * 0.3F == this.rotX && this.rotY + (0.0F - this.rotY) * 0.3F == this.rotY
++            && this.rotZ + (DEFAULT_Z_ROT - this.rotZ) * 0.3F == this.rotZ;
++    }
++
++    String weft$values() {
++        return this.rotXOld + " " + this.rotX + " " + this.rotYOld + " " + this.rotY + " " + this.rotZOld + " " + this.rotZ;
++    }
++    // Weft end - animations
++
+     public void tick() {
+         this.rotXOld = this.rotX;
+         this.rotYOld = this.rotY;

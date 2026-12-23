@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/animal/axolotl/Axolotl.java
++++ b/net/minecraft/world/entity/animal/axolotl/Axolotl.java
+@@ -269,6 +_,7 @@
+     @Override
+     public void setFromBucket(boolean fromBucket) {
+         this.entityData.set(FROM_BUCKET, fromBucket);
++        weft.spawn.MobLedger.changed(this); // Weft - mob ledger
+     }
+ 
+     @Nullable

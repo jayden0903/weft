@@ -1,0 +1,47 @@
+--- a/net/minecraft/world/entity/ai/goal/StrollThroughVillageGoal.java
++++ b/net/minecraft/world/entity/ai/goal/StrollThroughVillageGoal.java
+@@ -34,17 +_,33 @@
+         } else if (this.mob.getRandom().nextInt(this.interval) != 0) {
+             return false;
+         } else {
+-            ServerLevel serverLevel = (ServerLevel)this.mob.level();
+-            BlockPos blockPos = this.mob.blockPosition();
+-            if (!serverLevel.isCloseToVillage(blockPos, 6)) {
+-                return false;
+-            } else {
+-                Vec3 pos = LandRandomPos.getPos(this.mob, 15, 7, pos1 -> -serverLevel.sectionsToVillage(SectionPos.of(pos1)));
+-                this.wantedPos = pos == null ? null : BlockPos.containing(pos);
+-                return this.wantedPos != null;
+-            }
+-        }
+-    }
++            return this.weft$findVillage(); // Weft - goal draws
++        }
++    }
++
++    // Weft start - goal draws
++    private boolean weft$findVillage() {
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++        ServerLevel serverLevel = (ServerLevel)this.mob.level();
++        BlockPos blockPos = this.mob.blockPosition();
++        if (!serverLevel.isCloseToVillage(blockPos, 6)) {
++            return false;
++        } else {
++            Vec3 pos = LandRandomPos.getPos(this.mob, 15, 7, pos1 -> -serverLevel.sectionsToVillage(SectionPos.of(pos1)));
++            this.wantedPos = pos == null ? null : BlockPos.containing(pos);
++            return this.wantedPos != null;
++        }
++    }
++
++    @Override
++    public boolean weft$canUseAfterDraw() {
++        return this.weft$findVillage();
++    }
++
++    public final int weft$bound() {
++        return this.interval;
++    }
++    // Weft end - goal draws
+ 
+     @Override
+     public boolean canContinueToUse() {

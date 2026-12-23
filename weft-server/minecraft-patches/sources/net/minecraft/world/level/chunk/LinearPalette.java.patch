@@ -1,0 +1,14 @@
+--- a/net/minecraft/world/level/chunk/LinearPalette.java
++++ b/net/minecraft/world/level/chunk/LinearPalette.java
+@@ -59,6 +_,11 @@
+         if (ix < this.values.length) {
+             this.values[ix] = state;
+             this.size++;
++            // Weft start - palette order
++            // Other threads read sections without a lock, above all the light engine. They must not see an index in the storage before
++            // the entry it stands for. Only a new entry needs that, so most changes of a block pay nothing.
++            java.lang.invoke.VarHandle.storeStoreFence();
++            // Weft end - palette order
+             return ix;
+         } else {
+             return this.resizeHandler.onResize(this.bits + 1, state);

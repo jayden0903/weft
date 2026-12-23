@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
++++ b/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
+@@ -20,6 +_,7 @@
+         List<LivingEntity> entitiesOfClass = level.getEntitiesOfClass(
+             LivingEntity.class, aabb, matchableEntity -> matchableEntity != entity && matchableEntity.isAlive()
+         );
++        if (weft.ai.AiSwitches.NEAREST_SORT.on() && entity.weft$classInfo.serverClass()) weft.ai.DistanceSort.sort(entitiesOfClass, entity); else // Weft - distance sort
+         entitiesOfClass.sort(Comparator.comparingDouble(entity::distanceToSqr));
+         Brain<?> brain = entity.getBrain();
+         brain.setMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES, entitiesOfClass);

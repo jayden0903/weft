@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/entity/monster/Strider.java
++++ b/net/minecraft/world/entity/monster/Strider.java
+@@ -505,6 +_,13 @@
+             return !this.strider.isInLava() && this.isValidTarget(this.strider.level(), this.blockPos);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return !this.strider.isInLava() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return !this.strider.isInLava() && super.canUse();
+@@ -514,6 +_,13 @@
+         public boolean shouldRecalculatePath() {
+             return this.tryTicks % 20 == 0;
+         }
++
++        // Weft start - block search
++        @Override
++        protected long weft$wantedBlocks() {
++            return weft.ai.SectionInterest.LAVA_BLOCK;
++        }
++        // Weft end - block search
+ 
+         @Override
+         protected boolean isValidTarget(LevelReader level, BlockPos pos) {

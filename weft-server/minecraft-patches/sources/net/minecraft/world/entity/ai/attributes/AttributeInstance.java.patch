@@ -1,0 +1,50 @@
+--- a/net/minecraft/world/entity/ai/attributes/AttributeInstance.java
++++ b/net/minecraft/world/entity/ai/attributes/AttributeInstance.java
+@@ -47,6 +_,7 @@
+ 
+     public void setBaseValue(double baseValue) {
+         if (baseValue != this.baseValue) {
++            weft.area.Gate.outside(weft.area.Cause.ATTRIBUTE); // Weft - areas
+             this.baseValue = baseValue;
+             this.setDirty();
+         }
+@@ -75,6 +_,7 @@
+     }
+ 
+     private void addModifier(AttributeModifier modifier) {
++        weft.area.Gate.outside(weft.area.Cause.ATTRIBUTE); // Weft - areas
+         AttributeModifier attributeModifier = this.modifierById.putIfAbsent(modifier.id(), modifier);
+         if (attributeModifier != null) {
+             throw new IllegalArgumentException("Modifier is already applied on this attribute!");
+@@ -85,6 +_,7 @@
+     }
+ 
+     public void addOrUpdateTransientModifier(AttributeModifier modifier) {
++        if (this.modifierById.get(modifier.id()) != modifier) weft.area.Gate.outside(weft.area.Cause.ATTRIBUTE); // Weft - areas
+         AttributeModifier attributeModifier = this.modifierById.put(modifier.id(), modifier);
+         if (modifier != attributeModifier) {
+             this.getModifiers(modifier.operation()).put(modifier.id(), modifier);
+@@ -123,6 +_,7 @@
+     }
+ 
+     public boolean removeModifier(ResourceLocation id) {
++        if (this.modifierById.get(id) != null) weft.area.Gate.outside(weft.area.Cause.ATTRIBUTE); // Weft - areas
+         AttributeModifier attributeModifier = this.modifierById.remove(id);
+         if (attributeModifier == null) {
+             return false;
+@@ -174,6 +_,7 @@
+     }
+ 
+     public void replaceFrom(AttributeInstance instance) {
++        weft.area.Gate.outside(weft.area.Cause.ATTRIBUTE); // Weft - areas
+         this.baseValue = instance.baseValue;
+         this.modifierById.clear();
+         this.modifierById.putAll(instance.modifierById);
+@@ -206,6 +_,7 @@
+     }
+ 
+     public void load(CompoundTag nbt) {
++        weft.area.Gate.outside(weft.area.Cause.ATTRIBUTE); // Weft - areas
+         this.baseValue = nbt.getDouble("base");
+         if (nbt.contains("modifiers", 9)) {
+             ListTag list = nbt.getList("modifiers", 10);

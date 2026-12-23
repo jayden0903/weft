@@ -1,0 +1,16 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLightTask.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLightTask.java
+@@ -159,6 +_,13 @@
+                     this.lightEngine.lightChunk(task.fromChunk, emptySections);
+                     task.fromChunk.setLightCorrect(true);
+                 }
++                // Weft start - cell masks - every chunk comes through here once its blocks are final and before the main thread has it
++                if (weft.world.CellMasks.PRELOAD.enabled()) {
++                    for (final net.minecraft.world.level.chunk.LevelChunkSection section : task.fromChunk.getSections()) {
++                        section.weft$fluidCells(); // computes both masks
++                    }
++                }
++                // Weft end - cell masks
+                 // we need to advance status
+                 if (task.fromChunk instanceof ProtoChunk chunk && chunk.getPersistedStatus() == ChunkStatus.LIGHT.getParent()) {
+                     chunk.setPersistedStatus(ChunkStatus.LIGHT);

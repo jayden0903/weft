@@ -1,0 +1,81 @@
+--- a/net/minecraft/world/entity/vehicle/AbstractMinecart.java
++++ b/net/minecraft/world/entity/vehicle/AbstractMinecart.java
+@@ -85,6 +_,16 @@
+     public Double maxSpeed;
+     public net.kyori.adventure.util.TriState frictionState = net.kyori.adventure.util.TriState.NOT_SET; // Paper - Friction API
+     // CraftBukkit end
++    // Weft start - carts at rest - what the last turn found if it changed nothing, see weft.entity.CartRest
++    @Nullable public Vec3 weft$restMovement; // null if it did change something
++    public int weft$restGate;
++    public float weft$restYaw;
++    public boolean weft$restOnGround;
++    public int weft$restX;
++    public int weft$restY;
++    public int weft$restZ;
++    public int weft$restCells;
++    // Weft end - carts at rest
+ 
+     protected AbstractMinecart(EntityType<?> entityType, Level level) {
+         super(entityType, level);
+@@ -258,6 +_,29 @@
+ 
+     @Override
+     public void tick() {
++        // Weft start - carts at rest
++        if (weft.entity.CartRest.isAtRest(this)) {
++            if (!weft.Weft.VERIFY) return;
++            weft.entity.TurnCheck.changesNothing("cart.rest", this, this::weft$tick);
++            return;
++        }
++        final long weftObserved = weft.entity.CartRest.observe(this);
++        if (weftObserved == 0L) {
++            this.weft$tick();
++            return;
++        }
++        final Vec3 weftPosition = this.position();
++        final net.minecraft.world.phys.AABB weftBox = this.getBoundingBox();
++        final Vec3 weftMovement = this.getDeltaMovement();
++        final float weftYaw = this.getYRot();
++        final float weftPitch = this.getXRot();
++        final float weftMoveDist = this.moveDist;
++        this.weft$tick();
++        if (this.derailedY <= 1.0) weft.entity.CartRest.learn(this, weftObserved, weftPosition, weftBox, weftMovement, weftYaw, weftPitch, weftMoveDist);
++    }
++
++    private void weft$tick() {
++        // Weft end - carts at rest
+         // CraftBukkit start
+         double prevX = this.getX();
+         double prevY = this.getY();
+@@ -277,6 +_,7 @@
+         this.checkBelowWorld();
+         // this.handlePortal(); // CraftBukkit - handled in postTick
+         this.behavior.tick();
++        if (!weft.ai.AiSwitches.CART_EVENTS.on() || org.bukkit.event.vehicle.VehicleUpdateEvent.getHandlerList().getRegisteredListeners().length != 0 || org.bukkit.event.vehicle.VehicleMoveEvent.getHandlerList().getRegisteredListeners().length != 0) { // Weft - cart events - nobody sees the objects
+         // CraftBukkit start
+         org.bukkit.World bworld = this.level().getWorld();
+         org.bukkit.Location from = new org.bukkit.Location(bworld, prevX, prevY, prevZ, prevYaw, prevPitch);
+@@ -289,6 +_,7 @@
+             new org.bukkit.event.vehicle.VehicleMoveEvent(vehicle, from, to).callEvent();
+         }
+         // CraftBukkit end
++        } // Weft - cart events
+         this.updateInWaterStateAndDoFluidPushing();
+         if (this.isInLava()) {
+             this.lavaHurt();
+@@ -676,6 +_,7 @@
+     }
+ 
+     public void setFlyingVelocityMod(org.bukkit.util.Vector flying) {
++        this.weft$quiet = false; // Weft - carts at rest
+         this.flyingX = flying.getX();
+         this.flyingY = flying.getY();
+         this.flyingZ = flying.getZ();
+@@ -686,6 +_,7 @@
+     }
+ 
+     public void setDerailedVelocityMod(org.bukkit.util.Vector derailed) {
++        this.weft$quiet = false; // Weft - carts at rest
+         this.derailedX = derailed.getX();
+         this.derailedY = derailed.getY();
+         this.derailedZ = derailed.getZ();

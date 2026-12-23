@@ -1,0 +1,83 @@
+--- a/net/minecraft/world/entity/ai/village/poi/PoiSection.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiSection.java
+@@ -2,7 +_,6 @@
+ 
+ import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.Maps;
+-import com.google.common.collect.Sets;
+ import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Codec;
+ import com.mojang.serialization.codecs.RecordCodecBuilder;
+@@ -25,11 +_,26 @@
+ 
+ public class PoiSection implements ca.spottedleaf.moonrise.patches.chunk_system.level.poi.ChunkSystemPoiSection { // Paper - rewrite chunk system
+     private static final Logger LOGGER = LogUtils.getLogger();
+-    private final Short2ObjectMap<PoiRecord> records = new Short2ObjectOpenHashMap<>();
+-    private final Map<Holder<PoiType>, Set<PoiRecord>> byType = Maps.newHashMap(); public final Map<Holder<PoiType>, Set<PoiRecord>> getData() { return this.byType; } // Paper - public accessor
++    private Short2ObjectOpenHashMap<PoiRecord> records = new Short2ObjectOpenHashMap<>(); // Weft - state - replaced while several threads tick, a search can reach the sections of another area
++    private Map<Holder<PoiType>, Set<PoiRecord>> byType = Maps.newHashMap(); public final Map<Holder<PoiType>, Set<PoiRecord>> getData() { return this.byType; } // Paper - public accessor
+     private final Runnable setDirty;
+     private boolean isValid;
+ 
++    // Weft start - state
++    /** The same types in the same order, each with its own set. */
++    private Map<Holder<PoiType>, Set<PoiRecord>> weft$copyOfTypes() {
++        final Map<Holder<PoiType>, Set<PoiRecord>> copy = new java.util.HashMap<>(weft.state.RecordSet.room(this.byType.size())); // as large as the original, no type is ever removed
++        this.byType.forEach((type, records) -> copy.put(type, weft.state.RecordSet.copy(records)));
++        return copy;
++    }
++
++    private void weft$replace(final Short2ObjectOpenHashMap<PoiRecord> records, final Map<Holder<PoiType>, Set<PoiRecord>> byType) {
++        java.lang.invoke.VarHandle.releaseFence();
++        this.records = records;
++        this.byType = byType;
++    }
++    // Weft end - state
++
+     // Paper start - rewrite chunk system
+     private final Optional<PoiSection> noAllocOptional = Optional.of((PoiSection)(Object)this);
+ 
+@@ -87,17 +_,31 @@
+             Util.logAndPauseIfInIde("POI data mismatch: already registered at " + pos);
+         }
+ 
+-        this.records.put(s, _record);
+-        this.byType.computeIfAbsent(poiType, holder -> Sets.newHashSet()).add(_record);
++        // Weft start - state
++        final boolean shared = weft.state.Shared.isShared();
++        final Short2ObjectOpenHashMap<PoiRecord> records = shared ? this.records.clone() : this.records;
++        final Map<Holder<PoiType>, Set<PoiRecord>> byType = shared ? this.weft$copyOfTypes() : this.byType;
++        records.put(s, _record);
++        byType.computeIfAbsent(poiType, holder -> new weft.state.RecordSet<>()).add(_record);
++        if (shared) this.weft$replace(records, byType);
++        // Weft end - state
+         return true;
+     }
+ 
+     public void remove(BlockPos pos) {
+-        PoiRecord poiRecord = this.records.remove(SectionPos.sectionRelativePos(pos));
++        // Weft start - state
++        final boolean shared = weft.state.Shared.isShared();
++        final Short2ObjectOpenHashMap<PoiRecord> records = shared ? this.records.clone() : this.records;
++        PoiRecord poiRecord = records.remove(SectionPos.sectionRelativePos(pos));
++        // Weft end - state
+         if (poiRecord == null) {
+             LOGGER.error("POI data mismatch: never registered at {}", pos);
+         } else {
+-            this.byType.get(poiRecord.getPoiType()).remove(poiRecord);
++            // Weft start - state
++            final Map<Holder<PoiType>, Set<PoiRecord>> byType = shared ? this.weft$copyOfTypes() : this.byType;
++            byType.get(poiRecord.getPoiType()).remove(poiRecord);
++            if (shared) this.weft$replace(records, byType);
++            // Weft end - state
+             LOGGER.debug("Removed POI of type {} @ {}", LogUtils.defer(poiRecord::getPoiType), LogUtils.defer(poiRecord::getPos));
+             this.setDirty.run();
+         }
+@@ -147,6 +_,7 @@
+     }
+ 
+     private void clear() {
++        if (weft.state.Shared.isShared()) { this.weft$replace(new Short2ObjectOpenHashMap<>(), Maps.newHashMap()); return; } // Weft - state
+         this.records.clear();
+         this.byType.clear();
+     }

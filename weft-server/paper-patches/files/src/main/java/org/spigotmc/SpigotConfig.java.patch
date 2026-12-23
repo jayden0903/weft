@@ -1,0 +1,10 @@
+--- a/src/main/java/org/spigotmc/SpigotConfig.java
++++ b/src/main/java/org/spigotmc/SpigotConfig.java
+@@ -70,6 +_,7 @@
+         SpigotConfig.version = SpigotConfig.getInt("config-version", 12);
+         SpigotConfig.set("config-version", 12);
+         SpigotConfig.readConfig(SpigotConfig.class, null);
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+ 
+     public static void registerCommands() {

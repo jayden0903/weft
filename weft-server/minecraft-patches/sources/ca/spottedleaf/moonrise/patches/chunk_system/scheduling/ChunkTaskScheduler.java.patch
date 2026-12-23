@@ -1,0 +1,104 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
+@@ -342,6 +_,26 @@
+         ((ChunkSystemMinecraftServer)this.world.getServer()).moonrise$setChunkSystemCrash(new RuntimeException("Chunk system crash propagated from unrecoverableChunkSystemFailure", reportedException));
+     }
+ 
++    // Weft start - mid-tick precheck
++    /**
++     * Main thread only. False proves that {@link #executeMainThreadTask()} would find nothing: the queue counts a task
++     * as scheduled before it can be polled and as executed after it ran or was cancelled, and it reads the executed count first.
++     */
++    public boolean weft$hasMainThreadTasks() {
++        return !this.mainThreadExecutor.hasNoScheduledTasks();
++    }
++
++    /** How many tasks have been given to {@link #executeMainThreadTask()} since the start. */
++    public long weft$scheduledMainThreadTasks() {
++        return this.mainThreadExecutor.getTotalTasksScheduled();
++    }
++
++    /** For verification only: whether the queue itself has a task, whatever its counters say. */
++    public boolean weft$queueHasTask() {
++        return this.mainThreadExecutor.peekFirst() != null;
++    }
++    // Weft end - mid-tick precheck
++
+     public boolean executeMainThreadTask() {
+         TickThread.ensureTickThread("Cannot execute main thread task off-main");
+         return this.mainThreadExecutor.executeTask();
+@@ -405,9 +_,9 @@
+ 
+         final boolean scheduled;
+         final LevelChunk chunk;
+-        final ReentrantAreaLock.Node ticketLock = this.chunkHolderManager.ticketLockArea.lock(chunkX, chunkZ, accessRadius);
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.chunkHolderManager.ticketLockArea, chunkX, chunkZ, accessRadius); // Weft - lane
+         try {
+-            final ReentrantAreaLock.Node schedulingLock = this.schedulingLockArea.lock(chunkX, chunkZ, accessRadius);
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.schedulingLockArea, chunkX, chunkZ, accessRadius); // Weft - lane
+             try {
+                 final NewChunkHolder chunkHolder = this.chunkHolderManager.getChunkHolder(chunkKey);
+                 if (chunkHolder == null || chunkHolder.getTicketLevel() > minLevel) {
+@@ -439,10 +_,10 @@
+                     }
+                 }
+             } finally {
+-                this.schedulingLockArea.unlock(schedulingLock);
++                weft.lane.Locks.unlock(this.schedulingLockArea, schedulingLock); // Weft - lane
+             }
+         } finally {
+-            this.chunkHolderManager.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.chunkHolderManager.ticketLockArea, ticketLock); // Weft - lane
+         }
+ 
+         if (loadCallback != null && !scheduled) {
+@@ -485,9 +_,9 @@
+         final long chunkKey = CoordinateUtils.getChunkKey(chunkX, chunkZ);
+         final int minLevel = ChunkTaskScheduler.getTicketLevel(toStatus);
+         final List<ChunkProgressionTask> tasks = new ArrayList<>();
+-        final ReentrantAreaLock.Node ticketLock = this.chunkHolderManager.ticketLockArea.lock(chunkX, chunkZ, accessRadius); // Folia - use area based lock to reduce contention
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.chunkHolderManager.ticketLockArea, chunkX, chunkZ, accessRadius); // Folia - use area based lock to reduce contention // Weft - lane
+         try {
+-            final ReentrantAreaLock.Node schedulingLock = this.schedulingLockArea.lock(chunkX, chunkZ, accessRadius); // Folia - use area based lock to reduce contention
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.schedulingLockArea, chunkX, chunkZ, accessRadius); // Folia - use area based lock to reduce contention // Weft - lane
+             try {
+                 final NewChunkHolder chunkHolder = this.chunkHolderManager.getChunkHolder(chunkKey);
+                 if (chunkHolder == null || chunkHolder.getTicketLevel() > minLevel) {
+@@ -505,10 +_,10 @@
+                     }
+                 }
+             } finally {
+-                this.schedulingLockArea.unlock(schedulingLock);
++                weft.lane.Locks.unlock(this.schedulingLockArea, schedulingLock); // Weft - lane
+             }
+         } finally {
+-            this.chunkHolderManager.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.chunkHolderManager.ticketLockArea, ticketLock); // Weft - lane
+         }
+ 
+         for (int i = 0, len = tasks.size(); i < len; ++i) {
+@@ -612,9 +_,9 @@
+ 
+         final boolean scheduled;
+         final ChunkAccess chunk;
+-        final ReentrantAreaLock.Node ticketLock = this.chunkHolderManager.ticketLockArea.lock(chunkX, chunkZ, accessRadius);
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.chunkHolderManager.ticketLockArea, chunkX, chunkZ, accessRadius); // Weft - lane
+         try {
+-            final ReentrantAreaLock.Node schedulingLock = this.schedulingLockArea.lock(chunkX, chunkZ, accessRadius);
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.schedulingLockArea, chunkX, chunkZ, accessRadius); // Weft - lane
+             try {
+                 final NewChunkHolder chunkHolder = this.chunkHolderManager.getChunkHolder(chunkKey);
+                 if (chunkHolder == null || chunkHolder.getTicketLevel() > minLevel) {
+@@ -639,10 +_,10 @@
+                     }
+                 }
+             } finally {
+-                this.schedulingLockArea.unlock(schedulingLock);
++                weft.lane.Locks.unlock(this.schedulingLockArea, schedulingLock); // Weft - lane
+             }
+         } finally {
+-            this.chunkHolderManager.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.chunkHolderManager.ticketLockArea, ticketLock); // Weft - lane
+         }
+ 
+         for (int i = 0, len = tasks.size(); i < len; ++i) {

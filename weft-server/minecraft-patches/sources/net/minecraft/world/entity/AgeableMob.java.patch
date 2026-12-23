@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/AgeableMob.java
++++ b/net/minecraft/world/entity/AgeableMob.java
+@@ -93,6 +_,7 @@
+     }
+ 
+     public void setAge(int age) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - both parents get an age in the turn of one
+         int age1 = this.getAge();
+         this.age = age;
+         if (age1 < 0 && age >= 0 || age1 >= 0 && age < 0) {

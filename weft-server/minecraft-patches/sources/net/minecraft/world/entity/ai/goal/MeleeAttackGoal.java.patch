@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/entity/ai/goal/MeleeAttackGoal.java
++++ b/net/minecraft/world/entity/ai/goal/MeleeAttackGoal.java
+@@ -29,6 +_,27 @@
+         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        final long gameTime = this.mob.level().getGameTime();
++        if (gameTime - this.lastCanUseCheck < 20L) {
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        final LivingEntity target = this.mob.getTarget();
++        if (target != null && target.isAlive()) {
++            return weft.ai.GoalDraws.ASK;
++        }
++        this.lastCanUseCheck = gameTime;
++        return weft.ai.GoalDraws.REFUSES;
++    }
++
++    @Override
++    public long weft$nextCheck() {
++        return this.lastCanUseCheck + 20L;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         long gameTime = this.mob.level().getGameTime();

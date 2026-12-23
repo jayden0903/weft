@@ -1,0 +1,45 @@
+--- a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
++++ b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
+@@ -34,6 +_,7 @@
+         targetingConditions.checkLineOfSight = this.checkLineOfSight;
+         targetingConditions.testInvisible = this.testInvisible;
+         targetingConditions.selector = this.selector;
++        targetingConditions.weft$pure = this.weft$pure; // Weft - target range first
+         return targetingConditions;
+     }
+ 
+@@ -54,8 +_,32 @@
+ 
+     public TargetingConditions selector(@Nullable TargetingConditions.Selector selector) {
+         this.selector = selector;
+-        return this;
+-    }
++        this.weft$pure = false; // Weft - target range first
++        return this;
++    }
++
++    // Weft start - target range first
++    private boolean weft$pure;
++
++    /**
++     * Declares that the selector has no side effects, so that it need not be asked about targets that are out of range anyway.
++     *
++     * @param functions what the selector calls and was given from outside; the declaration is only valid if none belongs to a plugin
++     */
++    public TargetingConditions weft$pure(Object... functions) {
++        this.weft$pure = weft.entity.Targeting.isServerCode(functions);
++        return this;
++    }
++
++    /** The squared distance from the source beyond which {@link #test} is false in any case. Visibility only makes it smaller. */
++    public double weft$maxRangeSqr() {
++        if (this.selector != null && !this.weft$pure || !(this.range > 0.0)) {
++            return weft.entity.Targeting.UNLIMITED;
++        }
++        double max = Math.max(this.range, 2.0);
++        return max * max;
++    }
++    // Weft end - target range first
+ 
+     public boolean test(ServerLevel level, @Nullable LivingEntity entity, LivingEntity target) {
+         if (entity == target) {

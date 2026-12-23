@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
++++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+@@ -86,6 +_,7 @@
+                             };
+                             // Paper start - optimise POI access
+                             final java.util.List<Pair<Holder<PoiType>, BlockPos>> poiposes = new java.util.ArrayList<>();
++                            if (!weft.ai.AiSwitches.POI_ABSENCE.on() || !poiManager.weft$absence.nothingFree(acquirablePois, mob.blockPosition(), time)) // Weft - free points of interest
+                             io.papermc.paper.util.PoiAccess.findNearestPoiPositions(poiManager, acquirablePois, predicate1, mob.blockPosition(), 48, 48*48, PoiManager.Occupancy.HAS_SPACE, false, 5, poiposes);
+                             final Set<Pair<Holder<PoiType>, BlockPos>> set = new java.util.HashSet<>(poiposes.size());
+                             for (final Pair<Holder<PoiType>, BlockPos> poiPose : poiposes) {
+@@ -115,9 +_,13 @@
+                     }
+                 )
+         );
+-        return acquiringMemory == existingAbsentMemory
++        // Weft start - brain plan
++        final OneShot<PathfinderMob> all = acquiringMemory == existingAbsentMemory
+             ? oneShot
+             : BehaviorBuilder.create(instance -> instance.group(instance.absent(existingAbsentMemory)).apply(instance, memoryAccessor -> oneShot));
++        all.weft$pause = mutableLong;
++        return all;
++        // Weft end - brain plan
+     }
+ 
+     @Nullable

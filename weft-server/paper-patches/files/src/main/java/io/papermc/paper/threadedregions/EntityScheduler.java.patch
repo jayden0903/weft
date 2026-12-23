@@ -1,0 +1,74 @@
+--- a/src/main/java/io/papermc/paper/threadedregions/EntityScheduler.java
++++ b/src/main/java/io/papermc/paper/threadedregions/EntityScheduler.java
+@@ -46,6 +_,40 @@
+ 
+     private final ArrayDeque<ScheduledTask> currentlyExecuting = new ArrayDeque<>();
+ 
++    // Weft start - skip idle entity schedulers
++    public static final weft.Switch weft$SKIP_IDLE = weft.Switch.of("entitySchedulerSkip", true);
++    private static final java.util.concurrent.atomic.AtomicInteger weft$PENDING = new java.util.concurrent.atomic.AtomicInteger();
++    private volatile boolean weft$pending; // written under stateLock
++
++    /** False proves that no scheduler has a task. A scheduler that is dropped with tasks leaves this true, which only costs time. */
++    public static boolean weft$anyPending() {
++        return weft$PENDING.get() != 0;
++    }
++
++    /**
++     * False proves that {@link #executeTick()} would only advance {@code tickCount}. That may be left out: the count is
++     * private and only its distance to the keys of scheduled tasks matters, and there are none.
++     */
++    public boolean weft$hasPending() {
++        return this.weft$pending;
++    }
++
++    private void weft$setPending(final boolean pending) { // under stateLock
++        if (this.weft$pending != pending) {
++            this.weft$pending = pending;
++            weft$PENDING.addAndGet(pending ? 1 : -1);
++        }
++    }
++
++    public void weft$verifyIdle() {
++        final boolean same;
++        synchronized (this.stateLock) {
++            same = this.weft$pending || (this.oneTimeDelayed.isEmpty() && this.currentlyExecuting.isEmpty());
++        }
++        weft.Verify.check("entityscheduler", same, () -> "tasks of " + this.entity.getHandleRaw() + " would have been skipped");
++    }
++    // Weft end - skip idle entity schedulers
++
+     public EntityScheduler(final CraftEntity entity) {
+         this.entity = Validate.notNull(entity);
+     }
+@@ -66,6 +_,7 @@
+                 throw new IllegalStateException("Already retired");
+             }
+             this.tickCount = RETIRED_TICK_COUNT;
++            this.weft$setPending(false); // Weft - skip idle entity schedulers
+         }
+ 
+         final Entity thisEntity = this.entity.getHandleRaw();
+@@ -127,6 +_,7 @@
+             this.oneTimeDelayed.computeIfAbsent(this.tickCount + Math.max(1L, delay), (final long keyInMap) -> {
+                 return new ArrayList<>();
+             }).add(task);
++            this.weft$setPending(true); // Weft - skip idle entity schedulers
+         }
+ 
+         return true;
+@@ -177,5 +_,14 @@
+                 break;
+             }
+         }
++        // Weft start - skip idle entity schedulers - not reached if a task throws, so the rest still runs next tick
++        if (this.weft$pending) {
++            synchronized (this.stateLock) {
++                if (this.oneTimeDelayed.isEmpty() && this.currentlyExecuting.isEmpty()) {
++                    this.weft$setPending(false);
++                }
++            }
++        }
++        // Weft end - skip idle entity schedulers
+     }
+ }

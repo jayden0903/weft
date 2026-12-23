@@ -1,0 +1,19 @@
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -555,7 +_,7 @@
+ 
+         player.unRide();
+ 
+-        for (ThrownEnderpearl thrownEnderpearl : player.getEnderPearls()) {
++        for (ThrownEnderpearl thrownEnderpearl : player.weft$enderPearls()) { // Weft - state
+             // Paper start - Allow using old ender pearl behavior
+             if (!thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) {
+                 thrownEnderpearl.setRemoved(Entity.RemovalReason.UNLOADED_WITH_PLAYER, org.bukkit.event.entity.EntityRemoveEvent.Cause.PLAYER_QUIT); // CraftBukkit - add Bukkit remove cause
+@@ -1386,6 +_,7 @@
+         // Paper start - API for updating recipes on clients
+     }
+     public void reloadTagData() {
++        weft.net.RegistryCache.invalidate(); // Weft - registry cache
+         this.broadcastAll(new ClientboundUpdateTagsPacket(TagNetworkSerialization.serializeTagsToNetwork(this.registries)));
+         // CraftBukkit start
+         // this.reloadRecipes(); // Paper - do not reload recipes just because tag data was reloaded

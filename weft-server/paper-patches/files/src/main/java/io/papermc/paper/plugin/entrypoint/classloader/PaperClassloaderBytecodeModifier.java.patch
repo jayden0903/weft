@@ -1,0 +1,10 @@
+--- a/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperClassloaderBytecodeModifier.java
++++ b/src/main/java/io/papermc/paper/plugin/entrypoint/classloader/PaperClassloaderBytecodeModifier.java
+@@ -7,6 +_,7 @@
+ 
+     @Override
+     public byte[] modify(PluginMeta configuration, byte[] bytecode) {
++        if (weft.lane.PluginCount.ON) bytecode = weft.lane.PluginWeave.weave(configuration.getName(), bytecode); // Weft - lane - count what plugins do
+         return io.papermc.paper.pluginremap.reflect.ReflectionRemapper.processClass(bytecode);
+     }
+ }

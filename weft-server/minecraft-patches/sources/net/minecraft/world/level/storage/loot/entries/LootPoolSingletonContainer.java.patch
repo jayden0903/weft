@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/level/storage/loot/entries/LootPoolSingletonContainer.java
++++ b/net/minecraft/world/level/storage/loot/entries/LootPoolSingletonContainer.java
+@@ -132,7 +_,8 @@
+         public int getWeight(float luck) {
+             // Paper start - Configurable LootPool luck formula
+             // SEE: https://luckformula.emc.gs for details and data
+-            if (LootPoolSingletonContainer.this.lastLuck != null && LootPoolSingletonContainer.this.lastLuck == luck) {
++            final boolean weftRemember = !weft.state.Shared.isShared(); // Weft - state - tables are used by all areas
++            if (weftRemember && LootPoolSingletonContainer.this.lastLuck != null && LootPoolSingletonContainer.this.lastLuck == luck) {
+                 return lastWeight;
+             }
+             // This is vanilla
+@@ -151,6 +_,7 @@
+                 // =B2 - (C2 *($B$7/100))
+                 baseWeight = Math.ceil(baseWeight - (impacted * luckModifier));
+             }
++            if (!weftRemember) return (int) Math.max(Math.floor(baseWeight), 0); // Weft - state
+             LootPoolSingletonContainer.this.lastLuck = luck;
+             LootPoolSingletonContainer.this.lastWeight = (int) Math.max(Math.floor(baseWeight), 0);
+             return lastWeight;

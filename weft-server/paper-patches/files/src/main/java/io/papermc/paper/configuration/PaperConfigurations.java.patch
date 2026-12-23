@@ -1,0 +1,15 @@
+--- a/src/main/java/io/papermc/paper/configuration/PaperConfigurations.java
++++ b/src/main/java/io/papermc/paper/configuration/PaperConfigurations.java
+@@ -324,9 +_,12 @@
+             this.initializeWorldDefaultsConfiguration(server.registryAccess());
+             for (ServerLevel level : server.getAllLevels()) {
+                 this.createWorldConfig(createWorldContextMap(level), reloader(this.worldConfigClass, level.paperConfig()));
++                level.weft$despawnRanges.clear(); // Weft - despawn ranges
+             }
+         } catch (Exception ex) {
+             throw new RuntimeException("Could not reload paper configuration files", ex);
++        } finally {
++            weft.entity.WorldGate.changed(); // Weft - world gate
+         }
+     }
+ 

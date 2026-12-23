@@ -1,0 +1,413 @@
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -117,6 +_,13 @@
+     public static final int MIN_ENTITY_SPAWN_Y = -20000000;
+     public final List<TickingBlockEntity> blockEntityTickers = Lists.newArrayList(); // Paper - public
+     protected final NeighborUpdater neighborUpdater;
++    // Weft start - state
++    @Nullable protected final weft.state.Updates.All weft$updates;
++
++    protected final NeighborUpdater weft$neighborUpdater() {
++        return weft.state.Shared.isShared() && this.weft$updates != null ? this.weft$updates.now().neighbors : this.neighborUpdater;
++    }
++    // Weft end - state
+     private final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
+     private boolean tickingBlockEntities;
+     public final Thread thread;
+@@ -128,7 +_,7 @@
+     public float rainLevel;
+     protected float oThunderLevel;
+     public float thunderLevel;
+-    public final RandomSource random = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random
++    public final RandomSource random = new weft.turn.TurnRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random // Weft - areas - was ThreadUnsafeRandom
+     @Deprecated
+     private final RandomSource threadSafeRandom = RandomSource.createThreadSafe();
+     private final Holder<DimensionType> dimensionTypeRegistration;
+@@ -153,6 +_,97 @@
+     public Map<BlockPos, org.bukkit.craftbukkit.block.CraftBlockState> capturedBlockStates = new java.util.LinkedHashMap<>(); // Paper
+     public Map<BlockPos, BlockEntity> capturedTileEntities = new java.util.LinkedHashMap<>(); // Paper - Retain block place order when capturing blockstates
+     public List<net.minecraft.world.entity.item.ItemEntity> captureDrops;
++    // Weft start - state
++    // The fields above belong to the server thread and to plugins. The turns of other threads have their own, see Capture. Whatever is part of a turn has to use these methods.
++    /** Null unless an area thread has captured something since the last {@link #weft$forgetCaptures}. */
++    @Nullable public weft.state.Capture.All weft$captures;
++    /** Whether hoppers here move items without an event. Set at the front. */
++    public boolean weft$skipHopperEvents;
++
++    private final Object weft$captureLock = new Object();
++
++    /** At the front of the tick, when nothing else runs. */
++    public void weft$forgetCaptures() {
++        this.weft$captures = null;
++    }
++
++    /** @return null if the fields count */
++    @Nullable private weft.state.Capture weft$capture() {
++        if (!weft.state.Shared.isShared()) {
++            return null;
++        }
++        final weft.state.Capture.All all = this.weft$captures;
++        if (all == null || !weft.state.Capture.isOwn() && (this.captureTreeGeneration || this.captureBlockStates || !this.capturedBlockStates.isEmpty())) { // a plugin that captures itself
++            return weft.state.Capture.none();
++        }
++        return all.find();
++    }
++
++    private weft.state.Capture weft$startCapture() {
++        weft.state.Capture.All all;
++        synchronized (this.weft$captureLock) {
++            all = this.weft$captures;
++            if (all == null) this.weft$captures = all = new weft.state.Capture.All();
++        }
++        return weft.state.Capture.of(all);
++    }
++
++    public final boolean weft$capturesTree() {
++        final weft.state.Capture own = this.weft$capture();
++        return own == null ? this.captureTreeGeneration : own.tree;
++    }
++
++    public final void weft$captureTree(final boolean capture) {
++        if (weft.state.Capture.isOwn()) this.weft$startCapture().tree = capture; else this.captureTreeGeneration = capture;
++    }
++
++    public final boolean weft$capturesBlocks() {
++        final weft.state.Capture own = this.weft$capture();
++        return own == null ? this.captureBlockStates : own.blocks;
++    }
++
++    public final void weft$captureBlocks(final boolean capture) {
++        if (weft.state.Capture.isOwn()) this.weft$startCapture().blocks = capture; else this.captureBlockStates = capture;
++    }
++
++    public final boolean weft$isPlaceCancelled() {
++        final weft.state.Capture own = this.weft$capture();
++        return own == null ? this.isBlockPlaceCancelled : own.placeCancelled;
++    }
++
++    public final void weft$placeCancelled(final boolean cancelled) {
++        if (weft.state.Capture.isOwn()) this.weft$startCapture().placeCancelled = cancelled; else this.isBlockPlaceCancelled = cancelled;
++    }
++
++    /** While blocks are put back that nobody has seen yet. */
++    public final boolean weft$isPoiPrevented() {
++        final weft.state.Capture own = this.weft$capture();
++        return own == null ? this.preventPoiUpdated : own.poiPrevented;
++    }
++
++    public final void weft$preventPoi(final boolean prevent) {
++        if (weft.state.Capture.isOwn()) this.weft$startCapture().poiPrevented = prevent; else this.preventPoiUpdated = prevent;
++    }
++
++    public final Map<BlockPos, org.bukkit.craftbukkit.block.CraftBlockState> weft$capturedStates() {
++        final weft.state.Capture own = this.weft$capture();
++        return own == null ? this.capturedBlockStates : own.states;
++    }
++
++    public final Map<BlockPos, BlockEntity> weft$capturedBlockEntities() {
++        final weft.state.Capture own = this.weft$capture();
++        return own == null ? this.capturedTileEntities : own.blockEntities;
++    }
++
++    @Nullable public final List<net.minecraft.world.entity.item.ItemEntity> weft$capturedDrops() {
++        final weft.state.Capture own = this.weft$capture();
++        return own == null ? this.captureDrops : own.drops;
++    }
++
++    public final void weft$captureDrops(@Nullable final List<net.minecraft.world.entity.item.ItemEntity> drops) {
++        if (weft.state.Capture.isOwn()) this.weft$startCapture().drops = drops; else this.captureDrops = drops;
++    }
++    // Weft end - state
+     public final it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap<SpawnCategory> ticksPerSpawnCategory = new it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap<>();
+     // Paper start
+     public int wakeupInactiveRemainingAnimals;
+@@ -174,8 +_,10 @@
+     private org.spigotmc.TickLimiter entityLimiter;
+     private org.spigotmc.TickLimiter tileLimiter;
+     private int tileTickPosition;
+-    public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new HashMap<>(); // Paper - Optimize explosions
+-    public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
++    public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.concurrent.ConcurrentHashMap<>(); // Paper - Optimize explosions
++    /** One list for each 8x8 chunks, and places far apart share one: a torch only looks for itself. Whoever uses one locks it. */
++    public final net.minecraft.world.level.block.RedstoneTorchBlock.Toggles weft$redstoneToggles = new net.minecraft.world.level.block.RedstoneTorchBlock.Toggles(); // Weft - state
++    public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Weft - state - no longer used // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
+ 
+     public CraftWorld getWorld() {
+         return this.world;
+@@ -601,6 +_,19 @@
+      */
+     @Override
+     public java.util.Optional<net.minecraft.core.BlockPos> findSupportingBlock(final Entity entity, final AABB aabb) {
++        // Weft start - standing
++        if (weft.entity.Standing.SWITCH.on()) {
++            final java.util.Optional<BlockPos> below = weft.entity.Standing.supportingBlock(this, entity, aabb);
++            if (below != null) {
++                if (weft.Weft.VERIFY) weft.Verify.check("standing.support", below.equals(this.weft$searchSupportingBlock(entity, aabb)), entity::toString);
++                return below;
++            }
++        }
++        return this.weft$searchSupportingBlock(entity, aabb);
++    }
++
++    public final java.util.Optional<net.minecraft.core.BlockPos> weft$searchSupportingBlock(final Entity entity, final AABB aabb) {
++        // Weft end - standing
+         final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((Level)(Object)this);
+ 
+         final int minBlockX = Mth.floor(aabb.minX - ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON) - 1;
+@@ -889,6 +_,7 @@
+         this.biomeManager = new BiomeManager(this, biomeZoomSeed);
+         this.isDebug = isDebug;
+         this.neighborUpdater = new CollectingNeighborUpdater(this, maxChainedNeighborUpdates);
++        this.weft$updates = this instanceof net.minecraft.server.level.ServerLevel serverLevel ? new weft.state.Updates.All(serverLevel, maxChainedNeighborUpdates) : null; // Weft - state
+         this.registryAccess = registryAccess;
+         this.damageSources = new DamageSources(registryAccess);
+ 
+@@ -1035,8 +_,8 @@
+     @Nullable
+     public final BlockState getBlockStateIfLoaded(BlockPos pos) {
+         // CraftBukkit start - tree generation
+-        if (this.captureTreeGeneration) {
+-            CraftBlockState previous = this.capturedBlockStates.get(pos);
++        if ((this.captureTreeGeneration || this.weft$captures != null) && this.weft$capturesTree()) { // Weft - state
++            CraftBlockState previous = this.weft$capturedStates().get(pos);
+             if (previous != null) {
+                 return previous.getHandle();
+             }
+@@ -1099,15 +_,15 @@
+     @Override
+     public boolean setBlock(BlockPos pos, BlockState state, int flags, int recursionLeft) {
+         // CraftBukkit start - tree generation
+-        if (this.captureTreeGeneration) {
++        if ((this.captureTreeGeneration || this.weft$captures != null) && this.weft$capturesTree()) { // Weft - state
+             // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
+             BlockState type = getBlockState(pos);
+             if (!type.isDestroyable()) return false;
+             // Paper end - Protect Bedrock and End Portal/Frames from being destroyed
+-            CraftBlockState blockstate = this.capturedBlockStates.get(pos);
++            CraftBlockState blockstate = this.weft$capturedStates().get(pos);
+             if (blockstate == null) {
+                 blockstate = CapturedBlockState.getTreeBlockState(this, pos, flags);
+-                this.capturedBlockStates.put(pos.immutable(), blockstate);
++                this.weft$capturedStates().put(pos.immutable(), blockstate);
+             }
+             blockstate.setData(state);
+             blockstate.setFlag(flags);
+@@ -1123,10 +_,10 @@
+             Block block = state.getBlock();
+             // CraftBukkit start - capture blockstates
+             boolean captured = false;
+-            if (this.captureBlockStates && !this.capturedBlockStates.containsKey(pos)) {
++            if (this.weft$capturesBlocks() && !this.weft$capturedStates().containsKey(pos)) {
+                 CraftBlockState blockstate = (CraftBlockState) world.getBlockAt(pos.getX(), pos.getY(), pos.getZ()).getState(); // Paper - use CB getState to get a suitable snapshot
+                 blockstate.setFlag(flags); // Paper - set flag
+-                this.capturedBlockStates.put(pos.immutable(), blockstate);
++                this.weft$capturedStates().put(pos.immutable(), blockstate);
+                 captured = true;
+             }
+             // CraftBukkit end
+@@ -1136,8 +_,8 @@
+ 
+             if (blockState == null) {
+                 // CraftBukkit start - remove blockstate if failed (or the same)
+-                if (this.captureBlockStates && captured) {
+-                    this.capturedBlockStates.remove(pos);
++                if (captured && this.weft$capturesBlocks()) {
++                    this.weft$capturedStates().remove(pos);
+                 }
+                 // CraftBukkit end
+                 return false;
+@@ -1174,7 +_,7 @@
+                 */
+ 
+                 // CraftBukkit start
+-                if (!this.captureBlockStates) { // Don't notify clients or update physics while capturing blockstates
++                if (!this.weft$capturesBlocks()) { // Don't notify clients or update physics while capturing blockstates
+                     // Modularize client and physic updates
+                     // Spigot start
+                     try {
+@@ -1233,7 +_,7 @@
+             }
+ 
+             // CraftBukkit start - SPIGOT-5710
+-            if (!this.preventPoiUpdated) {
++            if (!this.weft$isPoiPrevented()) { // Weft - state
+                 this.onBlockStateChange(blockposition, iblockdata1, iblockdata2);
+             }
+             // CraftBukkit end
+@@ -1322,7 +_,7 @@
+ 
+     @Override
+     public void neighborShapeChanged(Direction direction, BlockPos pos, BlockPos neighborPos, BlockState neighborState, int flags, int recursionLeft) {
+-        this.neighborUpdater.shapeUpdate(direction, neighborState, pos, neighborPos, flags, recursionLeft);
++        this.weft$neighborUpdater().shapeUpdate(direction, neighborState, pos, neighborPos, flags, recursionLeft);
+     }
+ 
+     @Override
+@@ -1349,8 +_,8 @@
+     @Override
+     public BlockState getBlockState(BlockPos pos) {
+         // CraftBukkit start - tree generation
+-        if (this.captureTreeGeneration) {
+-            CraftBlockState previous = this.capturedBlockStates.get(pos); // Paper
++        if ((this.captureTreeGeneration || this.weft$captures != null) && this.weft$capturesTree()) { // Weft - state
++            CraftBlockState previous = this.weft$capturedStates().get(pos); // Paper
+             if (previous != null) {
+                 return previous.getHandle();
+             }
+@@ -1410,15 +_,15 @@
+     }
+ 
+     public void playSound(@Nullable Player player, double x, double y, double z, SoundEvent sound, SoundSource category, float volume, float pitch) {
+-        this.playSeededSound(player, x, y, z, sound, category, volume, pitch, this.threadSafeRandom.nextLong());
++        this.playSeededSound(player, x, y, z, sound, category, volume, pitch, weft.turn.Turns.soundSeed(this.threadSafeRandom)); // Weft - areas
+     }
+ 
+     public void playSound(@Nullable Player player, double x, double y, double z, Holder<SoundEvent> sound, SoundSource category, float volume, float pitch) {
+-        this.playSeededSound(player, x, y, z, sound, category, volume, pitch, this.threadSafeRandom.nextLong());
++        this.playSeededSound(player, x, y, z, sound, category, volume, pitch, weft.turn.Turns.soundSeed(this.threadSafeRandom)); // Weft - areas
+     }
+ 
+     public void playSound(@Nullable Player player, Entity entity, SoundEvent event, SoundSource category, float volume, float pitch) {
+-        this.playSeededSound(player, entity, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(event), category, volume, pitch, this.threadSafeRandom.nextLong());
++        this.playSeededSound(player, entity, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(event), category, volume, pitch, weft.turn.Turns.soundSeed(this.threadSafeRandom)); // Weft - areas
+     }
+ 
+     public void playLocalSound(BlockPos pos, SoundEvent sound, SoundSource category, float volume, float pitch, boolean distanceDelay) {
+@@ -1454,22 +_,41 @@
+     }
+ 
+     public void addBlockEntityTicker(TickingBlockEntity ticker) {
++        if (!this.tickingBlockEntities) this.weft$tickersAdded(1); // Weft - sleeping block entities
+         (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
+     }
+ 
++    // Weft start - sleeping block entities
++    protected void weft$tickersAdded(final int count) {
++    }
++
++    /** False if the loop has to do it. */
++    protected boolean weft$tickAwakeBlockEntities(final boolean mayPassOver) {
++        return false;
++    }
++    // Weft end - sleeping block entities
++
+     protected void tickBlockEntities() {
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push("blockEntities");
+         this.tickingBlockEntities = true;
+         if (!this.pendingBlockEntityTickers.isEmpty()) {
++            this.weft$tickersAdded(this.pendingBlockEntityTickers.size()); // Weft - sleeping block entities
+             this.blockEntityTickers.addAll(this.pendingBlockEntityTickers);
+             this.pendingBlockEntityTickers.clear();
+         }
+ 
+         // Spigot start
+         boolean runsNormally = this.tickRateManager().runsNormally();
++        if (weft.engine.HopperPrecheck.FEATURE.enabled()) weft.engine.HopperPrecheck.open((net.minecraft.server.level.ServerLevel)this, this.blockEntityTickers, runsNormally); // Weft - hopper precheck
+ 
+         int tickedEntities = 0; // Paper - rewrite chunk system
++        // Weft start - skip idle block entities
++        final boolean weftIdle = weft.world.IdleBlockEntities.SWITCH.on();
++        final int weftTick = (int)this.getGameTime();
++        int weftSkipped = 0;
++        // Weft end - skip idle block entities
++        if (!this.weft$tickAwakeBlockEntities(weftIdle && runsNormally)) { // Weft - sleeping block entities
+         var toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<TickingBlockEntity>(); // Paper - Fix MC-117075; use removeAll
+         toRemove.add(null); // Paper - Fix MC-117075
+         for (tileTickPosition = 0; tileTickPosition < this.blockEntityTickers.size(); tileTickPosition++) { // Paper - Disable tick limiters
+@@ -1478,7 +_,17 @@
+             // Spigot end
+             if (tickingBlockEntity.isRemoved()) {
+                 toRemove.add(tickingBlockEntity); // Paper - Fix MC-117075; use removeAll
+-            } else if (runsNormally && this.shouldTickBlocksAt(tickingBlockEntity.getPos())) {
++            // Weft start - skip idle block entities
++            } else if (weftIdle && runsNormally && ((this.tileTickPosition ^ weftTick) & weft.world.IdleBlockEntities.FULL_TICK_MASK) != 0
++                && tickingBlockEntity.weft$isIdle((net.minecraft.server.level.ServerLevel)this)) {
++                if (weft.Weft.VERIFY) {
++                    weft.world.IdleBlockEntities.verify((net.minecraft.server.level.ServerLevel)this, tickingBlockEntity);
++                }
++                if ((++weftSkipped & 63) == 0) {
++                    this.moonrise$midTickTasks();
++                }
++            // Weft end - skip idle block entities
++            } else if (runsNormally && tickingBlockEntity.weft$chunkTicks(this)) { // Weft - block entity gate
+                 tickingBlockEntity.tick();
+                 // Paper start - rewrite chunk system
+                 if ((++tickedEntities & 7) == 0) {
+@@ -1488,16 +_,27 @@
+             }
+         }
+         this.blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075
++        } // Weft - sleeping block entities
++        if (weft.engine.HopperPrecheck.FEATURE.enabled()) weft.engine.HopperPrecheck.close(); // Weft - hopper precheck
+ 
+         this.tickingBlockEntities = false;
+         profilerFiller.pop();
+         this.spigotConfig.currentPrimedTnt = 0; // Spigot
+     }
+ 
++    public final weft.entity.DespawnRanges weft$despawnRanges = new weft.entity.DespawnRanges(); // Weft - despawn ranges
++
++    // Weft start - mid-tick interval
++    /** Paper has this interval for block entities, but looks (and reads what other threads write) after every single entity. */
++    private static final weft.Switch weft$MID_TICK_INTERVAL = weft.Switch.of("entitymidtick", true);
++    private int weft$guardedEntities;
++    // Weft end - mid-tick interval
++
+     public <T extends Entity> void guardEntityTick(Consumer<T> consumerEntity, T entity) {
+         try {
+             consumerEntity.accept(entity);
+         } catch (Throwable var6) {
++            weft.area.Gate.outside(weft.area.Cause.EXCEPTION); // Weft - areas
+             // Paper start - Prevent block entity and entity crashes
+             final String msg = String.format("Entity threw exception at %s:%s,%s,%s", entity.level().getWorld().getName(), entity.getX(), entity.getY(), entity.getZ());
+             MinecraftServer.LOGGER.error(msg, var6);
+@@ -1505,6 +_,8 @@
+             entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
+             // Paper end - Prevent block entity and entity crashes
+         }
++        if (!weft.area.Here.onAreaThread()) // Weft - areas
++        if ((++this.weft$guardedEntities & 7) == 0 || !weft$MID_TICK_INTERVAL.on()) // Weft - mid-tick interval
+         this.moonrise$midTickTasks(); // Paper - rewrite chunk system
+     }
+ 
+@@ -1648,9 +_,11 @@
+ 
+     @Nullable
+     public BlockEntity getBlockEntity(BlockPos pos, boolean validate) {
++        if (weft.engine.WeftEngine.inLoop()) throw weft.engine.WeftAbort.INSTANCE; // Weft - engine - below, a worker would get null, and the main thread could create one
++        weft.area.Gate.outside(weft.area.Cause.BLOCK_ENTITY, this, pos); // Weft - areas
+         // Paper start - Perf: Optimize capturedTileEntities lookup
+         net.minecraft.world.level.block.entity.BlockEntity blockEntity;
+-        if (!this.capturedTileEntities.isEmpty() && (blockEntity = this.capturedTileEntities.get(pos)) != null) {
++        if ((this.weft$captures != null || !this.capturedTileEntities.isEmpty()) && (blockEntity = this.weft$capturedBlockEntities().get(pos)) != null) { // Weft - state
+             return blockEntity;
+         }
+         // Paper end - Perf: Optimize capturedTileEntities lookup
+@@ -1668,8 +_,8 @@
+         BlockPos blockPos = blockEntity.getBlockPos();
+         if (!this.isOutsideBuildHeight(blockPos)) {
+             // CraftBukkit start
+-            if (this.captureBlockStates) {
+-                this.capturedTileEntities.put(blockPos.immutable(), blockEntity);
++            if (this.weft$capturesBlocks()) { // Weft - state
++                this.weft$capturedBlockEntities().put(blockPos.immutable(), blockEntity);
+                 return;
+             }
+             // CraftBukkit end
+@@ -1869,6 +_,7 @@
+     public abstract Collection<EnderDragonPart> dragonParts();
+ 
+     public void blockEntityChanged(BlockPos pos) {
++        if (weft.engine.HopperPrecheck.FEATURE.enabled()) weft.engine.HopperPrecheck.changed(pos); // Weft - hopper precheck
+         if (this.hasChunkAt(pos)) {
+             this.getChunkAt(pos).markUnsaved();
+         }
+@@ -2083,6 +_,7 @@
+ 
+     @Override
+     public long nextSubTickCount() {
++        weft.area.Gate.outside(weft.area.Cause.SCHEDULED_TICK); // Weft - areas - before the number is taken
+         return this.subTickCount++;
+     }
+ 

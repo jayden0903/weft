@@ -1,0 +1,86 @@
+--- a/net/minecraft/world/entity/ai/goal/target/NearestAttackableTargetGoal.java
++++ b/net/minecraft/world/entity/ai/goal/target/NearestAttackableTargetGoal.java
+@@ -38,7 +_,7 @@
+         this.targetType = targetType;
+         this.randomInterval = reducedTickDelay(interval);
+         this.setFlags(EnumSet.of(Goal.Flag.TARGET));
+-        this.targetConditions = TargetingConditions.forCombat().range(this.getFollowDistance()).selector(selector);
++        this.targetConditions = TargetingConditions.forCombat().range(this.getFollowDistance()).selector(selector).weft$pure(selector); // Weft - target range first
+     }
+ 
+     @Override
+@@ -46,20 +_,69 @@
+         if (this.randomInterval > 0 && this.mob.getRandom().nextInt(this.randomInterval) != 0) {
+             return false;
+         } else {
+-            this.findTarget();
+-            return this.target != null;
+-        }
+-    }
++            return this.weft$search(); // Weft - goal draws
++        }
++    }
++
++    // Weft start - goal draws
++    private boolean weft$search() {
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++        this.findTarget();
++        return this.target != null;
++    }
++
++    @Override
++    public boolean weft$canUseAfterDraw() {
++        return this.weft$search();
++    }
++
++    /** The bound of the draw, 0 if there is none. */
++    public final int weft$bound() {
++        return this.randomInterval;
++    }
++
++    /** For subclasses that ask something else first. */
++    @Override
++    public int weft$ask() {
++        if (this.randomInterval <= 0) {
++            return weft.ai.GoalDraws.ASK;
++        }
++        return this.mob.getRandom().nextInt(this.randomInterval) != 0 ? weft.ai.GoalDraws.REFUSES : weft.ai.GoalDraws.ACCEPTED;
++    }
++    // Weft end - goal draws
+ 
+     protected AABB getTargetSearchArea(double targetDistance) {
+         return this.mob.getBoundingBox().inflate(targetDistance, targetDistance, targetDistance);
+     }
+ 
++    @Nullable
++    private weft.entity.Absence weft$absence; // Weft - goal searches
++
+     protected void findTarget() {
+         ServerLevel serverLevel = getServerLevel(this.mob);
+         if (this.targetType != Player.class && this.targetType != ServerPlayer.class) {
++            // Weft start - goal searches
++            final double weftRange = this.getFollowDistance();
++            if (this.weft$absence == null) this.weft$absence = new weft.entity.Absence(this.mob, this.targetType);
++            final AABB weftArea;
++            if (weft.entity.Absence.hasUsualArea(this)) {
++                if (this.weft$absence.isCertain(weftRange, weftRange)) {
++                    this.targetConditions.range(weftRange);
++                    this.target = null;
++                    return;
++                }
++                weftArea = this.getTargetSearchArea(weftRange);
++            } else {
++                weftArea = this.getTargetSearchArea(weftRange);
++                if (this.weft$absence.isCertain(weftArea)) {
++                    this.targetConditions.range(weftRange);
++                    this.target = null;
++                    return;
++                }
++            }
++            // Weft end - goal searches
+             this.target = serverLevel.getNearestEntity(
+-                this.mob.level().getEntitiesOfClass(this.targetType, this.getTargetSearchArea(this.getFollowDistance()), entity -> true),
++                this.mob.level().getEntitiesOfClass(this.targetType, weftArea, entity -> true), // Weft - goal searches
+                 this.getTargetConditions(),
+                 this.mob,
+                 this.mob.getX(),

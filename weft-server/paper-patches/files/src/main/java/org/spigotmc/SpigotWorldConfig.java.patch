@@ -1,0 +1,10 @@
+--- a/src/main/java/org/spigotmc/SpigotWorldConfig.java
++++ b/src/main/java/org/spigotmc/SpigotWorldConfig.java
+@@ -21,6 +_,7 @@
+ 
+         this.log("-------- World Settings For [" + this.worldName + "] --------");
+         SpigotConfig.readConfig(SpigotWorldConfig.class, this);
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+ 
+     private void log(String s) {

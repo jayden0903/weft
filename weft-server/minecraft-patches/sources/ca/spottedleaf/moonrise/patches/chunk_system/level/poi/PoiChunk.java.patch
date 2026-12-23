@@ -1,0 +1,15 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/poi/PoiChunk.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/poi/PoiChunk.java
+@@ -81,9 +_,11 @@
+             final PoiManager poiManager = this.world.getPoiManager();
+             final long key = CoordinateUtils.getChunkSectionKey(this.chunkX, chunkY, this.chunkZ);
+ 
+-            return this.sections[idx] = new PoiSection(() -> {
++            final PoiSection section = new PoiSection(() -> { // Weft - state
+                 poiManager.setDirty(key);
+             });
++            java.lang.invoke.VarHandle.releaseFence(); // Weft - state - other areas look for points here
++            return this.sections[idx] = section; // Weft - state
+         }
+         throw new IllegalArgumentException("chunkY is out of bounds, chunkY: " + chunkY + " outside [" + this.minSection + "," + this.maxSection + "]");
+     }

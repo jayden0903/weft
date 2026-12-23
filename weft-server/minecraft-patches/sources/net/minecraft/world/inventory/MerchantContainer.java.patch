@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/inventory/MerchantContainer.java
++++ b/net/minecraft/world/inventory/MerchantContainer.java
+@@ -12,6 +_,12 @@
+ 
+ public class MerchantContainer implements Container {
+     private final Merchant merchant;
++
++    // Weft start - areas
++    public final Merchant weft$merchant() {
++        return this.merchant;
++    }
++    // Weft end - areas
+     private final NonNullList<ItemStack> itemStacks = NonNullList.withSize(3, ItemStack.EMPTY);
+     @Nullable
+     private MerchantOffer activeOffer;

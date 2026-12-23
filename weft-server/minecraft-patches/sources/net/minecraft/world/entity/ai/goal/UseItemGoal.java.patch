@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/entity/ai/goal/UseItemGoal.java
++++ b/net/minecraft/world/entity/ai/goal/UseItemGoal.java
+@@ -22,6 +_,13 @@
+         this.canUseSelector = canUseSelector;
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        return weft.entity.Targeting.isServerCode(this.canUseSelector) && !this.canUseSelector.test(this.mob) ? weft.ai.GoalDraws.REFUSES : weft.ai.GoalDraws.ASK;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         return this.canUseSelector.test(this.mob);

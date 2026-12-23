@@ -1,0 +1,71 @@
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -102,6 +_,7 @@
+     @Override
+     public void starlight$setBlockNibbles(final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) {
+         this.blockNibbles = nibbles;
++        weft.entity.Surroundings.chunkChanged(this.chunkPos.x, this.chunkPos.z); // Weft - entity light
+     }
+ 
+     @Override
+@@ -112,6 +_,7 @@
+     @Override
+     public void starlight$setSkyNibbles(final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) {
+         this.skyNibbles = nibbles;
++        weft.entity.Surroundings.chunkChanged(this.chunkPos.x, this.chunkPos.z); // Weft - entity light
+     }
+ 
+     @Override
+@@ -298,6 +_,7 @@
+     @Override
+     public void addReferenceForStructure(Structure structure, long reference) {
+         this.structuresRefences.computeIfAbsent(structure, key -> new LongOpenHashSet()).add(reference);
++        this.weft$spawnsMayChange(); // Weft - spawn reach
+         this.markUnsaved();
+     }
+ 
+@@ -310,6 +_,7 @@
+     public void setAllReferences(Map<Structure, LongSet> structureReferencesMap) {
+         this.structuresRefences.clear();
+         this.structuresRefences.putAll(structureReferencesMap);
++        this.weft$spawnsMayChange(); // Weft - spawn reach
+         this.markUnsaved();
+     }
+ 
+@@ -472,6 +_,7 @@
+     public void setLightCorrect(boolean lightCorrect) {
+         this.isLightCorrect = lightCorrect;
+         this.markUnsaved();
++        weft.entity.Surroundings.chunkChanged(this.chunkPos.x, this.chunkPos.z); // Weft - surroundings - plugins that replace sections call this
+     }
+ 
+     @Override
+@@ -521,6 +_,12 @@
+         // Paper end - get block chunk optimisation
+     }
+     // CraftBukkit start
++    // Weft start - spawn reach
++    /** After every change of the biomes or the structure references. */
++    protected void weft$spawnsMayChange() {
++    }
++    // Weft end - spawn reach
++
+     public void setBiome(int x, int y, int z, Holder<Biome> biome) {
+         try {
+             int minY = QuartPos.fromBlock(this.getMinY());
+@@ -528,6 +_,7 @@
+             int clampedY = Mth.clamp(y, minY, maxY);
+             int sectionIndex = this.getSectionIndex(QuartPos.toBlock(clampedY));
+             this.sections[sectionIndex].setBiome(x & 3, clampedY & 3, z & 3, biome);
++            this.weft$spawnsMayChange(); // Weft - spawn reach
+         } catch (Throwable throwable) {
+             CrashReport report = CrashReport.forThrowable(throwable, "Setting biome");
+             CrashReportCategory reportCategory = report.addCategory("Biome being set");
+@@ -548,6 +_,7 @@
+             int quartPosY = QuartPos.fromSection(sectionY);
+             section.fillBiomesFromNoise(resolver, sampler, quartPosMinX, quartPosY, quartPosMinZ);
+         }
++        this.weft$spawnsMayChange(); // Weft - spawn reach
+     }
+ 
+     public boolean hasAnyStructureReferences() {

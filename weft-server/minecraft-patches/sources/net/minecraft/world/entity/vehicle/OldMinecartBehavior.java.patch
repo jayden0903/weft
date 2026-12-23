@@ -1,0 +1,68 @@
+--- a/net/minecraft/world/entity/vehicle/OldMinecartBehavior.java
++++ b/net/minecraft/world/entity/vehicle/OldMinecartBehavior.java
+@@ -96,6 +_,12 @@
+             boolean isRail = BaseRailBlock.isRail(blockState);
+             this.minecart.setOnRails(isRail);
+             if (isRail) {
++                // Weft start - rail table
++                if (weft.ai.AiSwitches.RAIL_TABLE.on() && this.weft$serverClass && this.minecart.weft$classInfo.serverClass()) {
++                    this.weft$rail = var11;
++                    this.weft$railState = blockState;
++                }
++                // Weft end - rail table
+                 this.moveAlongTrack(serverLevel);
+                 if (blockState.is(Blocks.ACTIVATOR_RAIL)) {
+                     this.minecart.activateMinecart(var11.getX(), var11.getY(), var11.getZ(), blockState.getValue(PoweredRailBlock.POWERED));
+@@ -136,10 +_,29 @@
+         }
+     }
+ 
++    // Weft start - rail table
++    private final boolean weft$serverClass = weft.entity.ClassInfo.isVanilla(this.getClass());
++    /** What tick() has just looked up for moveAlongTrack(), otherwise null. */
++    @Nullable
++    private BlockPos weft$rail;
++    @Nullable
++    private BlockState weft$railState;
++    // Weft end - rail table
++
+     @Override
+     public void moveAlongTrack(ServerLevel level) {
+-        BlockPos currentBlockPosOrRailBelow = this.minecart.getCurrentBlockPosOrRailBelow();
+-        BlockState blockState = this.level().getBlockState(currentBlockPosOrRailBelow);
++        // Weft start - rail table
++        final BlockPos rail = this.weft$rail;
++        final BlockState railState = this.weft$railState;
++        this.weft$rail = null;
++        this.weft$railState = null;
++        if (weft.Weft.VERIFY && rail != null) {
++            final BlockPos real = this.minecart.getCurrentBlockPosOrRailBelow();
++            weft.Verify.check("rail.state", real.equals(rail) && this.level().getBlockState(real) == railState, rail::toShortString);
++        }
++        BlockPos currentBlockPosOrRailBelow = rail != null ? rail : this.minecart.getCurrentBlockPosOrRailBelow();
++        BlockState blockState = rail != null ? railState : this.level().getBlockState(currentBlockPosOrRailBelow);
++        // Weft end - rail table
+         this.minecart.resetFallDistance();
+         double x = this.minecart.getX();
+         double y = this.minecart.getY();
+@@ -349,6 +_,20 @@
+ 
+     @Nullable
+     public Vec3 getPos(double x, double y, double z) {
++        // Weft start - rail table
++        if (weft.ai.AiSwitches.RAIL_TABLE.on()) {
++            final Vec3 pos = weft.ai.RailTable.pos(this.level(), x, y, z);
++            if (weft.Weft.VERIFY) {
++                weft.Verify.check("rail.pos", java.util.Objects.equals(pos, this.weft$originalPos(x, y, z)), () -> pos + " at " + x + ", " + y + ", " + z);
++            }
++            return pos;
++        }
++        return this.weft$originalPos(x, y, z);
++    }
++
++    @Nullable
++    private Vec3 weft$originalPos(double x, double y, double z) {
++        // Weft end - rail table
+         int floor = Mth.floor(x);
+         int floor1 = Mth.floor(y);
+         int floor2 = Mth.floor(z);

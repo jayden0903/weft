@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/entity/ai/goal/EatBlockGoal.java
++++ b/net/minecraft/world/entity/ai/goal/EatBlockGoal.java
+@@ -34,6 +_,16 @@
+         if (this.mob.getRandom().nextInt(this.mob.isBaby() ? 50 : 1000) != 0) {
+             return false;
+         } else {
++            return this.weft$canUseAfterDraw(); // Weft - goal draws
++        }
++    }
++
++    // Weft start - goal draws
++    @Override
++    public boolean weft$canUseAfterDraw() {
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++        {
++            // Weft end - goal draws
+             BlockPos blockPos = this.mob.blockPosition();
+             return IS_TALL_GRASS.test(this.level.getBlockState(blockPos)) || this.level.getBlockState(blockPos.below()).is(Blocks.GRASS_BLOCK);
+         }

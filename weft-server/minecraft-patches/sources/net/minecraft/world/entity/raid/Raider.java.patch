@@ -1,0 +1,52 @@
+--- a/net/minecraft/world/entity/raid/Raider.java
++++ b/net/minecraft/world/entity/raid/Raider.java
+@@ -137,6 +_,7 @@
+ 
+     public void setCurrentRaid(@Nullable Raid raid) {
+         this.raid = raid;
++        weft.spawn.MobLedger.changed(this); // Weft - mob ledger
+     }
+ 
+     @Nullable
+@@ -358,6 +_,23 @@
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            if (this.cannotPickUpBanner()) {
++                return weft.ai.GoalDraws.REFUSES;
++            }
++            final double range = Raider.this.getAttributeValue(Attributes.FOLLOW_RANGE);
++            if (!this.mob.level().getEntitiesOfClass(ItemEntity.class, this.mob.getBoundingBox().inflate(range, 8.0, range), Raider.ALLOWED_ITEMS).isEmpty()) {
++                return weft.ai.GoalDraws.ASK;
++            }
++            if (!this.unreachableBannerCache.isEmpty()) {
++                this.unreachableBannerCache = new Int2LongOpenHashMap();
++            }
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (this.cannotPickUpBanner()) {
+@@ -489,6 +_,17 @@
+             this.distanceToPoi = distanceToPoi;
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+         }
++
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            if (this.isValidRaid()) {
++                return weft.ai.GoalDraws.ASK;
++            }
++            this.updateVisited();
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
+ 
+         @Override
+         public boolean canUse() {

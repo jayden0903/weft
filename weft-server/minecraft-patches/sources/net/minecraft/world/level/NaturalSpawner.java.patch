@@ -1,0 +1,111 @@
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -119,7 +_,7 @@
+         return new NaturalSpawner.SpawnState(spawnableChunkCount, map, potentialCalculator, calculator);
+     }
+ 
+-    static Biome getRoughBiome(BlockPos pos, ChunkAccess chunk) {
++    public static Biome getRoughBiome(BlockPos pos, ChunkAccess chunk) { // Weft - mob count - public
+         return chunk.getNoiseBiome(QuartPos.fromBlock(pos.getX()), QuartPos.fromBlock(pos.getY()), QuartPos.fromBlock(pos.getZ())).value();
+     }
+ 
+@@ -335,20 +_,20 @@
+         }
+     }
+ 
+-    private static boolean isRightDistanceToPlayerAndSpawnPoint(ServerLevel level, ChunkAccess chunk, BlockPos.MutableBlockPos pos, double distance) {
++    public static boolean isRightDistanceToPlayerAndSpawnPoint(ServerLevel level, ChunkAccess chunk, BlockPos.MutableBlockPos pos, double distance) { // Weft - spawn walk - public
+         return !(distance <= 576.0)
+             && !level.getSharedSpawnPos().closerToCenterThan(new Vec3(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5), 24.0)
+             && (Objects.equals(new ChunkPos(pos), chunk.getPos()) || level.isNaturalSpawningAllowed(pos));
+     }
+ 
+     // Paper start - PreCreatureSpawnEvent
+-    private enum PreSpawnStatus {
++    public enum PreSpawnStatus { // Weft - spawn walk - public
+         FAIL,
+         SUCCESS,
+         CANCELLED,
+         ABORT
+     }
+-    private static PreSpawnStatus isValidSpawnPostitionForType(
++    public static PreSpawnStatus isValidSpawnPostitionForType( // Weft - spawn walk - public
+     // Paper end - PreCreatureSpawnEvent
+         ServerLevel level,
+         MobCategory category,
+@@ -386,7 +_,7 @@
+     }
+ 
+     @Nullable
+-    private static Mob getMobForSpawn(ServerLevel level, EntityType<?> entityType) {
++    public static Mob getMobForSpawn(ServerLevel level, EntityType<?> entityType) { // Weft - spawn walk - public
+         try {
+             Entity var3 = entityType.create(level, EntitySpawnReason.NATURAL);
+             if (var3 instanceof Mob) {
+@@ -402,7 +_,7 @@
+         return null;
+     }
+ 
+-    private static boolean isValidPositionForMob(ServerLevel level, Mob mob, double distance) {
++    public static boolean isValidPositionForMob(ServerLevel level, Mob mob, double distance) { // Weft - spawn walk - public
+         return (
+                 !(distance > mob.getType().getCategory().getDespawnDistance() * mob.getType().getCategory().getDespawnDistance())
+                     || !mob.removeWhenFarAway(distance)
+@@ -411,7 +_,7 @@
+             && mob.checkSpawnObstruction(level);
+     }
+ 
+-    private static Optional<MobSpawnSettings.SpawnerData> getRandomSpawnMobAt(
++    public static Optional<MobSpawnSettings.SpawnerData> getRandomSpawnMobAt( // Weft - spawn walk - public
+         ServerLevel level, StructureManager structureManager, ChunkGenerator generator, MobCategory category, RandomSource random, BlockPos pos
+     ) {
+         Holder<Biome> biome = level.getBiome(pos);
+@@ -420,7 +_,7 @@
+             : mobsAt(level, structureManager, generator, category, pos, biome).getRandom(random);
+     }
+ 
+-    private static boolean canSpawnMobAt(
++    public static boolean canSpawnMobAt( // Weft - spawn walk - public
+         ServerLevel level, StructureManager structureManager, ChunkGenerator generator, MobCategory category, MobSpawnSettings.SpawnerData data, BlockPos pos
+     ) {
+         return mobsAt(level, structureManager, generator, category, pos, null).unwrap().contains(data);
+@@ -584,7 +_,7 @@
+         private EntityType<?> lastCheckedType;
+         private double lastCharge;
+ 
+-        SpawnState(
++        public SpawnState( // Weft - mob count - public
+             int spawnableChunkCount,
+             Object2IntOpenHashMap<MobCategory> mobCategoryCounts,
+             PotentialCalculator spawnPotential,
+@@ -597,7 +_,7 @@
+             this.unmodifiableMobCategoryCounts = Object2IntMaps.unmodifiable(mobCategoryCounts);
+         }
+ 
+-        private boolean canSpawn(EntityType<?> entityType, BlockPos pos, ChunkAccess chunk) {
++        public boolean canSpawn(EntityType<?> entityType, BlockPos pos, ChunkAccess chunk) { // Weft - spawn walk - public
+             this.lastCheckedPos = pos;
+             this.lastCheckedType = entityType;
+             MobSpawnSettings.MobSpawnCost mobSpawnCost = NaturalSpawner.getRoughBiome(pos, chunk).getMobSettings().getMobSpawnCost(entityType);
+@@ -612,7 +_,7 @@
+             }
+         }
+ 
+-        private void afterSpawn(Mob mob, ChunkAccess chunk) {
++        public void afterSpawn(Mob mob, ChunkAccess chunk) { // Weft - spawn walk - public
+             EntityType<?> type = mob.getType();
+             BlockPos blockPos = mob.blockPosition();
+             double d;
+@@ -636,6 +_,12 @@
+         public int getSpawnableChunkCount() {
+             return this.spawnableChunkCount;
+         }
++
++        // Weft start - mob count
++        public PotentialCalculator weft$potential() {
++            return this.spawnPotential;
++        }
++        // Weft end - mob count
+ 
+         public Object2IntMap<MobCategory> getMobCategoryCounts() {
+             return this.unmodifiableMobCategoryCounts;

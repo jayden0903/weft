@@ -1,0 +1,180 @@
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -46,27 +_,42 @@
+         Activity.PANIC
+     };
+ 
++    // Weft start - state
+     private static int checkInactiveWakeup(final Entity entity) {
++        if (!weft.state.Shared.isShared()) {
++            return weft$checkInactiveWakeup(entity);
++        }
++        synchronized (entity.level().spigotConfig) { // all areas of a level take from the same numbers
++            return weft$checkInactiveWakeup(entity);
++        }
++    }
++    // Weft end - state
++
++    private static int weft$checkInactiveWakeup(final Entity entity) { // Weft - state - renamed
+         final Level world = entity.level();
+         final SpigotWorldConfig config = world.spigotConfig;
+         final long inactiveFor = MinecraftServer.currentTick - entity.activatedTick;
+         if (entity.activationType == ActivationType.VILLAGER) {
+             if (inactiveFor > config.wakeUpInactiveVillagersEvery && world.wakeupInactiveRemainingVillagers > 0) {
++                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
+                 world.wakeupInactiveRemainingVillagers--;
+                 return config.wakeUpInactiveVillagersFor;
+             }
+         } else if (entity.activationType == ActivationType.ANIMAL) {
+             if (inactiveFor > config.wakeUpInactiveAnimalsEvery && world.wakeupInactiveRemainingAnimals > 0) {
++                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
+                 world.wakeupInactiveRemainingAnimals--;
+                 return config.wakeUpInactiveAnimalsFor;
+             }
+         } else if (entity.activationType == ActivationType.FLYING_MONSTER) {
+             if (inactiveFor > config.wakeUpInactiveFlyingEvery && world.wakeupInactiveRemainingFlying > 0) {
++                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
+                 world.wakeupInactiveRemainingFlying--;
+                 return config.wakeUpInactiveFlyingFor;
+             }
+         } else if (entity.activationType == ActivationType.MONSTER || entity.activationType == ActivationType.RAIDER) {
+             if (inactiveFor > config.wakeUpInactiveMonstersEvery && world.wakeupInactiveRemainingMonsters > 0) {
++                weft.area.Gate.outside(weft.area.Cause.WAKE_UP); // Weft - areas
+                 world.wakeupInactiveRemainingMonsters--;
+                 return config.wakeUpInactiveMonstersFor;
+             }
+@@ -135,6 +_,37 @@
+         maxRange = Math.max(maxRange, villagerActivationRange);
+         maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);
+ 
++        // Weft start - lazy activation
++        if (world instanceof final net.minecraft.server.level.ServerLevel level && level.weft$activation.start(level, maxRange)) {
++            if (weft.Weft.VERIFY) {
++                final int range = maxRange;
++                level.weft$activation.expect(level, () -> ActivationRange.weft$activateEntities(world, range));
++            }
++            return;
++        }
++        ActivationRange.weft$activateEntities(world, maxRange);
++    }
++
++    private static void weft$activateEntities(final Level world, final int maxRange) {
++        if (weft.state.Shared.isShared()) { // Weft start - state - the boxes are static: levels that tick at the same time take turns
++            synchronized (ActivationRange.class) {
++                weft$activateInTurn(world, maxRange);
++            }
++        } else {
++            weft$activateInTurn(world, maxRange);
++        }
++    }
++
++    private static void weft$activateInTurn(final Level world, final int maxRange) {
++        // Weft end - state
++        final int miscActivationRange = world.spigotConfig.miscActivationRange;
++        final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
++        final int animalActivationRange = world.spigotConfig.animalActivationRange;
++        final int monsterActivationRange = world.spigotConfig.monsterActivationRange;
++        final int waterActivationRange = world.spigotConfig.waterActivationRange;
++        final int flyingActivationRange = world.spigotConfig.flyingMonsterActivationRange;
++        final int villagerActivationRange = world.spigotConfig.villagerActivationRange;
++        // Weft end - lazy activation
+         for (final Player player : world.players()) {
+             player.activatedTick = MinecraftServer.currentTick;
+             if (world.spigotConfig.ignoreSpectatorActivation && player.isSpectator()) {
+@@ -151,8 +_,18 @@
+             ActivationType.FLYING_MONSTER.boundingBox = player.getBoundingBox().inflate(flyingActivationRange, worldHeight, flyingActivationRange);
+             ActivationType.VILLAGER.boundingBox = player.getBoundingBox().inflate(villagerActivationRange, worldHeight, villagerActivationRange);
+ 
++            final boolean tickMarkers = world.paperConfig().entities.markers.tick; // Weft - activation without lists - moved up
++            // Weft start - activation without lists
++            if (weft$SCAN.on() && ActivationRange.weft$coversAllSections(world, ActivationRange.maxBB)) {
++                if (weft.Weft.VERIFY) {
++                    ActivationRange.weft$verifyScan(world, tickMarkers);
++                } else {
++                    ActivationRange.weft$scan(world, tickMarkers);
++                }
++                continue;
++            }
++            // Weft end - activation without lists
+             final java.util.List<Entity> entities = world.getEntities((Entity) null, ActivationRange.maxBB, e -> true);
+-            final boolean tickMarkers = world.paperConfig().entities.markers.tick;
+             for (final Entity entity : entities) {
+                 if (!tickMarkers && entity instanceof net.minecraft.world.entity.Marker) {
+                     continue;
+@@ -163,6 +_,68 @@
+         }
+     }
+ 
++    // Weft start - activation without lists
++    private static final weft.Switch weft$SCAN = weft.Switch.of("activationScan", true);
++
++    /** Whether the vertical range of the box leaves out no section, so that all entities of a chunk can be looked at. */
++    private static boolean weft$coversAllSections(final Level world, final AABB box) {
++        return net.minecraft.util.Mth.floor(box.minY - 2.0) >> 4 <= ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection(world)
++            && net.minecraft.util.Mth.floor(box.maxY + 2.0) >> 4 >= ca.spottedleaf.moonrise.common.util.WorldUtil.getMaxSection(world);
++    }
++
++    /**
++     * Activates the entities around one player without collecting them in a list. The outcome for an entity depends only
++     * on itself and the static boxes, so neither the order nor a repeated visit matters, and one that an earlier player
++     * has activated needs no box test.
++     */
++    private static void weft$scan(final Level world, final boolean tickMarkers) {
++        net.minecraft.util.profiling.Profiler.get().incrementCounter("getEntities"); // as Level#getEntities does
++        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel) world).moonrise$getEntityLookup().weft$forEachSlices(ActivationRange.maxBB, slices -> {
++            final ca.spottedleaf.moonrise.common.list.EntityList entities = slices.weft$entities();
++            final Entity[] raw = entities.getRawData();
++            for (int i = 0, size = entities.size(); i < size; ++i) {
++                ActivationRange.weft$scanEntity(raw[i], tickMarkers);
++            }
++        });
++        for (final EnderDragonPart part : world.dragonParts()) { // as PlatformHooks#addToGetEntities does
++            ActivationRange.weft$scanEntity(part, tickMarkers);
++        }
++    }
++
++    private static void weft$scanEntity(final Entity entity, final boolean tickMarkers) {
++        if (MinecraftServer.currentTick > entity.activatedTick && entity.getBoundingBox().intersects(ActivationRange.maxBB)
++            && (tickMarkers || !(entity instanceof net.minecraft.world.entity.Marker))) {
++            ActivationRange.activateEntity(entity);
++        }
++    }
++
++    /** Runs Paper's version and the scan on the same state and compares {@code activatedTick} of all entities. */
++    private static void weft$verifyScan(final Level world, final boolean tickMarkers) {
++        final java.util.List<Entity> all = new java.util.ArrayList<>(java.util.Arrays.asList(((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel) world).moonrise$getEntityLookup().getAllCopy()));
++        all.addAll(world.dragonParts());
++        final long[] before = new long[all.size()];
++        final long[] expected = new long[all.size()];
++        for (int i = 0; i < before.length; ++i) {
++            before[i] = all.get(i).activatedTick;
++        }
++        for (final Entity entity : world.getEntities((Entity) null, ActivationRange.maxBB, e -> true)) {
++            if (tickMarkers || !(entity instanceof net.minecraft.world.entity.Marker)) {
++                ActivationRange.activateEntity(entity);
++            }
++        }
++        for (int i = 0; i < before.length; ++i) {
++            expected[i] = all.get(i).activatedTick;
++            all.get(i).activatedTick = before[i];
++        }
++        ActivationRange.weft$scan(world, tickMarkers);
++        for (int i = 0; i < before.length; ++i) {
++            final Entity entity = all.get(i);
++            final long paper = expected[i];
++            weft.Verify.check("activation", entity.activatedTick == paper, () -> entity + " activated at " + entity.activatedTick + ", Paper: " + paper);
++        }
++    }
++    // Weft end - activation without lists
++
+     /**
+      * Tries to activate an entity.
+      *
+@@ -282,6 +_,7 @@
+      * @return
+      */
+     public static boolean checkIfActive(final Entity entity) {
++        if (entity.level() instanceof final net.minecraft.server.level.ServerLevel level) level.weft$activation.decide(entity); // Weft - lazy activation
+         // Never safe to skip fireworks or item gravity
+         if (entity instanceof FireworkRocketEntity || (entity instanceof ItemEntity && (entity.tickCount + entity.getId()) % 4 == 0)) { // Needed for item gravity, see ItemEntity tick
+             return true;

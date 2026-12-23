@@ -1,0 +1,41 @@
+--- a/net/minecraft/world/level/storage/DimensionDataStorage.java
++++ b/net/minecraft/world/level/storage/DimensionDataStorage.java
+@@ -11,7 +_,6 @@
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.util.ArrayList;
+-import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Optional;
+@@ -34,7 +_,7 @@
+ 
+ public class DimensionDataStorage implements AutoCloseable {
+     private static final Logger LOGGER = LogUtils.getLogger();
+-    public final Map<String, Optional<SavedData>> cache = new HashMap<>();
++    public final Map<String, Optional<SavedData>> cache = new java.util.concurrent.ConcurrentHashMap<>(); // Weft - state - maps of all levels are here. Only one thread reads or makes a file's data
+     private final DataFixer fixerUpper;
+     private final HolderLookup.Provider registries;
+     private final Path dataFolder;
+@@ -54,7 +_,9 @@
+         T savedData = this.get(factory, name);
+         if (savedData != null) {
+             return savedData;
+-        } else {
++        } else synchronized (this) { // Weft - state
++            savedData = this.get(factory, name); // Weft - state
++            if (savedData != null) return savedData; // Weft - state
+             T savedData1 = (T)factory.constructor().get();
+             this.set(name, savedData1);
+             return savedData1;
+@@ -64,7 +_,9 @@
+     @Nullable
+     public <T extends SavedData> T get(SavedData.Factory<T> factory, String name) {
+         Optional<SavedData> optional = this.cache.get(name);
+-        if (optional == null) {
++        if (optional == null) synchronized (this) { // Weft - state
++            optional = this.cache.get(name); // Weft - state
++            if (optional != null) return (T)optional.orElse(null); // Weft - state
+             optional = Optional.ofNullable(this.readSavedData(factory.deserializer(), factory.type(), name));
+             this.cache.put(name, optional);
+         }

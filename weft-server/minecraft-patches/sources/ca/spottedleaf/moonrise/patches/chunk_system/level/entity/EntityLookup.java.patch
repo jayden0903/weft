@@ -1,0 +1,570 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -51,6 +_,7 @@
+     protected final ConcurrentLong2ReferenceChainedHashTable<Entity> entityById = new ConcurrentLong2ReferenceChainedHashTable<>();
+     protected final ConcurrentHashMap<UUID, Entity> entityByUUID = new ConcurrentHashMap<>();
+     protected final EntityList accessibleEntities = new EntityList();
++    @javax.annotation.Nullable public final weft.entity.Crowd weft$crowd = weft.entity.Crowd.SWITCH.enabled() ? new weft.entity.Crowd() : null; // Weft - crowd
+ 
+     public EntityLookup(final Level world, final LevelCallback<Entity> worldCallback) {
+         this.world = world;
+@@ -179,6 +_,13 @@
+         }
+     }
+ 
++    // Weft start - mob count
++    /** The live list behind {@link #getAll()}. Whoever writes to it holds its lock. Read it while no area runs, and do not keep the array while other code runs. */
++    public final EntityList weft$accessibleEntities() {
++        return this.accessibleEntities;
++    }
++    // Weft end - mob count
++
+     public int getEntityCount() {
+         synchronized (this.accessibleEntities) {
+             return this.accessibleEntities.size();
+@@ -229,6 +_,7 @@
+ 
+     public void entityStatusChange(final Entity entity, final ChunkEntitySlices slices, final Visibility oldVisibility, final Visibility newVisibility, final boolean moved,
+                                    final boolean created, final boolean destroyed) {
++        if (created || destroyed || oldVisibility != newVisibility) weft.area.Gate.changesLists(entity); // Weft - areas
+         this.checkThread(entity, "Entity status change must only happen on the main thread");
+ 
+         if (((ChunkSystemEntity)entity).moonrise$isUpdatingSectionStatus()) {
+@@ -271,6 +_,7 @@
+                             synchronized (this.accessibleEntities) {
+                                 this.accessibleEntities.add(entity);
+                             }
++                            if (this.world instanceof net.minecraft.server.level.ServerLevel level && level.weft$mobLedger != null) level.weft$mobLedger.added(entity); // Weft - mob ledger
+                             if (EntityLookup.this.worldCallback != null) {
+                                 EntityLookup.this.worldCallback.onTrackingStart(entity);
+                             }
+@@ -296,6 +_,7 @@
+                             synchronized (this.accessibleEntities) {
+                                 this.accessibleEntities.remove(entity);
+                             }
++                            if (this.world instanceof net.minecraft.server.level.ServerLevel level && level.weft$mobLedger != null) level.weft$mobLedger.removed(entity); // Weft - mob ledger
+                             if (EntityLookup.this.worldCallback != null) {
+                                 EntityLookup.this.worldCallback.onTrackingEnd(entity);
+                             }
+@@ -398,6 +_,7 @@
+     }
+ 
+     protected boolean addEntity(final Entity entity, final boolean fromDisk, final boolean event) {
++        weft.area.Gate.changesLists(entity); // Weft - areas
+         final BlockPos pos = entity.blockPosition();
+         final int sectionX = pos.getX() >> 4;
+         final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
+@@ -435,14 +_,19 @@
+         ((ChunkSystemEntity)entity).moonrise$setSectionX(sectionX);
+         ((ChunkSystemEntity)entity).moonrise$setSectionY(sectionY);
+         ((ChunkSystemEntity)entity).moonrise$setSectionZ(sectionZ);
++        if (this.world instanceof net.minecraft.server.level.ServerLevel level) level.weft$areas.placed(entity, sectionX, sectionZ); // Weft - areas
+         final ChunkEntitySlices slices = this.getOrCreateChunk(sectionX, sectionZ);
++        synchronized (this) { this.weft$beginChange(slices, null); try { // Weft - state
+         if (!slices.addEntity(entity, sectionY)) {
+             LOGGER.warn("Entity " + entity + " added to world '" + WorldUtil.getWorldName(this.world) + "', but was already contained in entity chunk (" + sectionX + "," + sectionZ + ")");
+-        }
++        } else if (weft.entity.RegionCounts.SWITCH.enabled()) this.weft$countChange(slices, entity, 1); // Weft - region counts
++        } finally { this.weft$endChange(slices, null); } } // Weft - state
+ 
+         entity.setLevelCallback(new EntityCallback(entity));
+ 
+         this.addEntityCallback(entity);
++        if (this.weft$crowd != null) this.weft$crowd.add(entity); // Weft - crowd
++        if (entity instanceof net.minecraft.world.entity.LivingEntity living) living.weft$countAttributeChanges(true); // Weft - attribute values
+ 
+         this.entityStatusChange(entity, slices, Visibility.HIDDEN, getEntityStatus(entity), false, !fromDisk, false);
+ 
+@@ -461,6 +_,7 @@
+     }
+ 
+     protected void removeEntity(final Entity entity) {
++        weft.area.Gate.changesLists(entity); // Weft - areas
+         final int sectionX = ((ChunkSystemEntity)entity).moonrise$getSectionX();
+         final int sectionY = ((ChunkSystemEntity)entity).moonrise$getSectionY();
+         final int sectionZ = ((ChunkSystemEntity)entity).moonrise$getSectionZ();
+@@ -476,14 +_,18 @@
+             if (slices.isPreventingStatusUpdates()) {
+                 throw new IllegalStateException("Attempting to remove entity " + entity + " from entity slices (" + sectionX + "," + sectionZ + ") that is receiving status updates");
+             }
++            synchronized (this) { this.weft$beginChange(slices, null); try { // Weft - state
+             if (!slices.removeEntity(entity, sectionY)) {
+                 LOGGER.warn("Failed to remove entity " + entity + " from entity slices (" + sectionX + "," + sectionZ + ")");
+-            }
++            } else if (weft.entity.RegionCounts.SWITCH.enabled()) this.weft$countChange(slices, entity, -1); // Weft - region counts
++            } finally { this.weft$endChange(slices, null); } } // Weft - state
+         }
+         ((ChunkSystemEntity)entity).moonrise$setSectionX(Integer.MIN_VALUE);
+         ((ChunkSystemEntity)entity).moonrise$setSectionY(Integer.MIN_VALUE);
+         ((ChunkSystemEntity)entity).moonrise$setSectionZ(Integer.MIN_VALUE);
+ 
++        weft.entity.Crowd.remove(entity); // Weft - crowd
++        if (entity instanceof net.minecraft.world.entity.LivingEntity living) living.weft$countAttributeChanges(false); // Weft - attribute values
+ 
+         Entity currentlyMapped;
+         if ((currentlyMapped = this.entityById.remove(entity.getId(), entity)) != entity) {
+@@ -510,6 +_,156 @@
+         }
+     }
+ 
++    // Weft start - state
++    // The lists of entities may be read by any tick thread. Whoever changes one holds the lock of this object, also for the counts
++    // that belong to it, and readers compare numbers before and after: of the chunks they look at, or of the whole level.
++    /** How many changes of the lists have begun, and how many are over. */
++    private int weft$begun;
++    private int weft$ended;
++    /** The same only for chunks that come and go. */
++    private int weft$chunksBegun;
++    private int weft$chunksEnded;
++    private static final java.lang.invoke.VarHandle weft$BEGUN = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$begun", int.class);
++    private static final java.lang.invoke.VarHandle weft$ENDED = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$ended", int.class);
++    private static final java.lang.invoke.VarHandle weft$CHUNKS_BEGUN = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$chunksBegun", int.class);
++    private static final java.lang.invoke.VarHandle weft$CHUNKS_ENDED = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$chunksEnded", int.class);
++
++    /** Before a look at any lists of the level. The result is only good if the number is even and still the same in {@link #weft$movesAfter}. */
++    public final int weft$movesBefore() {
++        final int ended = (int)weft$ENDED.getAcquire(this);
++        return ended << 1 | ((int)weft$BEGUN.getOpaque(this) == ended ? 0 : 1);
++    }
++
++    public final int weft$movesAfter() {
++        java.lang.invoke.VarHandle.loadLoadFence();
++        return (int)weft$BEGUN.getOpaque(this) << 1;
++    }
++
++    /** With the lock. The second one can be the same or null. */
++    private void weft$beginChange(final ChunkEntitySlices first, final ChunkEntitySlices second) {
++        weft$BEGUN.setOpaque(this, this.weft$begun + 1);
++        if (first != null) first.weft$changes();
++        if (second != null && second != first) second.weft$changes();
++        java.lang.invoke.VarHandle.storeStoreFence();
++    }
++
++    private void weft$endChange(final ChunkEntitySlices first, final ChunkEntitySlices second) {
++        java.lang.invoke.VarHandle.releaseFence();
++        if (first != null) first.weft$changes();
++        if (second != null && second != first) second.weft$changes();
++        weft$ENDED.setOpaque(this, this.weft$ended + 1);
++    }
++
++    private void weft$beginChunks() {
++        weft$BEGUN.setOpaque(this, this.weft$begun + 1);
++        weft$CHUNKS_BEGUN.setOpaque(this, this.weft$chunksBegun + 1);
++        java.lang.invoke.VarHandle.storeStoreFence();
++    }
++
++    private void weft$endChunks() {
++        java.lang.invoke.VarHandle.releaseFence();
++        weft$CHUNKS_ENDED.setOpaque(this, this.weft$chunksEnded + 1);
++        weft$ENDED.setOpaque(this, this.weft$ended + 1);
++    }
++
++    /**
++     * A number for the lists of all chunks that a search in the box looks at, or -1 while one of them changes. The upper bits count the chunks that have come
++     * and gone. If they are the same then so are the chunks, and their numbers only grow: an equal sum after the search means that nothing has changed.
++     */
++    private long weft$versions(final AABB box, final boolean before) {
++        final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
++        final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
++        final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
++        final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (!before) {
++            java.lang.invoke.VarHandle.loadLoadFence();
++        }
++        int chunks = before ? (int)weft$CHUNKS_ENDED.getAcquire(this) : 0;
++        long sum = 0L;
++        for (int regionZ = minChunkZ >> REGION_SHIFT; regionZ <= maxChunkZ >> REGION_SHIFT; ++regionZ) {
++            for (int regionX = minChunkX >> REGION_SHIFT; regionX <= maxChunkX >> REGION_SHIFT; ++regionX) {
++                final ChunkSlicesRegion region = this.getRegion(regionX, regionZ);
++                if (region == null) {
++                    continue;
++                }
++                final int minX = Math.max(minChunkX, regionX << REGION_SHIFT) & REGION_MASK;
++                final int maxX = Math.min(maxChunkX, (regionX << REGION_SHIFT) | REGION_MASK) & REGION_MASK;
++                final int minZ = Math.max(minChunkZ, regionZ << REGION_SHIFT) & REGION_MASK;
++                final int maxZ = Math.min(maxChunkZ, (regionZ << REGION_SHIFT) | REGION_MASK) & REGION_MASK;
++                for (int z = minZ; z <= maxZ; ++z) {
++                    for (int x = minX; x <= maxX; ++x) {
++                        final ChunkEntitySlices slices = region.get(x | (z << REGION_SHIFT));
++                        if (slices != null) {
++                            final int version = slices.weft$version();
++                            if ((version & 1) != 0) {
++                                return -1L;
++                            }
++                            sum += version & 0xFFFFFFFFL;
++                        }
++                    }
++                }
++            }
++        }
++        java.lang.invoke.VarHandle.loadLoadFence();
++        if (!before) {
++            chunks = (int)weft$CHUNKS_BEGUN.getOpaque(this); // last: a chunk that goes while the numbers are added would make up for the changes of another one
++        }
++        return (chunks & 0x3FFFFFL) << 40 | sum & (1L << 40) - 1L;
++    }
++
++    /**
++     * Any of the searches below while others may change lists: looks again until nobody has changed one of its chunks meanwhile. The caller's
++     * predicate runs once for each entity, afterwards.
++     *
++     * @param type a class, a type, or {@link weft.area.Gate#OBSTACLES}
++     */
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    private void weft$searchShared(final Object type, final Entity except, final AABB box, final List into, final Predicate predicate, final int maxCount) {
++        final List<Entity> found = new ArrayList<>();
++        for (int tries = 1; ; ++tries) {
++            final long before = this.weft$versions(box, true);
++            if (before != -1L) {
++                this.weft$collect(type, except, box, found);
++                if (this.weft$versions(box, false) == before) {
++                    break;
++                }
++                found.clear();
++            }
++            if ((tries & 63) == 0) {
++                Thread.yield(); // the other one may have lost its core
++            } else {
++                Thread.onSpinWait();
++            }
++        }
++        for (int i = 0, len = found.size(); i < len; ++i) {
++            final Entity entity = found.get(i);
++            if (predicate == null || predicate.test(entity)) {
++                into.add(entity);
++                if (into.size() >= maxCount) {
++                    return;
++                }
++            }
++        }
++    }
++
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    private void weft$collect(final Object type, final Entity except, final AABB box, final List<Entity> found) {
++        if (type == Entity.class) {
++            this.weft$forEachSlices(box, slices -> slices.getEntities(except, box, found, null));
++        } else if (type instanceof final Class clazz) {
++            if (weft.entity.RegionCounts.SWITCH.on() && this.weft$hasNone(clazz, (Mth.floor(box.minX) - 2) >> 4, (Mth.floor(box.minZ) - 2) >> 4,
++                (Mth.floor(box.maxX) + 2) >> 4, (Mth.floor(box.maxZ) + 2) >> 4)) {
++                return;
++            }
++            this.weft$forEachSlices(box, slices -> slices.getEntities(clazz, except, box, (List)found, null));
++        } else if (type == weft.area.Gate.OBSTACLES) {
++            this.weft$forEachSlices(box, slices -> slices.getHardCollidingEntities(except, box, found, null));
++        } else {
++            this.weft$forEachSlices(box, slices -> slices.getEntities((EntityType<?>)type, box, (List)found, null));
++        }
++    }
++    // Weft end - state
++
+     protected ChunkEntitySlices moveEntity(final Entity entity) {
+         // ensure we own the entity
+         this.checkThread(entity, "Cannot move entity off-main");
+@@ -535,18 +_,30 @@
+         final ChunkEntitySlices old = this.getChunk(sectionX, sectionZ);
+         final ChunkEntitySlices slices = this.getOrCreateChunk(newSectionX, newSectionZ);
+ 
+-        if (!old.removeEntity(entity, sectionY)) {
++        synchronized (this) { this.weft$beginChange(old, slices); try { // Weft - state
++        final boolean removed = old.weft$takeOut(entity, sectionY); // Weft - region counts // Weft - state
++        if (!removed) { // Weft - region counts
+             LOGGER.warn("Could not remove entity " + entity + " from its old chunk section (" + sectionX + "," + sectionY + "," + sectionZ + ") since it was not contained in the section");
+         }
+ 
+-        if (!slices.addEntity(entity, newSectionY)) {
++        final boolean added = slices.addEntity(entity, newSectionY); // Weft - region counts
++        if (!added) { // Weft - region counts
++            if (removed) { ((ChunkSystemEntity)entity).moonrise$setChunkStatus(null); ((ChunkSystemEntity)entity).moonrise$setChunkData(null); } // Weft - state - as if it had been removed
+             LOGGER.warn("Could not add entity " + entity + " to its new chunk section (" + newSectionX + "," + newSectionY + "," + newSectionZ + ") as it is already contained in the section");
+         }
++        // Weft start - region counts
++        if (weft.entity.RegionCounts.SWITCH.enabled() && (old != slices || removed != added)) {
++            if (removed) this.weft$countChange(old, entity, -1);
++            if (added) this.weft$countChange(slices, entity, 1);
++        }
++        // Weft end - region counts
+ 
+         ((ChunkSystemEntity)entity).moonrise$setSectionX(newSectionX);
+         ((ChunkSystemEntity)entity).moonrise$setSectionY(newSectionY);
+         ((ChunkSystemEntity)entity).moonrise$setSectionZ(newSectionZ);
++        if (this.world instanceof net.minecraft.server.level.ServerLevel level) level.weft$areas.placed(entity, newSectionX, newSectionZ); // Weft - areas
+ 
++        } finally { this.weft$endChange(old, slices); } } // Weft - state
+         if (old.isEmpty()) {
+             this.onEmptySlices(sectionX, sectionZ);
+         }
+@@ -556,11 +_,45 @@
+             sectionX, sectionY, sectionZ,
+             newSectionX, newSectionY, newSectionZ
+         );
++        if (this.world instanceof net.minecraft.server.level.ServerLevel level && level.weft$mobLedger != null) level.weft$mobLedger.moved(entity); // Weft - mob ledger
+ 
+         return slices;
+     }
+ 
++    // Weft start - activation without lists
++    /** Calls the consumer for exactly the chunks that {@link #getEntities(Entity, AABB, List, Predicate)} looks at. */
++    public void weft$forEachSlices(final AABB box, final java.util.function.Consumer<ChunkEntitySlices> consumer) {
++        final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
++        final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
++        final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
++        final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++
++        for (int regionZ = minChunkZ >> REGION_SHIFT; regionZ <= maxChunkZ >> REGION_SHIFT; ++regionZ) {
++            for (int regionX = minChunkX >> REGION_SHIFT; regionX <= maxChunkX >> REGION_SHIFT; ++regionX) {
++                final ChunkSlicesRegion region = this.getRegion(regionX, regionZ);
++                if (region == null) {
++                    continue;
++                }
++                final int minX = Math.max(minChunkX, regionX << REGION_SHIFT) & REGION_MASK;
++                final int maxX = Math.min(maxChunkX, (regionX << REGION_SHIFT) | REGION_MASK) & REGION_MASK;
++                final int minZ = Math.max(minChunkZ, regionZ << REGION_SHIFT) & REGION_MASK;
++                final int maxZ = Math.min(maxChunkZ, (regionZ << REGION_SHIFT) | REGION_MASK) & REGION_MASK;
++                for (int z = minZ; z <= maxZ; ++z) {
++                    for (int x = minX; x <= maxX; ++x) {
++                        final ChunkEntitySlices slices = region.get(x | (z << REGION_SHIFT));
++                        if (slices != null && slices.status.isOrAfter(FullChunkStatus.FULL)) {
++                            consumer.accept(slices);
++                        }
++                    }
++                }
++            }
++        }
++    }
++    // Weft end - activation without lists
++
+     public void getEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate) {
++        weft.area.Gate.searches(this, Entity.class, box); // Weft - areas
++        if (weft.state.Shared.isShared()) { this.weft$searchShared(Entity.class, except, box, into, predicate, Integer.MAX_VALUE); return; } // Weft - state
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -600,6 +_,8 @@
+     }
+ 
+     public void getHardCollidingEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate) {
++        weft.area.Gate.searches(this, weft.area.Gate.OBSTACLES, box); // Weft - areas
++        if (weft.state.Shared.isShared()) { this.weft$searchShared(weft.area.Gate.OBSTACLES, except, box, into, predicate, Integer.MAX_VALUE); return; } // Weft - state
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -640,6 +_,8 @@
+ 
+     public <T extends Entity> void getEntities(final EntityType<?> type, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate) {
++        weft.area.Gate.searches(this, type, box); // Weft - areas
++        if (weft.state.Shared.isShared()) { this.weft$searchShared(type, null, box, into, predicate, Integer.MAX_VALUE); return; } // Weft - state
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -680,6 +_,8 @@
+ 
+     public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate) {
++        weft.area.Gate.searches(this, clazz, box); // Weft - areas
++        if (weft.state.Shared.isShared()) { this.weft$searchShared(clazz, except, box, into, predicate, Integer.MAX_VALUE); return; } // Weft - state
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -700,12 +_,17 @@
+                 if (region == null) {
+                     continue;
+                 }
++                // Weft start - region counts
++                final int[] weftRows = weft.entity.RegionCounts.SWITCH.on() ? region.weft$chunksWith(clazz, this) : null;
++                if (weftRows != null && weft.entity.RegionCounts.isNowhere(weftRows)) continue;
++                // Weft end - region counts
+ 
+                 final int minX = currRegionX == minRegionX ? minChunkX & REGION_MASK : 0;
+                 final int maxX = currRegionX == maxRegionX ? maxChunkX & REGION_MASK : REGION_MASK;
+ 
+                 for (int currZ = minZ; currZ <= maxZ; ++currZ) {
+                     for (int currX = minX; currX <= maxX; ++currX) {
++                        if (weftRows != null && (weftRows[currZ] & 1 << currX) == 0) continue; // Weft - region counts
+                         final ChunkEntitySlices chunk = region.get(currX | (currZ << REGION_SHIFT));
+                         if (chunk == null || !chunk.status.isOrAfter(FullChunkStatus.FULL)) {
+                             continue;
+@@ -722,6 +_,8 @@
+ 
+     public void getEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate,
+                             final int maxCount) {
++        weft.area.Gate.searches(this, Entity.class, box); // Weft - areas
++        if (weft.state.Shared.isShared()) { this.weft$searchShared(Entity.class, except, box, into, predicate, maxCount); return; } // Weft - state
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -764,6 +_,8 @@
+ 
+     public <T extends Entity> void getEntities(final EntityType<?> type, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate, final int maxCount) {
++        weft.area.Gate.searches(this, type, box); // Weft - areas
++        if (weft.state.Shared.isShared()) { this.weft$searchShared(type, null, box, into, predicate, maxCount); return; } // Weft - state
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -806,6 +_,8 @@
+ 
+     public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate, final int maxCount) {
++        weft.area.Gate.searches(this, clazz, box); // Weft - areas
++        if (weft.state.Shared.isShared()) { this.weft$searchShared(clazz, except, box, into, predicate, maxCount); return; } // Weft - state
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -826,12 +_,17 @@
+                 if (region == null) {
+                     continue;
+                 }
++                // Weft start - region counts
++                final int[] weftRows = weft.entity.RegionCounts.SWITCH.on() ? region.weft$chunksWith(clazz, this) : null;
++                if (weftRows != null && weft.entity.RegionCounts.isNowhere(weftRows)) continue;
++                // Weft end - region counts
+ 
+                 final int minX = currRegionX == minRegionX ? minChunkX & REGION_MASK : 0;
+                 final int maxX = currRegionX == maxRegionX ? maxChunkX & REGION_MASK : REGION_MASK;
+ 
+                 for (int currZ = minZ; currZ <= maxZ; ++currZ) {
+                     for (int currX = minX; currX <= maxX; ++currX) {
++                        if (weftRows != null && (weftRows[currZ] & 1 << currX) == 0) continue; // Weft - region counts
+                         final ChunkEntitySlices chunk = region.get(currX | (currZ << REGION_SHIFT));
+                         if (chunk == null || !chunk.status.isOrAfter(FullChunkStatus.FULL)) {
+                             continue;
+@@ -846,9 +_,50 @@
+         }
+     }
+ 
++    // Weft start - region counts
++    public final weft.entity.Arrivals weft$arrivals = new weft.entity.Arrivals();
++
++    /** Whether none of these chunks has an entity of the class, also none that searches do not see. False can also mean that it is not known. */
++    public final boolean weft$hasNone(final Class<? extends Entity> clazz, final int minChunkX, final int minChunkZ, final int maxChunkX, final int maxChunkZ) {
++        for (int regionZ = minChunkZ >> REGION_SHIFT; regionZ <= maxChunkZ >> REGION_SHIFT; ++regionZ) {
++            for (int regionX = minChunkX >> REGION_SHIFT; regionX <= maxChunkX >> REGION_SHIFT; ++regionX) {
++                final ChunkSlicesRegion region = this.getRegion(regionX, regionZ);
++                if (region == null) {
++                    continue;
++                }
++                final int[] rows = region.weft$chunksWith(clazz, this);
++                if (rows == null) {
++                    return false;
++                }
++                if (weft.entity.RegionCounts.isNowhere(rows)) {
++                    continue;
++                }
++                final int minX = Math.max(minChunkX - (regionX << REGION_SHIFT), 0);
++                final int maxX = Math.min(maxChunkX - (regionX << REGION_SHIFT), REGION_MASK);
++                final int columns = -1 >>> REGION_MASK - (maxX - minX) << minX;
++                for (int z = Math.max(minChunkZ - (regionZ << REGION_SHIFT), 0), maxZ = Math.min(maxChunkZ - (regionZ << REGION_SHIFT), REGION_MASK); z <= maxZ; ++z) {
++                    if ((rows[z] & columns) != 0) {
++                        return false;
++                    }
++                }
++            }
++        }
++        return true;
++    }
++
++    private void weft$countChange(final ChunkEntitySlices slices, final Entity entity, final int by) {
++        final ChunkSlicesRegion region = this.getRegion(slices.chunkX >> REGION_SHIFT, slices.chunkZ >> REGION_SHIFT);
++        // slices that are not in the region yet are counted as a whole when they are added
++        if (region != null && region.get((slices.chunkX & REGION_MASK) | ((slices.chunkZ & REGION_MASK) << REGION_SHIFT)) == slices) {
++            region.weft$counts.changed(entity, by, (slices.chunkX & REGION_MASK) | ((slices.chunkZ & REGION_MASK) << REGION_SHIFT));
++        }
++    }
++    // Weft end - region counts
++
+     public void entitySectionLoad(final int chunkX, final int chunkZ, final ChunkEntitySlices slices) {
+         this.checkThread(chunkX, chunkZ, "Cannot load in entity section off-main");
+         synchronized (this) {
++            this.weft$beginChunks(); try { // Weft - state
+             final ChunkEntitySlices curr = this.getChunk(chunkX, chunkZ);
+             if (curr != null) {
+                 this.removeChunk(chunkX, chunkZ);
+@@ -859,6 +_,7 @@
+             } else {
+                 this.addChunk(chunkX, chunkZ, slices);
+             }
++            } finally { this.weft$endChunks(); } // Weft - state
+         }
+     }
+ 
+@@ -897,11 +_,13 @@
+         final int relIndex = (chunkX & REGION_MASK) | ((chunkZ & REGION_MASK) << REGION_SHIFT);
+ 
+         final ChunkSlicesRegion region = this.regions.get(key);
++        this.weft$beginChunks(); try { // Weft - state
+         final int remaining = region.remove(relIndex);
+ 
+         if (remaining == 0) {
+             this.regions.remove(key);
+         }
++        } finally { this.weft$endChunks(); } // Weft - state
+     }
+ 
+     public synchronized void addChunk(final int chunkX, final int chunkZ, final ChunkEntitySlices slices) {
+@@ -909,19 +_,48 @@
+         final int relIndex = (chunkX & REGION_MASK) | ((chunkZ & REGION_MASK) << REGION_SHIFT);
+ 
+         ChunkSlicesRegion region = this.regions.get(key);
++        this.weft$beginChunks(); try { // Weft - state
+         if (region != null) {
+             region.add(relIndex, slices);
+         } else {
+-            region = new ChunkSlicesRegion();
++            region = new ChunkSlicesRegion(this.weft$arrivals, this); // Weft - region counts
++            this.weft$arrivals.newRegion(); // Weft - region counts
+             region.add(relIndex, slices);
+             this.regions.put(key, region);
+         }
++        } finally { this.weft$endChunks(); } // Weft - state
+     }
+ 
+     public static final class ChunkSlicesRegion {
+ 
+         private final ChunkEntitySlices[] slices = new ChunkEntitySlices[REGION_SIZE * REGION_SIZE];
+         private int sliceCount;
++        // Weft start - region counts
++        final weft.entity.RegionCounts weft$counts;
++
++        public ChunkSlicesRegion() {
++            this(new weft.entity.Arrivals(), new Object());
++        }
++
++        ChunkSlicesRegion(final weft.entity.Arrivals arrivals, final Object lock) {
++            this.weft$counts = weft.entity.RegionCounts.SWITCH.enabled() ? new weft.entity.RegionCounts(arrivals, lock) : null;
++        }
++
++        /** See {@link weft.entity.RegionCounts#chunksWith}. */
++        int[] weft$chunksWith(final Class<? extends Entity> clazz, final EntityLookup lookup) {
++            final int moves = weft.Weft.VERIFY ? lookup.weft$movesBefore() : 0;
++            final int[] rows = this.weft$counts.chunksWith(clazz, this.slices);
++            if (weft.Weft.VERIFY && rows != null) {
++                boolean same = true;
++                for (int i = 0; i < this.slices.length; ++i) {
++                    same &= (rows[i >> REGION_SHIFT] & 1 << i) != 0 || this.slices[i] == null || this.slices[i].weft$count(clazz) == 0;
++                }
++                same |= (moves & 1) != 0 || lookup.weft$movesAfter() != moves; // the search has to be repeated
++                weft.Verify.check("classcount", same, clazz::getName);
++            }
++            return rows;
++        }
++        // Weft end - region counts
+ 
+         public ChunkEntitySlices get(final int index) {
+             return this.slices[index];
+@@ -934,6 +_,7 @@
+             }
+ 
+             this.slices[index] = null;
++            if (this.weft$counts != null) this.weft$counts.changed(slices, -1, index); // Weft - region counts
+ 
+             return --this.sliceCount;
+         }
+@@ -945,6 +_,7 @@
+             }
+ 
+             this.slices[index] = slices;
++            if (this.weft$counts != null) this.weft$counts.changed(slices, 1, index); // Weft - region counts
+ 
+             ++this.sliceCount;
+         }

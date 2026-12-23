@@ -1,0 +1,76 @@
+--- a/net/minecraft/world/entity/monster/Silverfish.java
++++ b/net/minecraft/world/entity/monster/Silverfish.java
+@@ -82,6 +_,7 @@
+ 
+     @Override
+     public boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
++        weft.area.Gate.writes(this, weft.area.Cause.DAMAGE); // Weft - areas
+         if (this.isInvulnerableTo(level, damageSource)) {
+             return false;
+         } else {
+@@ -133,6 +_,32 @@
+             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+         }
+ 
++        // Weft start - goal draws
++        /** Which of the two draws in {@link #weft$ask()} was accepted. */
++        private boolean weft$foundStone;
++
++        @Override
++        public int weft$ask() {
++            if (this.mob.getTarget() != null || !this.mob.getNavigation().isDone()) {
++                return weft.ai.GoalDraws.REFUSES;
++            }
++            if (this.weft$bound() <= 0) {
++                return weft.ai.GoalDraws.ASK; // the second draw may not be made
++            }
++            this.weft$foundStone = getServerLevel(this.mob).getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING) && this.mob.getRandom().nextInt(reducedTickDelay(10)) == 0;
++            if (this.weft$foundStone) {
++                return weft.ai.GoalDraws.ACCEPTED;
++            }
++            this.doMerge = false;
++            return super.weft$ask();
++        }
++
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$foundStone ? this.weft$merge() || super.canUse() : super.weft$canUseAfterDraw();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (this.mob.getTarget() != null) {
+@@ -142,6 +_,23 @@
+             } else {
+                 RandomSource random = this.mob.getRandom();
+                 if (getServerLevel(this.mob).getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING) && random.nextInt(reducedTickDelay(10)) == 0) {
++                    // Weft start - goal draws
++                    if (this.weft$merge()) {
++                        return true;
++                    }
++                }
++
++                this.doMerge = false;
++                return super.canUse();
++            }
++        }
++
++        private boolean weft$merge() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            final RandomSource random = this.mob.getRandom();
++            {
++                {
++                    // Weft end - goal draws
+                     this.selectedDirection = Direction.getRandom(random);
+                     BlockPos blockPos = BlockPos.containing(this.mob.getX(), this.mob.getY() + 0.5, this.mob.getZ()).relative(this.selectedDirection);
+                     BlockState blockState = this.mob.level().getBlockState(blockPos);
+@@ -152,7 +_,7 @@
+                 }
+ 
+                 this.doMerge = false;
+-                return super.canUse();
++                return false; // Weft - goal draws
+             }
+         }
+ 

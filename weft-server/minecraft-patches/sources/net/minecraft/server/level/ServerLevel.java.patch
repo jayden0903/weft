@@ -1,0 +1,924 @@
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -179,7 +_,8 @@
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final int EMPTY_TIME_NO_TICK = 300;
+     private static final int MAX_SCHEDULED_TICKS_PER_TICK = 65536;
+-    final List<ServerPlayer> players = Lists.newArrayList();
++    @Nullable private final weft.entity.PlayerIndex weft$playerIndex = weft.entity.PlayerIndex.create(); // Weft - player index
++    final List<ServerPlayer> players = this.weft$playerIndex != null ? this.weft$playerIndex.list() : Lists.newArrayList(); // Weft - player index
+     public final ServerChunkCache chunkSource;
+     private final MinecraftServer server;
+     public final net.minecraft.world.level.storage.PrimaryLevelData serverLevelData; // CraftBukkit - type
+@@ -193,8 +_,13 @@
+     private final PortalForcer portalForcer;
+     private final LevelTicks<Block> blockTicks = new LevelTicks<>(this::isPositionTickingWithEntitiesLoaded);
+     private final LevelTicks<Fluid> fluidTicks = new LevelTicks<>(this::isPositionTickingWithEntitiesLoaded);
+-    private final PathTypeCache pathTypesByPosCache = new PathTypeCache();
+-    final Set<Mob> navigatingMobs = new ObjectOpenHashSet<>();
++    @Nullable private PathTypeCache pathTypesByPosCache = new PathTypeCache(); // Weft - state - not final
++    @Nullable public final weft.spawn.MobLedger weft$mobLedger = weft.spawn.MobLedger.SWITCH.enabled() ? new weft.spawn.MobLedger(this) : null; // Weft - mob ledger
++    // Weft start - navigation index
++    final Set<Mob> navigatingMobs = weft.ai.AiSwitches.NAV_INDEX.enabled() ? new weft.ai.NavIndex.SlotSet<>() : new ObjectOpenHashSet<>();
++    @Nullable
++    private final weft.ai.NavIndex weft$navIndex = this.navigatingMobs instanceof weft.ai.NavIndex.SlotSet<Mob> mobs ? new weft.ai.NavIndex(mobs) : null;
++    // Weft end - navigation index
+     volatile boolean isUpdatingNavigations;
+     protected final Raids raids;
+     private final ObjectLinkedOpenHashSet<BlockEventData> blockEvents = new ObjectLinkedOpenHashSet<>();
+@@ -203,7 +_,7 @@
+     private final List<CustomSpawner> customSpawners;
+     @Nullable
+     private EndDragonFight dragonFight;
+-    final Int2ObjectMap<EnderDragonPart> dragonParts = new Int2ObjectOpenHashMap<>();
++    private Int2ObjectOpenHashMap<EnderDragonPart> dragonParts = new Int2ObjectOpenHashMap<>();
+     private final StructureManager structureManager;
+     private final StructureCheck structureCheck;
+     private final boolean tickTime;
+@@ -220,6 +_,14 @@
+         return this.chunkSource.getChunkAtIfLoadedImmediately(x, z); // Paper - Use getChunkIfLoadedImmediately
+     }
+ 
++    // Weft start - chunk cache
++    /** The full chunk, or null if it is not loaded. Never loads. The answer for a chunk that is being loaded right now is null too. */
++    @Nullable
++    public final LevelChunk weft$chunk(final int chunkX, final int chunkZ) {
++        return this.chunkSource.weft$fullChunk(chunkX, chunkZ);
++    }
++    // Weft end - chunk cache
++
+     @Override
+     public ResourceKey<LevelStem> getTypeKey() {
+         return this.levelStorageAccess.dimensionType;
+@@ -288,6 +_,131 @@
+         return player != null && player.level() == this ? player : null;
+     }
+     // Paper end - optimise getPlayerByUUID
++    // Weft start - player index
++    // Weft start - state
++    /** The areas of this level. Null as long as it has none. */
++    @Nullable public weft.state.AreaState.Finder weft$areaAt;
++    /** The states that the finder can answer. Changed at the front only. */
++    public final java.util.List<weft.state.AreaState> weft$areaStates = new java.util.ArrayList<>();
++    /** While several areas tick: the players, replaced if somebody comes or goes. Null otherwise. */
++    @Nullable private volatile List<ServerPlayer> weft$playersNow;
++
++    @Nullable
++    public weft.ai.NavIndex weft$newNavIndex() {
++        return this.weft$navIndex == null ? null : this.weft$navIndex.forArea();
++    }
++
++    /** At the front, before more than one thread works in this level. Only {@link weft.state.Shared} calls it. */
++    public void weft$share() {
++        this.weft$forgetCaptures();
++        this.getPoiManager().weft$updateDistances();
++        if (this.weft$tickTable != null) this.weft$tickTable.catchUp();
++        this.weft$playersNow = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(this.players));
++        if (this.weft$playerIndex != null) this.weft$playerIndex.front(this);
++        if (this.weft$navIndex != null && this.weft$areaAt != null) this.weft$navIndex.distribute(this.weft$areaAt);
++        this.pathTypesByPosCache = null; // the areas have their own and do not tell this one what they change
++    }
++
++    /** When it is alone again. */
++    public void weft$unshare() {
++        this.weft$playersNow = null;
++        if (this.weft$playerIndex != null) this.weft$playerIndex.back();
++        if (this.weft$tickTable != null) this.weft$tickTable.catchUp();
++        for (final weft.state.AreaState area : this.weft$areaStates) {
++            if (area.navigations != null) this.weft$navIndex.takeBack(area.navigations);
++        }
++    }
++
++    /** Somebody joined or left {@link #players}. Under the lock of the entity lookup. */
++    private void weft$playersChanged() {
++        if (weft.state.Shared.isShared() && this.weft$playersNow != null) {
++            this.weft$playersNow = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(this.players));
++            if (this.weft$playerIndex != null) this.weft$playerIndex.listChanged();
++        }
++    }
++
++    /** Who iterates over the parts, which every search for entities does, keeps the map it has found. */
++    private void weft$changeDragonParts(EnderDragon dragon, boolean add) {
++        synchronized (this.moonrise$getEntityLookup()) {
++            final Int2ObjectOpenHashMap<EnderDragonPart> parts = this.dragonParts.clone();
++            for (EnderDragonPart part : dragon.getSubEntities()) {
++                if (add) parts.put(part.getId(), part); else parts.remove(part.getId());
++            }
++            java.lang.invoke.VarHandle.releaseFence();
++            this.dragonParts = parts;
++        }
++    }
++    // Weft end - state
++
++    @Nullable
++    @Override
++    public Player getNearestPlayer(double x, double y, double z, double distance, @Nullable Predicate<Entity> predicate) {
++        final weft.entity.PlayerIndex.Slots slots = this.weft$playerSlots(predicate);
++        final int slot = slots == null ? weft.entity.PlayerIndex.Slots.UNKNOWN : slots.nearest(x, y, z, distance, predicate);
++        if (slot == weft.entity.PlayerIndex.Slots.UNKNOWN) {
++            return ServerEntityGetter.super.getNearestPlayer(x, y, z, distance, predicate);
++        }
++        if (weft.Weft.VERIFY) {
++            final Player original = ServerEntityGetter.super.getNearestPlayer(x, y, z, distance, predicate);
++            weft.Verify.check("players.nearest", original == slots.player(slot), () -> original + " and " + slots.player(slot) + " at " + x + ", " + y + ", " + z);
++            slots.verifyPositions();
++            return original;
++        }
++        return slots.player(slot);
++    }
++
++    @Override
++    public boolean hasNearbyAlivePlayerThatAffectsSpawning(double x, double y, double z, double range) {
++        final weft.entity.PlayerIndex.Slots slots = this.weft$playerSlots(net.minecraft.world.entity.EntitySelector.PLAYER_AFFECTS_SPAWNING);
++        final int slot = slots == null ? weft.entity.PlayerIndex.Slots.UNKNOWN : slots.nearest(x, y, z, range, net.minecraft.world.entity.EntitySelector.PLAYER_AFFECTS_SPAWNING);
++        if (slot == weft.entity.PlayerIndex.Slots.UNKNOWN) {
++            return ServerEntityGetter.super.hasNearbyAlivePlayerThatAffectsSpawning(x, y, z, range);
++        }
++        if (weft.Weft.VERIFY) {
++            final boolean original = ServerEntityGetter.super.hasNearbyAlivePlayerThatAffectsSpawning(x, y, z, range);
++            weft.Verify.check("players.nearby", original == slot >= 0, () -> original + " at " + x + ", " + y + ", " + z);
++            return original;
++        }
++        return slot >= 0;
++    }
++
++    @Nullable
++    public final weft.entity.PlayerIndex.Slots weft$playerSlots(@Nullable final Predicate<Entity> predicate) {
++        return weft.entity.PlayerIndex.SWITCH.on() && weft.entity.PlayerIndex.isPure(predicate) ? this.weft$playerIndex.slots(this.players()) : null;
++    }
++
++    /** Before other threads ask for the nearest player: they may not make the index. False if they would run code of a plugin's player class. */
++    public boolean weft$indexPlayers() {
++        final weft.entity.PlayerIndex.Slots slots = this.weft$playerSlots(null);
++        return slots != null && slots.allServerClasses;
++    }
++    // Weft end - player index
++
++    // Weft start - target range first
++    @Nullable
++    @Override
++    public Player getNearestPlayer(net.minecraft.world.entity.ai.targeting.TargetingConditions targetingConditions, LivingEntity source) {
++        return this.getNearestPlayer(targetingConditions, source, source.getX(), source.getY(), source.getZ());
++    }
++
++    @Nullable
++    @Override
++    public Player getNearestPlayer(net.minecraft.world.entity.ai.targeting.TargetingConditions targetingConditions, LivingEntity source, double x, double y, double z) {
++        final double limit = weft.entity.Targeting.limit(targetingConditions, source);
++        final weft.entity.PlayerIndex.Slots slots = limit == weft.entity.Targeting.UNLIMITED ? null : this.weft$playerSlots(null);
++        if (slots == null || !slots.allServerClasses) {
++            return ServerEntityGetter.super.getNearestPlayer(targetingConditions, source, x, y, z);
++        }
++        final Player player = source instanceof Mob mob && mob.level() == this && weft.entity.PlayerReach.nobodyInReach(mob, slots, limit) ? null // Weft - distance clock
++            : slots.nearestTarget(limit, targetingConditions, this, source, x, y, z);
++        if (weft.Weft.VERIFY) {
++            final Player original = ServerEntityGetter.super.getNearestPlayer(targetingConditions, source, x, y, z);
++            weft.Verify.check("targeting.player", original == player, () -> source + ": " + original + " and " + player);
++            return original;
++        }
++        return player;
++    }
++    // Weft end - target range first
+     // Paper start - rewrite chunk system
+     private final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder viewDistanceHolder = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder();
+     private final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader chunkLoader = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader((ServerLevel)(Object)this);
+@@ -506,16 +_,20 @@
+     @Override
+     public final void moonrise$markChunkForPlayerTicking(final LevelChunk chunk) {
+         final ChunkPos pos = chunk.getPos();
++        synchronized (this.moonrise$getEntityLookup()) { // Weft - state - NearbyPlayers holds it when it changes the requests
+         if (!this.playerTickingRequests.containsKey(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(pos))) {
+             return;
+         }
+ 
+-        this.playerTickingChunks.add(((ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk)chunk).moonrise$getChunkAndHolder());
++        this.weft$tickingChunk(chunk, this.playerTickingChunks.add(((ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk)chunk).moonrise$getChunkAndHolder()), true); // Weft - tick table
++        } // Weft - state
+     }
+ 
+     @Override
+     public final void moonrise$removeChunkForPlayerTicking(final LevelChunk chunk) {
+-        this.playerTickingChunks.remove(((ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk)chunk).moonrise$getChunkAndHolder());
++        synchronized (this.moonrise$getEntityLookup()) { // Weft - state
++        this.weft$tickingChunk(chunk, this.playerTickingChunks.remove(((ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk)chunk).moonrise$getChunkAndHolder()), false); // Weft - tick table
++        } // Weft - state
+     }
+ 
+     @Override
+@@ -536,9 +_,9 @@
+             return;
+         }
+ 
+-        this.playerTickingChunks.add(
++        this.weft$tickingChunk((LevelChunk)chunkHolder.getCurrentChunk(), this.playerTickingChunks.add( // Weft - tick table
+             ((ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk)(LevelChunk)chunkHolder.getCurrentChunk()).moonrise$getChunkAndHolder()
+-        );
++        ), true); // Weft - tick table
+     }
+ 
+     @Override
+@@ -564,11 +_,24 @@
+             return;
+         }
+ 
+-        this.playerTickingChunks.remove(
++        this.weft$tickingChunk((LevelChunk)chunkHolder.getCurrentChunk(), this.playerTickingChunks.remove( // Weft - tick table
+             ((ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk)(LevelChunk)chunkHolder.getCurrentChunk()).moonrise$getChunkAndHolder()
+-        );
++        ), false); // Weft - tick table
+     }
+     // Paper end - chunk tick iteration
++    // Weft start - tick table
++    /** After each change of {@link #playerTickingChunks}. */
++    private void weft$tickingChunk(final LevelChunk chunk, final boolean changed, final boolean added) {
++        if (!changed || this.weft$tickTable == null) {
++            return;
++        }
++        if (added) {
++            this.weft$tickTable.add(chunk);
++        } else {
++            this.weft$tickTable.remove(chunk);
++        }
++    }
++    // Weft end - tick table
+ 
+     public ServerLevel(
+         MinecraftServer server,
+@@ -713,7 +_,10 @@
+         return this.structureManager;
+     }
+ 
+-    public void tick(BooleanSupplier hasTimeLeft) {
++    // Weft start - areas - what comes before the first area is a method of its own, for both loops
++    /** Border, weather, sleep, brightness and time. Main thread, while nothing else runs. */
++    public void weft$front() {
++        final long weftT = weft.Timings.start();
+         ProfilerFiller profilerFiller = Profiler.get();
+         this.handlingTick = true;
+         TickRateManager tickRateManager = this.tickRateManager();
+@@ -756,8 +_,22 @@
+         if (runsNormally) {
+             this.tickTime();
+         }
++        weft.Timings.end(weft.Timings.Phase.LEVEL_FRONT, weftT);
++    }
++
++    public void tick(BooleanSupplier hasTimeLeft) {
++        if (weft.area.Areas.isRunning()) {
++            weft.area.AreaRun.level(this, hasTimeLeft);
++            return;
++        }
++        this.weft$front();
++        ProfilerFiller profilerFiller = Profiler.get();
++        TickRateManager tickRateManager = this.tickRateManager();
++        boolean runsNormally = tickRateManager.runsNormally();
++        // Weft end - areas
+ 
+         profilerFiller.push("tickPending");
++        long weftT = weft.Timings.start(); // Weft - timings
+         if (!this.isDebug() && runsNormally) {
+             long l = this.getGameTime();
+             profilerFiller.push("blockTicks");
+@@ -767,17 +_,22 @@
+             profilerFiller.pop();
+         }
+ 
++        weft.Timings.end(weft.Timings.Phase.SCHEDULED_TICKS, weftT); // Weft - timings
+         profilerFiller.popPush("raid");
++        weftT = weft.Timings.start(); // Weft - timings
+         if (runsNormally) {
+             this.raids.tick();
+         }
++        weft.Timings.end(weft.Timings.Phase.RAIDS, weftT); // Weft - timings
+ 
+         profilerFiller.popPush("chunkSource");
+         this.getChunkSource().tick(hasTimeLeft, true);
+         profilerFiller.popPush("blockEvents");
++        weftT = weft.Timings.start(); // Weft - timings
+         if (runsNormally) {
+             this.runBlockEvents();
+         }
++        weft.Timings.end(weft.Timings.Phase.BLOCK_EVENTS, weftT); // Weft - timings
+ 
+         this.handlingTick = false;
+         profilerFiller.pop();
+@@ -790,39 +_,23 @@
+             profilerFiller.push("entities");
+             if (this.dragonFight != null && runsNormally) {
+                 profilerFiller.push("dragonFight");
++                weftT = weft.Timings.start(); // Weft - timings
+                 this.dragonFight.tick();
++                weft.Timings.end(weft.Timings.Phase.DRAGON_FIGHT, weftT); // Weft - timings
+                 profilerFiller.pop();
+             }
+ 
++            weftT = weft.Timings.start(); // Weft - timings
+             io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
+-            this.entityTickList
+-                .forEach(
+-                    entity -> {
+-                        if (!entity.isRemoved()) {
+-                            if (!tickRateManager.isEntityFrozen(entity)) {
+-                                profilerFiller.push("checkDespawn");
+-                                entity.checkDespawn();
+-                                profilerFiller.pop();
+-                                if (true) { // Paper - rewrite chunk system
+-                                    Entity vehicle = entity.getVehicle();
+-                                    if (vehicle != null) {
+-                                        if (!vehicle.isRemoved() && vehicle.hasPassenger(entity)) {
+-                                            return;
+-                                        }
+-
+-                                        entity.stopRiding();
+-                                    }
+-
+-                                    profilerFiller.push("tick");
+-                                    this.guardEntityTick(this::tickNonPassenger, entity);
+-                                    profilerFiller.pop();
+-                                }
+-                            }
+-                        }
+-                    }
+-                );
++            this.weft$beforeEntities(); // Weft - areas - with what was here
++            weft.Timings.end(weft.Timings.Phase.ACTIVATION, weftT); // Weft - timings
++            weftT = weft.Timings.start(); // Weft - timings
++            weft.turn.Turns.forEach(this, this.entityTickList, this::weft$turn); // Weft - areas - Paper's code for one entity is a method now
++            weft.Timings.end(weft.Timings.Phase.ENTITIES, weftT); // Weft - timings
+             profilerFiller.pop();
++            weftT = weft.Timings.start(); // Weft - timings
+             this.tickBlockEntities();
++            weft.Timings.end(weft.Timings.Phase.BLOCK_ENTITIES, weftT); // Weft - timings
+         }
+ 
+         profilerFiller.push("entityManagement");
+@@ -830,6 +_,87 @@
+         profilerFiller.pop();
+     }
+ 
++    // Weft start - areas - the parts of the tick for AreaRun
++    /** What the turns of the entities share is brought up to date. Main thread, before the first one of the level. */
++    public void weft$beforeEntities() {
++        this.weft$despawnRanges.clear(); // Weft - despawn ranges - the configuration can have been changed
++        weft.entity.WorldGate.startLoop(this); // Weft - world gate
++        this.weft$despawnRanges.load(this.paperConfig().entities.spawning); // Weft - distance clock
++        if (this.weft$playerIndex != null) this.weft$playerIndex.nextInterval(); // Weft - distance clock
++    }
++
++    /** One entry of the tick list: an entity with its passengers, or nothing for a passenger. */
++    public void weft$turn(final Entity entity) {
++        final ProfilerFiller profilerFiller = Profiler.get();
++        if (!entity.isRemoved()) {
++            if (!this.tickRateManager().isEntityFrozen(entity)) {
++                profilerFiller.push("checkDespawn");
++                final long weftDespawn = weft.Timings.startDetail(); // Weft - timings
++                entity.checkDespawn();
++                weft.Timings.endDetail(weft.Timings.Phase.DESPAWN, weftDespawn); // Weft - timings
++                profilerFiller.pop();
++                if (true) { // Paper - rewrite chunk system
++                    Entity vehicle = entity.getVehicle();
++                    if (vehicle != null) {
++                        if (!vehicle.isRemoved() && vehicle.hasPassenger(entity)) {
++                            return;
++                        }
++
++                        entity.stopRiding();
++                    }
++
++                    profilerFiller.push("tick");
++                    this.guardEntityTick(this::tickNonPassenger, entity);
++                    profilerFiller.pop();
++                }
++            }
++        }
++    }
++
++    /** Scheduled ticks of blocks and fluids. Whoever runs the area. */
++    public void weft$runScheduledTicks(final weft.area.Area area) {
++        final long time = this.getGameTime();
++        area.blockTicks().tick(time, this.paperConfig().environment.maxBlockTicks, this::tickBlock); // Paper - configurable max block ticks
++        area.fluidTicks().tick(time, this.paperConfig().environment.maxFluidTicks, this::tickFluid); // Paper - configurable max fluid ticks
++    }
++
++    public void weft$tickRaids() {
++        this.raids.tick();
++    }
++
++    /** Pistons, note blocks, chests. Whoever runs the area. */
++    public void weft$runBlockEvents(final weft.area.Area area) {
++        this.runBlockEvents();
++    }
++
++    /** Whoever runs the area. */
++    public void weft$tickBlockEntities(final weft.area.Area area) {
++        this.tickBlockEntities();
++    }
++
++    /** From here on others may change this level again without being told off. */
++    public void weft$endHandling() {
++        this.handlingTick = false;
++    }
++
++    /** Whether entities and block entities tick at all: a level without players stops after a while. Counts the ticks, so once per tick. */
++    public boolean weft$isAwake() {
++        final boolean flag = !this.paperConfig().unsupportedSettings.disableWorldTickingWhenEmpty || !this.players.isEmpty() || !this.getForcedChunks().isEmpty();
++        if (flag) {
++            this.resetEmptyTime();
++        }
++        return flag || this.emptyTime++ < 300;
++    }
++
++    public EntityTickList weft$entityTickList() {
++        return this.entityTickList;
++    }
++
++    public ObjectLinkedOpenHashSet<BlockEventData> weft$blockEvents() {
++        return this.blockEvents;
++    }
++    // Weft end - areas
++
+     @Override
+     public boolean shouldTickBlocksAt(long chunkPos) {
+         // Paper start - rewrite chunk system
+@@ -869,6 +_,28 @@
+     // Paper start - optimise random ticking
+     private final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
+ 
++    private final weft.world.RandomTicks weft$randomTicks = new weft.world.RandomTicks(this, this.simpleRandom); // Weft - random ticks
++    public final weft.entity.Activation weft$activation = new weft.entity.Activation(); // Weft - lazy activation
++    // Weft start - sleeping block entities
++    public final weft.world.SleepingBlockEntities weft$sleepingBlockEntities = new weft.world.SleepingBlockEntities(this);
++
++    @Override
++    protected void weft$tickersAdded(final int count) {
++        this.weft$sleepingBlockEntities.added(count);
++    }
++
++    @Override
++    protected boolean weft$tickAwakeBlockEntities(final boolean mayPassOver) {
++        if (mayPassOver && weft.world.SleepingBlockEntities.SWITCH.on()) {
++            this.weft$sleepingBlockEntities.tick(this.blockEntityTickers);
++            return true;
++        }
++        this.weft$sleepingBlockEntities.forget();
++        return false;
++    }
++    // Weft end - sleeping block entities
++    @Nullable public final weft.world.TickTable weft$tickTable = weft.world.TickTable.SWITCH.enabled() ? new weft.world.TickTable(this, this.weft$randomTicks) : null; // Weft - tick table
++
+     private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
+         final LevelChunkSection[] sections = chunk.getSections();
+         final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((ServerLevel)(Object)this);
+@@ -918,15 +_,8 @@
+     }
+     // Paper end - optimise random ticking
+ 
+-    public void tickChunk(LevelChunk chunk, int randomTickSpeed) {
+-        final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = this.simpleRandom; // Paper - optimise random ticking
+-        ChunkPos pos = chunk.getPos();
+-        boolean isRaining = this.isRaining();
+-        int minBlockX = pos.getMinBlockX();
+-        int minBlockZ = pos.getMinBlockZ();
+-        ProfilerFiller profilerFiller = Profiler.get();
+-        profilerFiller.push("thunder");
+-        if (!this.paperConfig().environment.disableThunder && isRaining && this.isThundering() && this.spigotConfig.thunderChance > 0 && simpleRandom.nextInt(this.spigotConfig.thunderChance) == 0) { // Spigot // Paper - Option to disable thunder // Paper - optimise random ticking
++    // Weft start - tick table - moved out of tickChunk
++    public void weft$lightning(final int minBlockX, final int minBlockZ) {
+             BlockPos blockPos = this.findLightningTargetAround(this.getBlockRandomPos(minBlockX, 0, minBlockZ, 15));
+             if (this.isRainingAt(blockPos)) {
+                 DifficultyInstance currentDifficultyAt = this.getCurrentDifficultyAt(blockPos);
+@@ -950,10 +_,30 @@
+                     this.strikeLightning(lightningBolt, org.bukkit.event.weather.LightningStrikeEvent.Cause.WEATHER); // CraftBukkit
+                 }
+             }
++    }
++    // Weft end - tick table
++
++    public void tickChunk(LevelChunk chunk, int randomTickSpeed) {
++        final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = this.simpleRandom; // Paper - optimise random ticking
++        ChunkPos pos = chunk.getPos();
++        boolean isRaining = this.isRaining();
++        int minBlockX = pos.getMinBlockX();
++        int minBlockZ = pos.getMinBlockZ();
++        ProfilerFiller profilerFiller = Profiler.get();
++        profilerFiller.push("thunder");
++        if (!this.paperConfig().environment.disableThunder && isRaining && this.isThundering() && this.spigotConfig.thunderChance > 0 && simpleRandom.nextInt(this.spigotConfig.thunderChance) == 0) { // Spigot // Paper - Option to disable thunder // Paper - optimise random ticking
++            this.weft$lightning(minBlockX, minBlockZ); // Weft - tick table - Paper's code moved into a method
+         }
+ 
+         profilerFiller.popPush("iceandsnow");
+ 
++        // Weft start - random ticks
++        if (weft.world.RandomTicks.HAZARD.on()) {
++            this.weft$randomTicks.tick(chunk, randomTickSpeed, !this.paperConfig().environment.disableIceAndSnow);
++            profilerFiller.pop();
++            return;
++        }
++        // Weft end - random ticks
+         if (!this.paperConfig().environment.disableIceAndSnow) { // Paper - Option to disable ice and snow
+         for (int i = 0; i < randomTickSpeed; i++) {
+             if (simpleRandom.nextInt(48) == 0) {  // Paper - optimise random ticking
+@@ -963,6 +_,11 @@
+         } // Paper - Option to disable ice and snow
+ 
+         profilerFiller.popPush("tickBlocks");
++        // Weft start - random ticks
++        if (randomTickSpeed > 0 && weft.world.RandomTicks.MASK.on()) {
++            this.weft$randomTicks.tickMasked(chunk, randomTickSpeed);
++        } else
++        // Weft end - random ticks
+         if (randomTickSpeed > 0) {
+             this.optimiseRandomTick(chunk, randomTickSpeed); // Paper - optimise random ticking
+         }
+@@ -972,6 +_,7 @@
+ 
+     @VisibleForTesting
+     public void tickPrecipitation(BlockPos blockPos) {
++        if (weft.world.Precipitation.nothingToDo(this, blockPos)) return; // Weft - no biome lookup for columns that cannot freeze
+         BlockPos heightmapPos = this.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, blockPos);
+         BlockPos blockPos1 = heightmapPos.below();
+         Biome biome = this.getBiome(heightmapPos).value();
+@@ -1062,7 +_,7 @@
+                     component = Component.translatable("sleep.players_sleeping", this.sleepStatus.amountSleeping(), this.sleepStatus.sleepersNeeded(_int));
+                 }
+ 
+-                for (ServerPlayer serverPlayer : this.players) {
++                for (ServerPlayer serverPlayer : this.players()) { // Weft - state
+                     serverPlayer.displayClientMessage(component, true);
+                 }
+             }
+@@ -1070,9 +_,16 @@
+     }
+ 
+     public void updateSleepingPlayerList() {
+-        if (!this.players.isEmpty() && this.sleepStatus.update(this.players)) {
++        // Weft start - state - whoever counts last counts everybody who has gone to bed before
++        final List<ServerPlayer> players = this.players();
++        final boolean changed;
++        synchronized (this.sleepStatus) {
++            changed = !players.isEmpty() && this.sleepStatus.update(players);
++        }
++        if (changed) {
+             this.announceSleepStatus();
+         }
++        // Weft end - state
+     }
+ 
+     @Override
+@@ -1212,6 +_,8 @@
+         this.emptyTime = 0;
+     }
+ 
++    public int weft$hopperChecks; // Weft - hopper precheck - hoppers that looked for items in the last tick
++
+     private void tickFluid(BlockPos pos, Fluid fluid) {
+         BlockState blockState = this.getBlockState(pos);
+         FluidState fluidState = blockState.getFluidState();
+@@ -1219,7 +_,7 @@
+             fluidState.tick(this, pos, blockState);
+         }
+         // Paper start - rewrite chunk system
+-        if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
++        if ((++this.tickedBlocksOrFluids & 7L) != 0L != weft.world.ScheduledTicks.CADENCE.on()) { // Weft - mid-tick cadence
+             ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
+         }
+         // Paper end - rewrite chunk system
+@@ -1232,7 +_,7 @@
+             blockState.tick(this, pos, this.random);
+         }
+         // Paper start - rewrite chunk system
+-        if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
++        if ((++this.tickedBlocksOrFluids & 7L) != 0L != weft.world.ScheduledTicks.CADENCE.on()) { // Weft - mid-tick cadence
+             ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
+         }
+         // Paper end - rewrite chunk system
+@@ -1255,7 +_,7 @@
+         // Paper start - log detailed entity tick information
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot tick an entity off-main");
+         try {
+-            if (currentlyTickingEntity.get() == null) {
++            if (!weft.area.Here.onAreaThread() && currentlyTickingEntity.get() == null) { // Weft - areas - it is about the main thread
+                 currentlyTickingEntity.lazySet(entity);
+             }
+             // Paper end - log detailed entity tick information
+@@ -1267,7 +_,10 @@
+         profilerFiller.incrementCounter("tickNonPassenger");
+         final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity); // Paper - EAR 2
+         if (isActive) { // Paper - EAR 2
++        final long weftTurn = weft.Timings.startDetail(); // Weft - timings
+         entity.tick();
++        if (!(entity instanceof LivingEntity)) weft.Timings.endDetail(weft.Timings.Phase.OBJECTS, weftTurn); // Weft - timings
++        if (entity instanceof ServerPlayer) weft.Timings.endDetail(weft.Timings.Phase.PLAYERS, weftTurn); // Weft - timings
+         entity.postTick(); // CraftBukkit
+         } else {entity.inactiveTick();} // Paper - EAR 2
+         profilerFiller.pop();
+@@ -1277,7 +_,7 @@
+         }
+         // Paper start - log detailed entity tick information
+         } finally {
+-            if (currentlyTickingEntity.get() == entity) {
++            if (!weft.area.Here.onAreaThread() && currentlyTickingEntity.get() == entity) { // Weft - areas
+                 currentlyTickingEntity.lazySet(null);
+             }
+         }
+@@ -1288,6 +_,7 @@
+         if (passengerEntity.isRemoved() || passengerEntity.getVehicle() != ridingEntity) {
+             passengerEntity.stopRiding();
+         } else if (passengerEntity instanceof Player || this.entityTickList.contains(passengerEntity)) {
++            this.weft$activation.decide(passengerEntity); // Weft - lazy activation
+             passengerEntity.setOldPosAndRot();
+             passengerEntity.tickCount++;
+             passengerEntity.totalEntityAge++; // Paper - age-like counter for all entities
+@@ -1427,7 +_,7 @@
+     public List<ServerPlayer> getPlayers(Predicate<? super ServerPlayer> predicate, int maxResults) {
+         List<ServerPlayer> list = Lists.newArrayList();
+ 
+-        for (ServerPlayer serverPlayer : this.players) {
++        for (ServerPlayer serverPlayer : this.players()) { // Weft - state
+             if (predicate.test(serverPlayer)) {
+                 list.add(serverPlayer);
+                 if (list.size() >= maxResults) {
+@@ -1506,6 +_,7 @@
+     // CraftBukkit start
+     private boolean addEntity(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason spawnReason) {
+         org.spigotmc.AsyncCatcher.catchOp("entity add"); // Spigot
++        weft.area.Gate.changesLists(entity); // Weft - areas
+         entity.generation = false; // Paper - Don't fire sync event during generation; Reset flag if it was added during a ServerLevel generation process
+         // Paper start - extra debug info
+         if (entity.valid) {
+@@ -1520,6 +_,7 @@
+         } else {
+             if (entity instanceof net.minecraft.world.entity.item.ItemEntity itemEntity && itemEntity.getItem().isEmpty()) return false; // Paper - Prevent empty items from being added
+             // Paper start - capture all item additions to the world
++            final List<net.minecraft.world.entity.item.ItemEntity> captureDrops = this.weft$capturedDrops(); // Weft - state
+             if (captureDrops != null && entity instanceof net.minecraft.world.entity.item.ItemEntity) {
+                 captureDrops.add((net.minecraft.world.entity.item.ItemEntity) entity);
+                 return true;
+@@ -1694,6 +_,18 @@
+         this.gameEventDispatcher.post(gameEvent, pos, context);
+     }
+ 
++    // Weft start - state
++    /** Those of this thread's area. */
++    private List<Mob> weft$ownNavigatingMobs() {
++        final List<Mob> mobs;
++        synchronized (this.navigatingMobs) {
++            mobs = new java.util.ArrayList<>(this.navigatingMobs);
++        }
++        mobs.removeIf(mob -> !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(mob));
++        return mobs;
++    }
++    // Weft end - state
++
+     @Override
+     public void sendBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags) {
+         if (this.isUpdatingNavigations) {
+@@ -1702,7 +_,12 @@
+         }
+ 
+         this.getChunkSource().blockChanged(pos);
+-        this.pathTypesByPosCache.invalidate(pos);
++        // Weft start - state
++        if (this.pathTypesByPosCache != null) this.pathTypesByPosCache.invalidate(pos);
++        final weft.state.AreaState weftArea = this.weft$areaAt == null ? null : weft.state.AreaState.at(this, pos.getX() >> 4, pos.getZ() >> 4);
++        if (weftArea != null) weftArea.changed(pos);
++        // Weft end - state
++        if (this.weft$workerPathTypes != null) this.weft$workerPathTypes.invalidate(pos); // Weft - areas
+         if (this.paperConfig().misc.updatePathfindingOnBlockUpdate) { // Paper - option to disable pathfinding updates
+         VoxelShape collisionShape = oldState.getCollisionShape(this, pos);
+         VoxelShape collisionShape1 = newState.getCollisionShape(this, pos);
+@@ -1710,7 +_,13 @@
+             List<PathNavigation> list = new ObjectArrayList<>();
+ 
+             try { // Paper - catch CME see below why
+-            for (Mob mob : this.navigatingMobs) {
++            // Weft start - navigation index
++            if (weft.ai.AiSwitches.NAV_INDEX.on()) {
++                (weftArea != null && weft.state.Shared.isShared() ? weftArea.navigations : this.weft$navIndex).collect(pos, list); // Weft - state
++                if (weft.Weft.VERIFY && !weft.state.Shared.isShared()) this.weft$navIndex.verify(pos, list, this.navigatingMobs);
++            } else
++            // Weft end - navigation index
++            for (Mob mob : weft.state.Shared.isShared() ? this.weft$ownNavigatingMobs() : this.navigatingMobs) { // Weft - state
+                 PathNavigation navigation = mob.getNavigation();
+                 if (navigation.shouldRecomputePath(pos)) {
+                     list.add(navigation);
+@@ -1727,7 +_,7 @@
+             // Paper end - catch CME see below why
+ 
+             try {
+-                this.isUpdatingNavigations = true;
++                this.isUpdatingNavigations = !weft.state.Shared.isShared(); // Weft - state - only for the warning above
+ 
+                 for (PathNavigation pathNavigation : list) {
+                     pathNavigation.recomputePath();
+@@ -1741,29 +_,29 @@
+ 
+     @Override
+     public void updateNeighborsAt(BlockPos pos, Block block) {
+-        if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
++        if (this.weft$capturesBlocks()) { return; } // Paper - Cancel all physics during placement
+         this.updateNeighborsAt(pos, block, ExperimentalRedstoneUtils.initialOrientation(this, null, null));
+     }
+ 
+     @Override
+     public void updateNeighborsAt(BlockPos pos, Block block, @Nullable Orientation orientation) {
+-        if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, block, null, orientation);
++        if (this.weft$capturesBlocks()) { return; } // Paper - Cancel all physics during placement
++        this.weft$neighborUpdater().updateNeighborsAtExceptFromFacing(pos, block, null, orientation);
+     }
+ 
+     @Override
+     public void updateNeighborsAtExceptFromFacing(BlockPos pos, Block block, Direction facing, @Nullable Orientation orientation) {
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, block, facing, orientation);
++        this.weft$neighborUpdater().updateNeighborsAtExceptFromFacing(pos, block, facing, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(BlockPos pos, Block block, @Nullable Orientation orientation) {
+-        this.neighborUpdater.neighborChanged(pos, block, orientation);
++        this.weft$neighborUpdater().neighborChanged(pos, block, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(BlockState state, BlockPos pos, Block block, @Nullable Orientation orientation, boolean movedByPiston) {
+-        this.neighborUpdater.neighborChanged(state, pos, block, orientation, movedByPiston);
++        this.weft$neighborUpdater().neighborChanged(state, pos, block, orientation, movedByPiston);
+     }
+ 
+     @Override
+@@ -1853,7 +_,7 @@
+         // CraftBukkit end
+         ParticleOptions particleOptions = serverExplosion.isSmall() ? smallExplosionParticles : largeExplosionParticles;
+ 
+-        for (ServerPlayer serverPlayer : this.players) {
++        for (ServerPlayer serverPlayer : this.players()) {
+             if (serverPlayer.distanceToSqr(vec3) < 4096.0) {
+                 Optional<Vec3> optional = Optional.ofNullable(serverExplosion.getHitPlayers().get(serverPlayer));
+                 serverPlayer.connection.send(new ClientboundExplodePacket(vec3, optional, particleOptions, explosionSound));
+@@ -1869,6 +_,7 @@
+ 
+     @Override
+     public void blockEvent(BlockPos pos, Block block, int eventID, int eventParam) {
++        weft.area.Gate.outside(weft.area.Cause.BLOCK_EVENT, this, pos); // Weft - areas
+         this.blockEvents.add(new BlockEventData(pos, block, eventID, eventParam));
+     }
+ 
+@@ -1964,7 +_,7 @@
+         double zOffset,
+         double speed
+     ) {
+-        return sendParticlesSource(this.players, sender, type, overrideLimiter, alwaysShow, posX, posY, posZ, particleCount, xOffset, yOffset, zOffset, speed);
++        return sendParticlesSource(this.players(), sender, type, overrideLimiter, alwaysShow, posX, posY, posZ, particleCount, xOffset, yOffset, zOffset, speed);
+     }
+     public <T extends ParticleOptions> int sendParticlesSource(
+         List<ServerPlayer> receivers,
+@@ -2035,12 +_,12 @@
+     @Nullable
+     @Override
+     public Entity getEntity(int id) {
+-        return this.getEntities().get(id);
++        return weft.area.Gate.found(this.getEntities().get(id)); // Weft - areas
+     }
+ 
+     @Nullable
+     public Entity getEntity(UUID uniqueId) {
+-        return this.getEntities().get(uniqueId);
++        return weft.area.Gate.found(this.getEntities().get(uniqueId)); // Weft - areas
+     }
+ 
+     @Deprecated
+@@ -2203,6 +_,12 @@
+ 
+     @Override
+     public List<ServerPlayer> players() {
++        // Weft start - state
++        if (weft.state.Shared.isShared()) {
++            final List<ServerPlayer> now = this.weft$playersNow;
++            if (now != null) return now;
++        }
++        // Weft end - state
+         return this.players;
+     }
+ 
+@@ -2473,9 +_,31 @@
+     }
+ 
+     public PathTypeCache getPathTypeCache() {
++        if (this.weft$workerPathTypes != null && weft.area.Here.onAreaThread()) return this.weft$workerPathTypes.ofThisThread(); // Weft - areas
++        // Weft start - state
++        if (weft.state.Shared.isShared()) {
++            final weft.state.AreaState area = weft.state.AreaState.now(this);
++            if (area != null) return area.pathTypes();
++            return new PathTypeCache(); // nobody tells it about changes
++        }
++        if (this.pathTypesByPosCache == null) this.pathTypesByPosCache = new PathTypeCache();
++        // Weft end - state
+         return this.pathTypesByPosCache;
+     }
+ 
++    // Weft start - areas
++    @Nullable
++    private final weft.turn.WorkerPathTypes weft$workerPathTypes = weft.turn.WorkerPathTypes.create();
++    /** Which land belongs to which area. */
++    public final weft.area.AreaMap weft$areas = new weft.area.AreaMap(this);
++    /** Afterwards the positions of the players can be read by any thread, until the list of players changes. */
++    public void weft$preparePlayers() {
++        if (this.weft$playerIndex != null) {
++            this.weft$playerIndex.slots(this.players());
++        }
++    }
++    // Weft end - areas
++
+     @Override
+     public void close() throws IOException {
+         super.close();
+@@ -2583,7 +_,7 @@
+     // Paper start - optimize redstone (Alternate Current)
+     @Override
+     public alternate.current.wire.WireHandler getWireHandler() {
+-        return wireHandler;
++        return weft.state.Shared.isShared() ? this.weft$updates.now().wires : wireHandler; // Weft - state
+     }
+     // Paper end - optimize redstone (Alternate Current)
+ 
+@@ -2619,8 +_,14 @@
+         public void onTrackingStart(Entity entity) {
+             org.spigotmc.AsyncCatcher.catchOp("entity register"); // Spigot
+             // ServerLevel.this.getChunkSource().addEntity(entity); // Paper - ignore and warn about illegal addEntity calls instead of crashing server; moved down below valid=true
++            synchronized (ServerLevel.this.moonrise$getEntityLookup()) { // Weft - state
++            if (entity instanceof Player && ServerLevel.this.weft$playerIndex != null) ServerLevel.this.weft$playerIndex.tracked(1); // Weft - distance clock
+             if (entity instanceof ServerPlayer serverPlayer) {
+                 ServerLevel.this.players.add(serverPlayer);
++                ServerLevel.this.weft$playersChanged(); // Weft - state
++            }
++            } // Weft - state
++            if (entity instanceof ServerPlayer serverPlayer) {
+                 ServerLevel.this.updateSleepingPlayerList();
+             }
+ 
+@@ -2632,18 +_,18 @@
+                     );
+                 }
+ 
+-                ServerLevel.this.navigatingMobs.add(mob);
++                synchronized (ServerLevel.this.navigatingMobs) { ServerLevel.this.navigatingMobs.add(mob); } // Weft - state
++                if (ServerLevel.this.weft$navIndex != null) ServerLevel.this.weft$navIndex.track(mob); // Weft - navigation index
+             }
+ 
+             if (entity instanceof EnderDragon enderDragon) {
+-                for (EnderDragonPart enderDragonPart : enderDragon.getSubEntities()) {
+-                    ServerLevel.this.dragonParts.put(enderDragonPart.getId(), enderDragonPart);
+-                }
++                ServerLevel.this.weft$changeDragonParts(enderDragon, true); // Weft - state
+             }
+ 
+             entity.updateDynamicGameEventListener(DynamicGameEventListener::add);
+             entity.inWorld = true; // CraftBukkit - Mark entity as in world
+             entity.valid = true; // CraftBukkit
++            ServerLevel.this.weft$activation.added(entity); // Weft - lazy activation
+             ServerLevel.this.getChunkSource().addEntity(entity); // Paper - ignore and warn about illegal addEntity calls instead of crashing server
+             // Paper start - Entity origin API
+             if (entity.getOriginVector() == null) {
+@@ -2668,10 +_,7 @@
+                             continue;
+                         }
+ 
+-                        map.carriedByPlayers.remove(player);
+-                        if (map.carriedBy.removeIf(holdingPlayer -> holdingPlayer.player == player)) {
+-                            map.decorations.remove(player.getName().getString());
+-                        }
++                        map.weft$removePlayer(player); // Weft - state
+                     }
+                 }
+             }
+@@ -2689,8 +_,12 @@
+             }
+             // Spigot end
+             ServerLevel.this.getChunkSource().removeEntity(entity);
++            if (entity instanceof Player && ServerLevel.this.weft$playerIndex != null) synchronized (ServerLevel.this.moonrise$getEntityLookup()) { ServerLevel.this.weft$playerIndex.tracked(-1); } // Weft - distance clock
+             if (entity instanceof ServerPlayer serverPlayer) {
++                synchronized (ServerLevel.this.moonrise$getEntityLookup()) { // Weft - state
+                 ServerLevel.this.players.remove(serverPlayer);
++                ServerLevel.this.weft$playersChanged();
++                } // Weft - state
+                 ServerLevel.this.updateSleepingPlayerList();
+             }
+ 
+@@ -2702,13 +_,12 @@
+                     );
+                 }
+ 
+-                ServerLevel.this.navigatingMobs.remove(mob);
++                synchronized (ServerLevel.this.navigatingMobs) { ServerLevel.this.navigatingMobs.remove(mob); } // Weft - state
++                if (ServerLevel.this.weft$navIndex != null) ServerLevel.this.weft$navIndex.untrack(mob); // Weft - navigation index
+             }
+ 
+             if (entity instanceof EnderDragon enderDragon) {
+-                for (EnderDragonPart enderDragonPart : enderDragon.getSubEntities()) {
+-                    ServerLevel.this.dragonParts.remove(enderDragonPart.getId());
+-                }
++                ServerLevel.this.weft$changeDragonParts(enderDragon, false); // Weft - state
+             }
+ 
+             entity.updateDynamicGameEventListener(DynamicGameEventListener::remove);

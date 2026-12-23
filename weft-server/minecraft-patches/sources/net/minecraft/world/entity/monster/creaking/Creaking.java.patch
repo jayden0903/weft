@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/monster/creaking/Creaking.java
++++ b/net/minecraft/world/entity/monster/creaking/Creaking.java
+@@ -156,6 +_,7 @@
+         if (homePos == null || damageSource.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+             return super.hurtServer(level, damageSource, amount);
+         } else if (!this.isInvulnerableTo(level, damageSource) && this.invulnerabilityAnimationRemainingTicks <= 0 && !this.isDeadOrDying()) {
++            weft.area.Gate.writes(this, weft.area.Cause.DAMAGE); // Weft - areas
+             Player player = this.blameSourceForDamage(damageSource);
+             Entity directEntity = damageSource.getDirectEntity();
+             if (!(directEntity instanceof LivingEntity) && !(directEntity instanceof Projectile) && player == null) {

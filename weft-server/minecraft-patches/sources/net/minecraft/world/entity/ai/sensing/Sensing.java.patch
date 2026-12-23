@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/ai/sensing/Sensing.java
++++ b/net/minecraft/world/entity/ai/sensing/Sensing.java
+@@ -30,6 +_,7 @@
+         } else {
+             ProfilerFiller profilerFiller = Profiler.get();
+             profilerFiller.push("hasLineOfSight");
++            this.mob.weft$quiet = false; // Weft - bat turn - to be forgotten in the next turn
+             boolean hasLineOfSight = this.mob.hasLineOfSight(entity);
+             profilerFiller.pop();
+             if (hasLineOfSight) {

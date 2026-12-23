@@ -1,0 +1,18 @@
+--- a/net/minecraft/world/entity/animal/horse/Llama.java
++++ b/net/minecraft/world/entity/animal/horse/Llama.java
+@@ -386,6 +_,7 @@
+ 
+     public void leaveCaravan() {
+         if (this.caravanHead != null) {
++            weft.area.Gate.changes(this.caravanHead, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+             this.caravanHead.caravanTail = null;
+         }
+ 
+@@ -393,6 +_,7 @@
+     }
+ 
+     public void joinCaravan(Llama caravanHead) {
++        weft.area.Gate.changes(caravanHead, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.caravanHead = caravanHead;
+         this.caravanHead.caravanTail = this;
+     }

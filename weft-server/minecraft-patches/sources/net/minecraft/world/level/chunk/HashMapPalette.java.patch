@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/chunk/HashMapPalette.java
++++ b/net/minecraft/world/level/chunk/HashMapPalette.java
+@@ -53,6 +_,7 @@
+                 id = this.resizeHandler.onResize(this.bits + 1, state);
+             } else {
+                 id = this.values.add(state);
++                java.lang.invoke.VarHandle.storeStoreFence(); // Weft - palette order - the light engine reads without a lock, see LinearPalette
+             }
+             // Paper end - Perf: Avoid unnecessary resize operation in CrudeIncrementalIntIdentityHashBiMap and optimize
+         }

@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/ai/control/JumpControl.java
++++ b/net/minecraft/world/entity/ai/control/JumpControl.java
+@@ -11,6 +_,7 @@
+     }
+ 
+     public void jump() {
++        this.mob.weft$quiet = false; // Weft - bat turn
+         this.jump = true;
+     }
+ 

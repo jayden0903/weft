@@ -1,0 +1,36 @@
+--- a/net/minecraft/world/entity/ai/goal/target/NearestHealableRaiderTargetGoal.java
++++ b/net/minecraft/world/entity/ai/goal/target/NearestHealableRaiderTargetGoal.java
+@@ -25,13 +_,32 @@
+     public boolean canUse() {
+         if (this.cooldown > 0 || !this.mob.getRandom().nextBoolean()) {
+             return false;
+-        } else if (!((Raider)this.mob).hasActiveRaid()) {
++        } else {
++            return this.weft$findRaider(); // Weft - goal draws
++        }
++    }
++
++    // Weft start - goal draws
++    private boolean weft$findRaider() {
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++        if (!((Raider)this.mob).hasActiveRaid()) {
+             return false;
+         } else {
+             this.findTarget();
+             return this.target != null;
+         }
+     }
++
++    @Override
++    public boolean weft$canUseAfterDraw() {
++        return this.weft$findRaider();
++    }
++
++    @Override
++    public int weft$ask() {
++        return this.cooldown > 0 || !this.mob.getRandom().nextBoolean() ? weft.ai.GoalDraws.REFUSES : weft.ai.GoalDraws.ACCEPTED;
++    }
++    // Weft end - goal draws
+ 
+     @Override
+     public void start() {

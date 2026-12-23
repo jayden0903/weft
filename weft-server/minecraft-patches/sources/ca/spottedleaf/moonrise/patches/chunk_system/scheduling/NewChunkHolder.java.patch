@@ -1,0 +1,205 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -80,7 +_,7 @@
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot sync load entity data off-main");
+         final CompoundTag entityChunk;
+         final ChunkEntitySlices ret;
+-        final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             if (this.entityChunk != null && (transientChunk || !this.entityChunk.isTransient())) {
+                 return this.entityChunk;
+@@ -112,7 +_,7 @@
+                 entityChunk = null;
+             }
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+ 
+         if (!transientChunk) {
+@@ -151,7 +_,7 @@
+         final List<GenericDataLoadTaskCallback> completeWaiters;
+         ChunkLoadTask.EntityDataLoadTask entityDataLoadTask = null;
+         boolean scheduleEntityTask = false;
+-        ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             final List<GenericDataLoadTaskCallback> waiters = this.entityDataLoadTaskWaiters;
+             this.entityDataLoadTask = null;
+@@ -187,7 +_,7 @@
+                 }
+             }
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+ 
+         if (scheduleEntityTask) {
+@@ -201,11 +_,11 @@
+             }
+         }
+ 
+-        schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             this.checkUnload();
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+     }
+ 
+@@ -272,7 +_,7 @@
+         final List<GenericDataLoadTaskCallback> completeWaiters;
+         ChunkLoadTask.PoiDataLoadTask poiDataLoadTask = null;
+         boolean schedulePoiTask = false;
+-        ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             final List<GenericDataLoadTaskCallback> waiters = this.poiDataLoadTaskWaiters;
+             this.poiDataLoadTask = null;
+@@ -308,7 +_,7 @@
+                 }
+             }
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+ 
+         if (schedulePoiTask) {
+@@ -321,11 +_,11 @@
+                 callback.acceptCompleted(result);
+             }
+         }
+-        schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             this.checkUnload();
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+     }
+ 
+@@ -433,7 +_,7 @@
+         @Override
+         public boolean cancel() {
+             final NewChunkHolder holder = this.chunkHolder;
+-            final ReentrantAreaLock.Node schedulingLock = holder.scheduler.schedulingLockArea.lock(holder.chunkX, holder.chunkZ);
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(holder.scheduler.schedulingLockArea, holder.chunkX, holder.chunkZ); // Weft - lane
+             try {
+                 if (!this.completed) {
+                     this.completed = true;
+@@ -442,7 +_,7 @@
+                 }
+                 return false;
+             } finally {
+-                holder.scheduler.schedulingLockArea.unlock(schedulingLock);
++                weft.lane.Locks.unlock(holder.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+             }
+         }
+     }
+@@ -878,13 +_,13 @@
+         }
+ 
+         this.getUnloadTask(type).completable().complete(data);
+-        final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             // can only write to these fields while holding the schedule lock
+             this.removeUnloadTask(type);
+             this.checkUnload();
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+     }
+ 
+@@ -922,12 +_,12 @@
+             this.lastEntityUnload = null;
+ 
+             if (entityChunk.unload()) {
+-                final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++                final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+                 try {
+                     entityChunk.setTransient(true);
+                     this.entityChunk = entityChunk;
+                 } finally {
+-                    this.scheduler.schedulingLockArea.unlock(schedulingLock);
++                    weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+                 }
+             } else {
+                 ((ChunkSystemServerLevel)this.world).moonrise$getEntityLookup().entitySectionUnload(this.chunkX, this.chunkZ);
+@@ -1185,7 +_,7 @@
+     }
+ 
+     private void onFullChunkLoadChange(final boolean loaded, final List<NewChunkHolder> changedFullStatus) {
+-        final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ, NEIGHBOUR_RADIUS);
++        final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ, NEIGHBOUR_RADIUS); // Weft - lane
+         try {
+             for (int dz = -NEIGHBOUR_RADIUS; dz <= NEIGHBOUR_RADIUS; ++dz) {
+                 for (int dx = -NEIGHBOUR_RADIUS; dx <= NEIGHBOUR_RADIUS; ++dx) {
+@@ -1202,7 +_,7 @@
+                 }
+             }
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+     }
+ 
+@@ -1228,6 +_,7 @@
+         }
+ 
+         this.processingFullStatus = true;
++        ++this.scheduler.chunkHolderManager.weft$statusChangesBegun; // Weft - block entity count
+         try {
+             for (;;) {
+                 // check if we have any remaining work to do
+@@ -1240,17 +_,18 @@
+ 
+                 if (pending == current) {
+                     if (pending == FullChunkStatus.INACCESSIBLE) {
+-                        final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++                        final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+                         try {
+                             this.checkUnload();
+                         } finally {
+-                            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++                            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+                         }
+                     }
+                     return ret;
+                 }
+ 
+                 ret = true;
++                if (weft.engine.HopperPrecheck.FEATURE.enabled()) weft.engine.HopperPrecheck.appeared(); // Weft - hopper precheck - a load can get here without a poll
+ 
+                 // note: because the chunk system delays any ticket downgrade to the chunk holder manager tick, we
+                 //       do not need to consider cases where the ticket level may decrease during this call by asynchronous
+@@ -1313,6 +_,7 @@
+                 }
+             }
+         } finally {
++            ++this.scheduler.chunkHolderManager.weft$statusChangesDone; // Weft - block entity count
+             this.processingFullStatus = false;
+         }
+     }
+@@ -1643,14 +_,14 @@
+             }
+             final List<NewChunkHolder> changedLoadStatus = new ArrayList<>();
+             // theoretically, we could schedule a chunk at the max radius which performs another max radius access. So we need to double the radius.
+-            final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ, 2 * ChunkTaskScheduler.getMaxAccessRadius());
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ, 2 * ChunkTaskScheduler.getMaxAccessRadius()); // Weft - lane
+             try {
+                 for (int i = 0, len = neighbours.size(); i < len; ++i) {
+                     neighbours.get(i).removeNeighbourUsingChunk();
+                 }
+                 this.onChunkGenComplete(access, taskStatus, tasks, changedLoadStatus);
+             } finally {
+-                this.scheduler.schedulingLockArea.unlock(schedulingLock);
++                weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+             }
+             this.scheduler.chunkHolderManager.addChangedStatuses(changedLoadStatus);
+ 

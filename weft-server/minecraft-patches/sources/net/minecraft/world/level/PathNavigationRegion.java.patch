@@ -1,0 +1,70 @@
+--- a/net/minecraft/world/level/PathNavigationRegion.java
++++ b/net/minecraft/world/level/PathNavigationRegion.java
+@@ -64,7 +_,37 @@
+         return this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+     }
+ 
++    // Weft start - path region
++    @javax.annotation.Nullable
++    private EmptyLevelChunk weft$empty; // the last one made; a search that leaves the loaded chunks asks for the same one again and again
++
++    private ChunkAccess weft$emptyChunk(final int x, final int z) {
++        if (this.weft$empty == null || this.weft$empty.locX != x || this.weft$empty.locZ != z) {
++            this.weft$empty = new EmptyLevelChunk(this.level, new ChunkPos(x, z), this.plains.get());
++        }
++        return this.weft$empty;
++    }
++
++    private void weft$verify(final BlockPos pos) {
++        final EmptyLevelChunk chunk = new EmptyLevelChunk(this.level, new ChunkPos(pos), this.plains.get());
++        weft.Verify.check("path.region", chunk.getBlockState(pos) == Blocks.VOID_AIR.defaultBlockState()
++            && chunk.getFluidState(pos) == Fluids.EMPTY.defaultFluidState(), pos::toShortString);
++    }
++    // Weft end - path region
++
++    // Weft start - path danger
++    public final Level weft$level() {
++        return this.level;
++    }
++    // Weft end - path danger
++
+     private ChunkAccess getChunk(int x, int z) {
++        // Weft start - path region
++        if (weft.ai.AiSwitches.PATH_REGION.on()) {
++            final ChunkAccess chunk = this.getChunkIfLoaded(x, z);
++            return chunk != null ? chunk : this.weft$emptyChunk(x, z);
++        }
++        // Weft end - path region
+         int i = x - this.centerX;
+         int i1 = z - this.centerZ;
+         if (i >= 0 && i < this.chunks.length && i1 >= 0 && i1 < this.chunks[i].length) { // Paper - if this changes, update getChunkIfLoaded below
+@@ -126,6 +_,14 @@
+         if (this.isOutsideBuildHeight(pos)) {
+             return Blocks.AIR.defaultBlockState();
+         } else {
++            // Weft start - path region - what an EmptyLevelChunk answers
++            if (weft.ai.AiSwitches.PATH_REGION.on()) {
++                final ChunkAccess loaded = this.getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4);
++                if (loaded != null) return loaded.getBlockState(pos);
++                if (weft.Weft.VERIFY) this.weft$verify(pos);
++                return Blocks.VOID_AIR.defaultBlockState();
++            }
++            // Weft end - path region
+             ChunkAccess chunk = this.getChunk(pos);
+             return chunk.getBlockState(pos);
+         }
+@@ -136,6 +_,14 @@
+         if (this.isOutsideBuildHeight(pos)) {
+             return Fluids.EMPTY.defaultFluidState();
+         } else {
++            // Weft start - path region - what an EmptyLevelChunk answers
++            if (weft.ai.AiSwitches.PATH_REGION.on()) {
++                final ChunkAccess loaded = this.getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4);
++                if (loaded != null) return loaded.getFluidState(pos);
++                if (weft.Weft.VERIFY) this.weft$verify(pos);
++                return Fluids.EMPTY.defaultFluidState();
++            }
++            // Weft end - path region
+             ChunkAccess chunk = this.getChunk(pos);
+             return chunk.getFluidState(pos);
+         }

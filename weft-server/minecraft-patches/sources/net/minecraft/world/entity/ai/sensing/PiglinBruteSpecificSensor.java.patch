@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/sensing/PiglinBruteSpecificSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/PiglinBruteSpecificSensor.java
+@@ -34,7 +_,7 @@
+             .map(Mob.class::cast);
+ 
+         for (LivingEntity livingEntity : brain.getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElse(ImmutableList.of())) {
+-            if (livingEntity instanceof AbstractPiglin && ((AbstractPiglin)livingEntity).isAdult()) {
++            if (livingEntity instanceof AbstractPiglin && weft.area.Gate.looksAt(livingEntity) && ((AbstractPiglin)livingEntity).isAdult()) { // Weft - areas
+                 list.add((AbstractPiglin)livingEntity);
+             }
+         }

@@ -1,0 +1,23 @@
+--- a/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
+@@ -80,6 +_,20 @@
+     }
+     // Paper end - Configurable sculk sensor listener range
+ 
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return this.vibrationData.getCurrentVibration() == null && this.vibrationData.getSelectionStrategy().weft$isEmpty();
++    }
++    // Weft end - skip idle block entities
++    // Weft start - sleeping block entities
++    @Override
++    public boolean weft$fallAsleep() {
++        this.vibrationData.weft$wakes(this);
++        return true;
++    }
++    // Weft end - sleeping block entities
++
+     @Override
+     public VibrationSystem.Data getVibrationData() {
+         return this.vibrationData;

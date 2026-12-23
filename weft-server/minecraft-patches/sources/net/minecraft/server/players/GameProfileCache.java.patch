@@ -1,0 +1,73 @@
+--- a/net/minecraft/server/players/GameProfileCache.java
++++ b/net/minecraft/server/players/GameProfileCache.java
+@@ -247,7 +_,70 @@
+         return list;
+     }
+ 
++    // Weft start - user cache off the main thread
++    private static final weft.Switch weft$OFF_MAIN = weft.Switch.of("join.usercache", true);
++    private final AtomicReference<List<weft$Entry>> weft$unsaved = new AtomicReference<>();
++    private final Object weft$fileLock = new Object();
++
++    /** The access count changes while other threads look up profiles, so the order is that of the time of the save. */
++    private record weft$Entry(GameProfileCache.GameProfileInfo info, long lastAccess) {
++    }
++
++    private void weft$save(final boolean asyncSave) {
++        final List<weft$Entry> entries = new java.util.ArrayList<>(this.profilesByUUID.size());
++        final boolean taskPending;
++        this.stateLock.lock();
++        try {
++            for (final GameProfileCache.GameProfileInfo info : this.profilesByUUID.values()) {
++                entries.add(new weft$Entry(info, info.getLastAccess()));
++            }
++            if (weft.Weft.VERIFY) {
++                weft.Verify.check("usercache", this.weft$json(this.listTopMRUProfiles(org.spigotmc.SpigotConfig.userCacheCap).stream()).equals(this.weft$json(entries)), () -> "a user cache of " + entries.size() + " profiles");
++            }
++            taskPending = this.weft$unsaved.getAndSet(entries) != null; // under the lock, so that an older list never replaces a newer one
++        } finally {
++            this.stateLock.unlock();
++        }
++        if (!asyncSave) {
++            this.weft$writeNewest();
++        } else if (!taskPending) { // else that task writes these instead
++            io.papermc.paper.util.MCUtil.scheduleAsyncTask(this::weft$writeNewest);
++        }
++    }
++
++    private void weft$writeNewest() {
++        synchronized (this.weft$fileLock) {
++            final List<weft$Entry> entries = this.weft$unsaved.getAndSet(null);
++            if (entries == null) {
++                return; // another thread has just written them
++            }
++            final String json = this.weft$json(entries);
++            try (Writer writer = Files.newWriter(this.file, StandardCharsets.UTF_8)) {
++                writer.write(json);
++            } catch (final IOException ignored) { // as in save
++            }
++        }
++    }
++
++    private String weft$json(final List<weft$Entry> entries) {
++        return this.weft$json(entries.stream().sorted(Comparator.comparingLong(weft$Entry::lastAccess).reversed()).limit(org.spigotmc.SpigotConfig.userCacheCap).map(weft$Entry::info));
++    }
++
++    private String weft$json(final Stream<GameProfileCache.GameProfileInfo> infos) {
++        final JsonArray json = new JsonArray();
++        final DateFormat dateFormat = createDateFormat();
++        infos.forEach(info -> json.add(writeGameProfile(info, dateFormat)));
++        return this.gson.toJson((JsonElement)json);
++    }
++    // Weft end - user cache off the main thread
++
+     public void save(boolean asyncSave) { // Paper - Perf: Async GameProfileCache saving
++        // Weft start - user cache off the main thread
++        if (weft$OFF_MAIN.on()) {
++            this.weft$save(asyncSave);
++            return;
++        }
++        // Weft end - user cache off the main thread
+         JsonArray jsonArray = new JsonArray();
+         DateFormat dateFormat = createDateFormat();
+         this.listTopMRUProfiles(org.spigotmc.SpigotConfig.userCacheCap).forEach((info) -> jsonArray.add(writeGameProfile(info, dateFormat))); // Spigot // Paper - Fix GameProfileCache concurrency

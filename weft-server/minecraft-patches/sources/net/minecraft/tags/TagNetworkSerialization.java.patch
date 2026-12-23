@@ -1,0 +1,15 @@
+--- a/net/minecraft/tags/TagNetworkSerialization.java
++++ b/net/minecraft/tags/TagNetworkSerialization.java
+@@ -64,6 +_,12 @@
+             this.tags = tags;
+         }
+ 
++        // Weft start - registry cache
++        public Map<ResourceLocation, IntList> weft$tags() {
++            return this.tags;
++        }
++        // Weft end - registry cache
++
+         public void write(FriendlyByteBuf buffer) {
+             buffer.writeMap(this.tags, FriendlyByteBuf::writeResourceLocation, FriendlyByteBuf::writeIntIdList);
+         }

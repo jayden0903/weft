@@ -1,0 +1,23 @@
+--- a/net/minecraft/world/entity/ai/sensing/MobSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/MobSensor.java
+@@ -40,7 +_,19 @@
+     public void checkForMobsNearby(T sensingEntity) {
+         Optional<List<LivingEntity>> memory = sensingEntity.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES);
+         if (!memory.isEmpty()) {
+-            boolean flag = memory.get().stream().anyMatch(livingEntity -> this.mobTest.test(sensingEntity, livingEntity));
++            // Weft start - sensor loops
++            if (weft.ai.AiSwitches.SENSOR_LOOPS.on()) {
++                for (final LivingEntity livingEntity : memory.get()) {
++                    weft.area.Gate.looksAt(livingEntity); // Weft - areas
++                    if (this.mobTest.test(sensingEntity, livingEntity)) {
++                        this.mobDetected(sensingEntity);
++                        return;
++                    }
++                }
++                return;
++            }
++            // Weft end - sensor loops
++            boolean flag = memory.get().stream().anyMatch(livingEntity -> weft.area.Gate.looksAt(livingEntity) && this.mobTest.test(sensingEntity, livingEntity));
+             if (flag) {
+                 this.mobDetected(sensingEntity);
+             }

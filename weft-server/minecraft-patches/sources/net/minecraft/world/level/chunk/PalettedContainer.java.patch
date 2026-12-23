@@ -1,0 +1,153 @@
+--- a/net/minecraft/world/level/chunk/PalettedContainer.java
++++ b/net/minecraft/world/level/chunk/PalettedContainer.java
+@@ -102,6 +_,58 @@
+     }
+     // Paper end - optimise palette reads
+ 
++    // Weft start - cell masks
++    // They live here and not in the chunk section because plugins write to section.states directly or replace its data.
++    private static int weft$queries; // main thread only, a lost update from another thread does not matter
++
++    /**
++     * Only for block states. One bit per 4x4x4 cell, see {@link weft.world.CellMasks#bit(int, int, int)}. A clear bit
++     * proves that no block of the cell holds a fluid, a set bit proves nothing.
++     */
++    public final long weft$fluidCells() {
++        return this.weft$dataWithMasks().weft$fluidCells;
++    }
++
++    /**
++     * Only for block states. Same bits as {@link #weft$fluidCells()}. A set bit proves that all 64 blocks of the cell
++     * are {@code weft$alwaysConductor}, a clear bit proves nothing.
++     */
++    public final long weft$solidQuarts() {
++        return this.weft$dataWithMasks().weft$solidQuarts;
++    }
++
++    private PalettedContainer.Data<T> weft$dataWithMasks() {
++        final PalettedContainer.Data<T> data = this.data;
++        if (!data.weft$hasMasks()) {
++            return this.weft$scan();
++        }
++        if (weft.Weft.VERIFY && (++weft$queries & 255) == 0) {
++            this.weft$verify();
++        }
++        return data;
++    }
++
++    private synchronized PalettedContainer.Data<T> weft$scan() {
++        final PalettedContainer.Data<T> data = this.data;
++        final int generation = weft.ai.StateFacts.stateGeneration(); // before the states are read
++        final weft.world.CellMasks masks = weft.world.CellMasks.scan(data.palette, data.storage);
++        data.weft$fluidCells = masks.fluidCells();
++        data.weft$solidQuarts = masks.solidQuarts();
++        data.weft$masksUntil = generation + weft.world.CellMasks.MAX_STALE_WRITES; // last, it publishes the masks
++        return data;
++    }
++
++    private synchronized void weft$verify() {
++        final PalettedContainer.Data<T> data = this.data;
++        final weft.world.CellMasks real = weft.world.CellMasks.scan(data.palette, data.storage);
++        final long fluidCells = data.weft$fluidCells;
++        final long solidQuarts = data.weft$solidQuarts;
++        weft.Verify.check("fluidcells", (real.fluidCells() & ~fluidCells) == 0L, () -> "mask " + Long.toHexString(fluidCells) + ", storage " + Long.toHexString(real.fluidCells()));
++        weft.Verify.check("solidquarts", (solidQuarts & ~real.solidQuarts()) == 0L, () -> "mask " + Long.toHexString(solidQuarts) + ", storage " + Long.toHexString(real.solidQuarts()));
++    }
++    // Weft end - cell masks
++    public int weft$section; // Weft - surroundings - where the section is, 0 as long as no entity remembers its blocks. Written with the lock, see Surroundings.watch
++
+     // Paper start - Anti-Xray - Add preset values
+     @Deprecated @io.papermc.paper.annotation.DoNotUse
+     public PalettedContainer(IdMap<T> registry, PalettedContainer.Strategy strategy, PalettedContainer.Configuration<T> configuration, BitStorage storage, List<T> values) {
+@@ -190,6 +_,8 @@
+         // Paper end - Anti-Xray
+         PalettedContainer.Data<T> data1 = this.createOrReuseData(data, bits);
+         data1.copyFrom(data.palette, data.storage);
++        data1.weft$copyMasks(data); // Weft - cell masks
++        this.updateData(data1); // Weft - palette order - other threads never see the data without its palette
+         this.data = data1;
+         // Paper start - Anti-Xray
+         this.addPresetValues();
+@@ -226,8 +_,13 @@
+         // Paper start - optimise palette reads
+         final int paletteIdx = this.data.palette.idFor(state);
+         final PalettedContainer.Data<T> data = this.data;
++        data.weft$beforeWrite(index, state); // Weft - cell masks
+         final int prev = data.storage.getAndSet(index, paletteIdx);
+-        return this.readPalette(data, prev);
++        // Weft start - surroundings
++        final T previous = this.readPalette(data, prev);
++        if (this.weft$section != 0) weft.entity.Surroundings.blockChanged(this.weft$section, previous, state);
++        return previous;
++        // Weft end - surroundings
+         // Paper end - optimise palette reads
+     }
+ 
+@@ -243,7 +_,10 @@
+ 
+     private void set(int index, T state) {
+         int i = this.data.palette.idFor(state);
++        this.data.weft$beforeWrite(index, state); // Weft - cell masks
++        final T previous = this.weft$section != 0 ? this.get(index) : null; // Weft - surroundings
+         this.data.storage.set(index, i);
++        if (previous != null) weft.entity.Surroundings.blockChanged(this.weft$section, previous, state); // Weft - surroundings
+     }
+ 
+     @Override
+@@ -271,7 +_,7 @@
+ 
+         try {
+             int _byte = buffer.readByte();
+-            PalettedContainer.Data<T> data = this.createOrReuseData(this.data, _byte);
++            PalettedContainer.Data<T> data = this.createOrReuseData(null, _byte); // Weft - cell masks - always new data, nothing known about the old contents may survive
+             data.palette.read(buffer);
+             buffer.readLongArray(data.storage.getRaw());
+             this.data = data;
+@@ -464,6 +_,47 @@
+             this.moonrise$palette = palette;
+         }
+         // Paper end - optimise palette reads
++
++        // Weft start - cell masks
++        // Written by whoever may write to the storage. Other threads can read them, but see a write that runs at the same time late.
++        private long weft$fluidCells;
++        private long weft$solidQuarts;
++        private volatile int weft$masksUntil; // the state generation of the masks plus the number of stale writes until the next scan
++
++        private boolean weft$hasMasks() {
++            final int writesLeft = this.weft$masksUntil - weft.ai.StateFacts.stateGeneration();
++            return writesLeft > 0 && writesLeft <= weft.world.CellMasks.MAX_STALE_WRITES;
++        }
++
++        /** After the palette has an id for the state, because that can replace the data. */
++        private void weft$beforeWrite(final int index, final T state) {
++            if (!this.weft$hasMasks()) {
++                return;
++            }
++            final net.minecraft.world.level.block.state.BlockState block = (net.minecraft.world.level.block.state.BlockState)state;
++            final long cell = weft.world.CellMasks.bit(index);
++            boolean stale = false;
++            if (!block.getFluidState().isEmpty()) {
++                this.weft$fluidCells |= cell;
++            } else {
++                stale = (this.weft$fluidCells & cell) != 0L;
++            }
++            if (!block.weft$alwaysConductor) {
++                this.weft$solidQuarts &= ~cell;
++            } else {
++                stale |= (this.weft$solidQuarts & cell) == 0L;
++            }
++            if (stale) {
++                --this.weft$masksUntil;
++            }
++        }
++
++        private void weft$copyMasks(final PalettedContainer.Data<T> other) {
++            this.weft$fluidCells = other.weft$fluidCells;
++            this.weft$solidQuarts = other.weft$solidQuarts;
++            this.weft$masksUntil = other.weft$masksUntil;
++        }
++        // Weft end - cell masks
+ 
+         public void copyFrom(Palette<T> palette, BitStorage bitStorage) {
+             for (int i = 0; i < bitStorage.getSize(); i++) {

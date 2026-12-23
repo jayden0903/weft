@@ -1,0 +1,119 @@
+--- a/net/minecraft/world/entity/animal/Turtle.java
++++ b/net/minecraft/world/entity/animal/Turtle.java
+@@ -362,6 +_,7 @@
+             if (event.isCancelled()) return;
+             // Paper end - Add EntityFertilizeEggEvent event
+ 
++            weft.area.Gate.writes(this.partner, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+             if (loveCause != null) {
+                 loveCause.awardStat(Stats.ANIMALS_BRED);
+                 CriteriaTriggers.BRED_ANIMALS.trigger(loveCause, this.animal, this.partner, null);
+@@ -391,13 +_,37 @@
+             this.speedModifier = speedModifier;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            if (this.turtle.isBaby()) {
++                return weft.ai.GoalDraws.REFUSES;
++            }
++            if (this.turtle.hasEgg()) {
++                return weft.ai.GoalDraws.ASK;
++            }
++            return this.turtle.getRandom().nextInt(reducedTickDelay(700)) == 0 ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++        }
++
++        private boolean weft$isFarFromHome() {
++            if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++            return !this.turtle.getHomePos().closerToCenterThan(this.turtle.position(), 64.0);
++        }
++
++        @Override
++        public boolean weft$canUseAfterDraw() {
++            return this.weft$isFarFromHome()
++                && new com.destroystokyo.paper.event.entity.TurtleGoHomeEvent((org.bukkit.entity.Turtle) this.turtle.getBukkitEntity()).callEvent();
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return !this.turtle.isBaby()
+                 && (
+                     this.turtle.hasEgg()
+                         || this.turtle.getRandom().nextInt(reducedTickDelay(700)) == 0
+-                            && !this.turtle.getHomePos().closerToCenterThan(this.turtle.position(), 64.0)
++                            && this.weft$isFarFromHome() // Weft - goal draws
+                 ) && new com.destroystokyo.paper.event.entity.TurtleGoHomeEvent((org.bukkit.entity.Turtle) this.turtle.getBukkitEntity()).callEvent(); // Paper - Turtle API
+         }
+ 
+@@ -464,6 +_,13 @@
+             return !this.turtle.isInWater() && this.tryTicks <= 1200 && this.isValidTarget(this.turtle.level(), this.blockPos);
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return !this.turtle.isInWater() && (this.turtle.isBaby() || !this.turtle.isGoingHome() && !this.turtle.hasEgg()) ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.turtle.isBaby() && !this.turtle.isInWater()
+@@ -476,6 +_,13 @@
+             return this.tryTicks % 160 == 0;
+         }
+ 
++        // Weft start - block search
++        @Override
++        protected long weft$wantedBlocks() {
++            return weft.ai.SectionInterest.WATER_BLOCK;
++        }
++        // Weft end - block search
++
+         @Override
+         protected boolean isValidTarget(LevelReader level, BlockPos pos) {
+             return level.getBlockState(pos).is(Blocks.WATER);
+@@ -490,6 +_,13 @@
+             this.turtle = turtle;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.turtle.hasEgg() && this.turtle.getHomePos().closerToCenterThan(this.turtle.position(), 9.0) ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return this.turtle.hasEgg() && this.turtle.getHomePos().closerToCenterThan(this.turtle.position(), 9.0) && super.canUse();
+@@ -533,6 +_,13 @@
+             }
+         }
+ 
++        // Weft start - block search
++        @Override
++        protected long weft$wantedBlocks() {
++            return weft.ai.SectionInterest.SAND;
++        }
++        // Weft end - block search
++
+         @Override
+         protected boolean isValidTarget(LevelReader level, BlockPos pos) {
+             return level.isEmptyBlock(pos.above()) && TurtleEggBlock.isSand(level, pos);
+@@ -630,6 +_,13 @@
+             super(turtle, speedModifier, interval);
+             this.turtle = turtle;
+         }
++
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return !this.mob.isInWater() && !this.turtle.isGoingHome() && !this.turtle.hasEgg() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
+ 
+         @Override
+         public boolean canUse() {

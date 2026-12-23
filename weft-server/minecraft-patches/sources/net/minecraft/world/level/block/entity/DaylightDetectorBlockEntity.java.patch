@@ -1,0 +1,14 @@
+--- a/net/minecraft/world/level/block/entity/DaylightDetectorBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/DaylightDetectorBlockEntity.java
+@@ -7,4 +_,11 @@
+     public DaylightDetectorBlockEntity(BlockPos pos, BlockState blockState) {
+         super(BlockEntityType.DAYLIGHT_DETECTOR, pos, blockState);
+     }
++
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return level.getGameTime() % 20L != 0L; // see DaylightDetectorBlock.tickEntity
++    }
++    // Weft end - skip idle block entities
+ }

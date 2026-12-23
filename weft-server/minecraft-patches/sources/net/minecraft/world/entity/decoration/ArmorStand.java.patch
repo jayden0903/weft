@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/decoration/ArmorStand.java
++++ b/net/minecraft/world/entity/decoration/ArmorStand.java
+@@ -424,6 +_,7 @@
+ 
+     @Override
+     public boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
++        weft.area.Gate.writes(this, weft.area.Cause.DAMAGE); // Weft - areas - it empties its hands before it is removed
+         if (this.isRemoved()) {
+             return false;
+         } else if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING) && damageSource.getEntity() instanceof Mob) {

@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/entity/animal/armadillo/ArmadilloAi.java
++++ b/net/minecraft/world/entity/animal/armadillo/ArmadilloAi.java
+@@ -68,7 +_,8 @@
+         MemoryModuleType.NEAREST_VISIBLE_ADULT,
+         MemoryModuleType.DANGER_DETECTED_RECENTLY
+     );
+-    private static final OneShot<Armadillo> ARMADILLO_ROLLING_OUT = BehaviorBuilder.create(
++    // Weft - state - one for each brain: it remembers whether it is running
++    private static OneShot<Armadillo> weft$rollingOut() { return BehaviorBuilder.create(
+         instance -> instance.group(instance.absent(MemoryModuleType.DANGER_DETECTED_RECENTLY)).apply(instance, memoryAccessor -> (level, entity, gameTime) -> {
+             if (entity.isScared()) {
+                 entity.rollOut();
+@@ -77,7 +_,7 @@
+                 return false;
+             }
+         })
+-    );
++    ); } // Weft - state
+ 
+     public static Brain.Provider<Armadillo> brainProvider() {
+         return Brain.provider(MEMORY_TYPES, SENSOR_TYPES);
+@@ -109,7 +_,7 @@
+                 },
+                 new CountDownCooldownTicks(MemoryModuleType.TEMPTATION_COOLDOWN_TICKS),
+                 new CountDownCooldownTicks(MemoryModuleType.GAZE_COOLDOWN_TICKS),
+-                ARMADILLO_ROLLING_OUT
++                weft$rollingOut() // Weft - state
+             )
+         );
+     }

@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/entity/ai/goal/LeapAtTargetGoal.java
++++ b/net/minecraft/world/entity/ai/goal/LeapAtTargetGoal.java
+@@ -16,6 +_,22 @@
+         this.setFlags(EnumSet.of(Goal.Flag.JUMP, Goal.Flag.MOVE));
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        if (this.mob.hasControllingPassenger()) {
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        this.target = this.mob.getTarget();
++        if (this.target == null) {
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        final double distance = this.mob.distanceToSqr(this.target);
++        return !(distance < 4.0) && !(distance > 16.0) && this.mob.onGround() && this.mob.getRandom().nextInt(reducedTickDelay(5)) == 0
++            ? weft.ai.GoalDraws.ACCEPTED : weft.ai.GoalDraws.REFUSES;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         if (this.mob.hasControllingPassenger()) {

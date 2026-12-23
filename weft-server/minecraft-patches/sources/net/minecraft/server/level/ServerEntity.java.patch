@@ -1,0 +1,87 @@
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -94,10 +_,68 @@
+     private boolean forceStateResync;
+     public void onPlayerAdd() {
+         this.forceStateResync = true;
++        if (this.weft$tracker != null) this.weft$tracker.weft$catchUp(this); // Weft - skip idle entities
+     }
+     // Paper end - fix desync when a player is added to the tracker
+ 
++    // Weft start - skip idle entities
++    /** Null unless this belongs to the tracker of the entity. */
++    @Nullable
++    public weft.net.IdleTracking weft$tracker;
++
++    /** Whether another call of sendChanges would only count up, unless the entity changes. Only right for as many calls. */
++    public boolean weft$isUpToDate(final int calls) {
++        final Entity entity = this.entity;
++        final Vec3 position = entity.trackingPosition();
++        if (this.wasRiding || entity.isPassenger() || this.teleportDelay > 400 - calls
++            || this.wasOnGround != entity.onGround() || this.positionCodec.base != position && this.positionCodec.base.distanceToSqr(position) >= 7.62939453125E-6D
++            || this.lastSentYRot != Mth.packDegrees(entity.getYRot()) || this.lastSentXRot != Mth.packDegrees(entity.getXRot())
++            || this.lastSentYHeadRot != Mth.packDegrees(entity.getYHeadRot()) || entity.getEntityData().isDirty()
++            || entity instanceof AbstractArrow || entity instanceof AbstractMinecart
++            || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$isHardColliding()) { // gets its position every time
++            return false;
++        }
++        if (this.weft$sendsDelta()) {
++            final Vec3 delta = entity.getDeltaMovement();
++            final double d = delta.distanceToSqr(this.lastSentMovement);
++            if (d > 1.0E-7 || d > 0.0 && delta.lengthSqr() == 0.0) {
++                return false;
++            }
++        }
++        return !(entity instanceof LivingEntity living) || living.getAttributes().getAttributesToSync().isEmpty();
++    }
++
++    public boolean weft$sendsDelta() {
++        return this.trackDelta || this.entity instanceof LivingEntity living && living.isFallFlying();
++    }
++
++    /** How often sendChanges was called, or -1 if the next call has something to do in any case. */
++    public int weft$calls() {
++        return this.forceStateResync || !this.lastPassengers.isEmpty() ? -1 : this.tickCount;
++    }
++
++    public int weft$interval() {
++        return this.updateInterval;
++    }
++
++    /** That many calls did not happen because they had nothing to do, and so many of them would have compared the entity. */
++    public void weft$count(final int calls, final int compares) {
++        this.tickCount += calls;
++        this.teleportDelay += compares;
++    }
++
++    /** Verify only: everything that sendChanges writes. */
++    public List<Object> weft$state() {
++        return java.util.Arrays.asList(
++            this.tickCount, this.entity.moonrise$isHardColliding() ? 9999 : this.teleportDelay, this.forceStateResync, this.positionCodec.base,
++            this.lastSentYRot, this.lastSentXRot, this.lastSentYHeadRot, this.lastSentMovement, this.lastPassengers, this.wasRiding,
++            this.wasOnGround, this.trackedDataValues, this.entity.hasImpulse, this.entity.hurtMarked
++        );
++    }
++    // Weft end - skip idle entities
++
+     public void sendChanges() {
++        if (this.weft$tracker != null) this.weft$tracker.weft$catchUp(this); // Weft - skip idle entities
+         // Paper start - optimise collisions
+         if (((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)this.entity).moonrise$isHardColliding()) {
+             this.teleportDelay = 9999;
+@@ -124,6 +_,7 @@
+                 MapId mapId = itemFrame.cachedMapId; // Paper - Perf: Cache map ids on item frames
+                 MapItemSavedData savedData = MapItem.getSavedData(mapId, this.level);
+                 if (savedData != null) {
++                    weft.net.TrackerBatch.interrupt(); // Weft - one task per player for tracker packets; map renderers of plugins will run
+                     for (final net.minecraft.server.network.ServerPlayerConnection connection : this.trackedPlayers) { // Paper
+                         final ServerPlayer serverPlayer = connection.getPlayer(); // Paper
+                         savedData.tickCarriedBy(serverPlayer, item);
+@@ -132,6 +_,7 @@
+                             serverPlayer.connection.send(updatePacket);
+                         }
+                     }
++                    this.level.getChunkSource().chunkMap.weft$view.foreignCode(); // Weft - skip unchanged viewers; map renderers of plugins have run
+                 }
+             }
+ 

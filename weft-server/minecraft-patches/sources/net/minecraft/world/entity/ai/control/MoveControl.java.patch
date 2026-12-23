@@ -1,0 +1,26 @@
+--- a/net/minecraft/world/entity/ai/control/MoveControl.java
++++ b/net/minecraft/world/entity/ai/control/MoveControl.java
+@@ -37,7 +_,15 @@
+         return this.speedModifier;
+     }
+ 
++    // Weft start - bat turn
++    /** Whether tick() only stops the mob. */
++    public final boolean weft$waits() {
++        return this.operation == MoveControl.Operation.WAIT && this.getClass() == MoveControl.class;
++    }
++    // Weft end - bat turn
++
+     public void setWantedPosition(double x, double y, double z, double speed) {
++        this.mob.weft$quiet = false; // Weft - bat turn
+         this.wantedX = x;
+         this.wantedY = y;
+         this.wantedZ = z;
+@@ -48,6 +_,7 @@
+     }
+ 
+     public void strafe(float forward, float strafe) {
++        this.mob.weft$quiet = false; // Weft - bat turn
+         this.operation = MoveControl.Operation.STRAFE;
+         this.strafeForwards = forward;
+         this.strafeRight = strafe;

@@ -1,0 +1,40 @@
+--- a/net/minecraft/world/entity/ai/goal/MoveThroughVillageGoal.java
++++ b/net/minecraft/world/entity/ai/goal/MoveThroughVillageGoal.java
+@@ -44,6 +_,17 @@
+         }
+     }
+ 
++    // Weft start - goal draws
++    public final boolean weft$isOnlyAtNight() {
++        return this.onlyAtNight;
++    }
++
++    /** {@link #canUse()} will forget one of the visited places. */
++    public final boolean weft$forgets() {
++        return this.visited.size() > 15;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         if (!GoalUtils.hasGroundPathNavigation(this.mob)) {
+@@ -58,6 +_,11 @@
+                 if (!serverLevel.isCloseToVillage(blockPos, 6)) {
+                     return false;
+                 } else {
++                    // Weft start - village columns
++                    final weft.ai.VillageColumns columns = serverLevel.getPoiManager().weft$villageColumns();
++                    if (columns != null && !weft.Weft.VERIFY && columns.findsNothing(this.mob, 15, 7)) return false;
++                    final weft.ai.VillageColumns.Check check = columns != null && weft.Weft.VERIFY ? columns.check(this.mob, 15, 7) : null;
++                    // Weft end - village columns
+                     Vec3 pos = LandRandomPos.getPos(
+                         this.mob,
+                         15,
+@@ -72,6 +_,7 @@
+                             }
+                         }
+                     );
++                    if (check != null) check.found(pos, this.mob); // Weft - village columns
+                     if (pos == null) {
+                         return false;
+                     } else {

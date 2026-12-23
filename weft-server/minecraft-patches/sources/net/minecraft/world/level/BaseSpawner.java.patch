@@ -1,0 +1,28 @@
+--- a/net/minecraft/world/level/BaseSpawner.java
++++ b/net/minecraft/world/level/BaseSpawner.java
+@@ -74,6 +_,25 @@
+         }
+     }
+ 
++    // Weft start - skip idle block entities
++    public double weft$farUntil; // no player can have come within 48 blocks before the clock of the level's players shows this
++    /** Whether {@link #serverTick} would do nothing. The players come from a map with a radius of 3 chunks: whoever is not in it is more than 48 blocks away. */
++    public final boolean weft$isIdle(final ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk, final BlockPos pos) {
++        if (this.spawnCount <= 0 || this.maxNearbyEntities <= 0) {
++            return true;
++        }
++        // with a rate of 1 the countdown goes from 1 to 0 and back to 1
++        if (this.tickDelay != 1 || level.paperConfig().tickRates.mobSpawner != 1 || this.requiredPlayerRange < 0 || this.requiredPlayerRange > 48
++            || !weft.world.IdleBlockEntities.isFarFromPlayers(level, chunk, pos, this)) {
++            return false;
++        }
++        if (weft.Weft.VERIFY) {
++            weft.Verify.check("spawner_near", !this.isNearPlayer(level, pos), () -> "player near " + pos);
++        }
++        return true;
++    }
++    // Weft end - skip idle block entities
++
+     public void serverTick(ServerLevel serverLevel, BlockPos pos) {
+         if (spawnCount <= 0 || maxNearbyEntities <= 0) return; // Paper - Ignore impossible spawn tick
+         // Paper start - Configurable mob spawner tick rate

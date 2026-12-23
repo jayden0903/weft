@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/behavior/YieldJobSite.java
++++ b/net/minecraft/world/entity/ai/behavior/YieldJobSite.java
+@@ -40,7 +_,7 @@
+                             } else {
+                                 instance.<List<LivingEntity>>get(nearestLivingEntities)
+                                     .stream()
+-                                    .filter(nearEntity -> nearEntity instanceof Villager && nearEntity != villager)
++                                    .filter(nearEntity -> nearEntity instanceof Villager && nearEntity != villager && weft.area.Gate.looksAt(nearEntity)) // Weft - areas
+                                     .map(nearEntity -> (Villager)nearEntity)
+                                     .filter(LivingEntity::isAlive)
+                                     .filter(nearVillager -> nearbyWantsJobsite(type.get(), nearVillager, blockPos))

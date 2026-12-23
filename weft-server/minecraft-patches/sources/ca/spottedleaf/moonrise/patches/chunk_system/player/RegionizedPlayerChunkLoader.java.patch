@@ -1,0 +1,29 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -413,6 +_,7 @@
+ 
+         private void sendChunk(final int chunkX, final int chunkZ) {
+             if (this.sentChunks.add(CoordinateUtils.getChunkKey(chunkX, chunkZ))) {
++                this.weft$sentChanged(chunkX, chunkZ); // Weft - skip unchanged viewers in the entity tracker
+                 ((ChunkSystemChunkHolder)((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager
+                         .getChunkHolder(chunkX, chunkZ).vanillaChunkHolder).moonrise$addReceivedChunk(this.player);
+ 
+@@ -432,7 +_,18 @@
+             this.sendUnloadChunkRaw(chunkX, chunkZ);
+         }
+ 
++        // Weft start - skip unchanged viewers in the entity tracker
++        private void weft$sentChanged(final int chunkX, final int chunkZ) {
++            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk =
++                ((ChunkSystemServerLevel)this.world).moonrise$getNearbyPlayers().weft$getChunkRaw(chunkX, chunkZ);
++            if (chunk != null) {
++                ++chunk.weft$version;
++            }
++        }
++        // Weft end - skip unchanged viewers in the entity tracker
++
+         private void sendUnloadChunkRaw(final int chunkX, final int chunkZ) {
++            this.weft$sentChanged(chunkX, chunkZ); // Weft - skip unchanged viewers in the entity tracker; the callers have just removed it from sentChunks
+             PlatformHooks.get().onChunkUnWatch(this.world, new ChunkPos(chunkX, chunkZ), this.player);
+             // Note: Check PlayerChunkSender#dropChunk for other logic
+             // Note: drop isAlive() check so that chunks properly unload client-side when the player dies

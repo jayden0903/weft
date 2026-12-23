@@ -1,0 +1,18 @@
+--- a/net/minecraft/world/entity/ExperienceOrb.java
++++ b/net/minecraft/world/entity/ExperienceOrb.java
+@@ -245,6 +_,7 @@
+         List<ExperienceOrb> entities = level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class), aabb, orb -> canMerge(orb, randomInt, amount));
+         if (!entities.isEmpty()) {
+             ExperienceOrb experienceOrb = entities.get(0);
++            weft.area.Gate.writes(experienceOrb, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+             experienceOrb.count++;
+             experienceOrb.age = 0;
+             return true;
+@@ -288,6 +_,7 @@
+ 
+     @Override
+     public final boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
++        weft.area.Gate.changes(this, weft.area.Cause.DAMAGE); // Weft - areas
+         if (this.isInvulnerableToBase(damageSource)) {
+             return false;
+         } else {

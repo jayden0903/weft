@@ -1,0 +1,13 @@
+--- a/net/minecraft/server/network/PlayerChunkSender.java
++++ b/net/minecraft/server/network/PlayerChunkSender.java
+@@ -81,6 +_,10 @@
+     // Paper start - Anti-Xray
+     public static void sendChunk(ServerGamePacketListenerImpl packetListener, ServerLevel level, LevelChunk chunk) {
+         final boolean shouldModify = level.chunkPacketBlockController.shouldModify(packetListener.player, chunk);
++        // Weft start - share chunk data between players
++        final ClientboundLevelChunkWithLightPacket shared = shouldModify || !weft.net.ChunkShare.SWITCH.on() ? null : level.getChunkSource().chunkMap.weft$chunkShare.packet(packetListener, chunk);
++        if (shared != null) packetListener.send(shared); else
++        // Weft end - share chunk data between players
+         packetListener.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify));
+         // Paper end - Anti-Xray
+         // Paper start - PlayerChunkLoadEvent

@@ -1,0 +1,24 @@
+--- a/net/minecraft/world/level/levelgen/MarsagliaPolarGaussian.java
++++ b/net/minecraft/world/level/levelgen/MarsagliaPolarGaussian.java
+@@ -16,6 +_,21 @@
+         this.haveNextNextGaussian = false;
+     }
+ 
++    // Weft start - random state
++    public boolean weft$hasNext() {
++        return this.haveNextNextGaussian;
++    }
++
++    public double weft$next() {
++        return this.nextNextGaussian;
++    }
++
++    public void weft$set(boolean hasNext, double next) {
++        this.haveNextNextGaussian = hasNext;
++        this.nextNextGaussian = next;
++    }
++    // Weft end - random state
++
+     public double nextGaussian() {
+         if (this.haveNextNextGaussian) {
+             this.haveNextNextGaussian = false;

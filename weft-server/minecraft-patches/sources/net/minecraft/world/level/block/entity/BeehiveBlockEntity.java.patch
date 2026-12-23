@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
+@@ -343,6 +_,13 @@
+         }
+     }
+ 
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return this.stored.isEmpty();
++    }
++    // Weft end - skip idle block entities
++
+     public static void serverTick(Level level, BlockPos pos, BlockState state, BeehiveBlockEntity beehive) {
+         tickOccupants(level, pos, state, beehive.stored, beehive.savedFlowerPos);
+         if (!beehive.stored.isEmpty() && level.getRandom().nextDouble() < 0.005) {

@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/level/block/entity/SpawnerBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SpawnerBlockEntity.java
+@@ -32,6 +_,8 @@
+         }
+     };
+ 
++    private final Class<?> weft$spawnerClass = this.spawner.getClass(); // Weft - skip idle block entities; plugins replace the spawner
++
+     public SpawnerBlockEntity(BlockPos pos, BlockState blockState) {
+         super(BlockEntityType.MOB_SPAWNER, pos, blockState);
+     }
+@@ -51,6 +_,18 @@
+     public static void clientTick(Level level, BlockPos pos, BlockState state, SpawnerBlockEntity blockEntity) {
+         blockEntity.spawner.clientTick(level, pos);
+     }
++
++    // Weft start - read ahead
++    final int weft$readSpawner() {
++        return this.spawner == null ? 0 : this.spawner.spawnCount;
++    }
++    // Weft end - read ahead
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return this.spawner.getClass() == this.weft$spawnerClass && this.spawner.weft$isIdle(level, chunk, this.worldPosition);
++    }
++    // Weft end - skip idle block entities
+ 
+     public static void serverTick(Level level, BlockPos pos, BlockState state, SpawnerBlockEntity blockEntity) {
+         blockEntity.spawner.serverTick((ServerLevel)level, pos);

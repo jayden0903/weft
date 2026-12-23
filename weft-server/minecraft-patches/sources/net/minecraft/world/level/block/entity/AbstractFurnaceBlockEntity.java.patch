@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
+@@ -183,6 +_,13 @@
+         tag.put("RecipesUsed", compoundTag);
+     }
+ 
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return this.litTimeRemaining <= 0 && this.cookingTimer <= 0 && (this.items.get(0).isEmpty() || this.items.get(1).isEmpty());
++    }
++    // Weft end - skip idle block entities
++
+     public static void serverTick(ServerLevel level, BlockPos pos, BlockState state, AbstractFurnaceBlockEntity furnace) {
+         boolean isLit = furnace.isLit();
+         boolean flag = false;

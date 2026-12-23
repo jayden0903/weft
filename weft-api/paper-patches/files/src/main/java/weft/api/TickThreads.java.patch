@@ -1,0 +1,31 @@
+--- /dev/null
++++ b/src/main/java/weft/api/TickThreads.java
+@@ -1,0 +_,28 @@
++package weft.api;
++
++import java.util.function.BooleanSupplier;
++import org.bukkit.Bukkit;
++import org.jetbrains.annotations.ApiStatus;
++
++/**
++ * What an event asks in its constructor to find out whether it is an asynchronous one: Weft ticks parts of the world on several threads, and an event that one of
++ * them calls is as synchronous as before. {@link Bukkit#isPrimaryThread()} means the one server thread, on which listeners and tasks run.
++ */
++@ApiStatus.Internal
++public final class TickThreads {
++
++    private static BooleanSupplier check = Bukkit::isPrimaryThread;
++
++    private TickThreads() {
++    }
++
++    /** Called once by the server, before any plugin is loaded. */
++    public static void init(final BooleanSupplier check) {
++        TickThreads.check = check;
++    }
++
++    /** Whether the calling thread ticks a part of the world now, as the server thread or as one of its helpers. */
++    public static boolean isTickThread() {
++        return check.getAsBoolean();
++    }
++}

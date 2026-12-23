@@ -1,0 +1,36 @@
+--- a/net/minecraft/core/MappedRegistry.java
++++ b/net/minecraft/core/MappedRegistry.java
+@@ -130,6 +_,8 @@
+             this.registryLifecycle = this.registryLifecycle.add(registrationInfo.lifecycle());
+             this.temporaryUnfrozenMap.put(key.location(), value); // Paper - support pre-filling in registry mod API
+             this.injectFluidRegister(key, value); // Paper - fluid method optimisations
++            weft.net.RegistryCache.invalidate(); // Weft - registry cache
++            weft.entity.WorldGate.changed(); // Weft - world gate
+             return reference;
+         }
+     }
+@@ -362,6 +_,8 @@
+     public void bindTag(TagKey<T> tag, List<Holder<T>> values) {
+         this.validateWrite();
+         this.getOrCreateTagForRegistration(tag).bind(values);
++        weft.net.RegistryCache.invalidate(); // Weft - registry cache
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+ 
+     void refreshTagsInHolders() {
+@@ -374,11 +_,15 @@
+             }
+         });
+         map.forEach(Holder.Reference::bindTags);
++        weft.net.RegistryCache.invalidate(); // Weft - registry cache - also reached from freeze and when tags are reloaded
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+ 
+     public void bindAllTagsToEmpty() {
+         this.validateWrite();
+         this.frozenTags.values().forEach(named -> named.bind(List.of()));
++        weft.net.RegistryCache.invalidate(); // Weft - registry cache
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+ 
+     @Override

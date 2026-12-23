@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/entity/animal/Ocelot.java
++++ b/net/minecraft/world/entity/animal/Ocelot.java
+@@ -275,6 +_,13 @@
+             this.ocelot = ocelot;
+         }
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return !this.ocelot.isTrusting() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             return !this.ocelot.isTrusting() && super.canUse();

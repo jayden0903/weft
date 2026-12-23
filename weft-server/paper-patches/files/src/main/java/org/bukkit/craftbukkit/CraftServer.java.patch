@@ -1,0 +1,28 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -423,6 +_,7 @@
+         this.serverLinks = new CraftServerLinks(console);
+ 
+         Bukkit.setServer(this);
++        weft.api.TickThreads.init(ca.spottedleaf.moonrise.common.util.TickThread::isTickThread); // Weft - lane
+         // Paper start
+         this.commandMap = new CraftCommandMap(this);
+         this.pluginManager = new SimplePluginManager(this, commandMap);
+@@ -2094,7 +_,7 @@
+             }
+         }
+ 
+-        BroadcastMessageEvent broadcastMessageEvent = new BroadcastMessageEvent(!Bukkit.isPrimaryThread(), message, recipients); // Paper - Adventure
++        BroadcastMessageEvent broadcastMessageEvent = new BroadcastMessageEvent(!ca.spottedleaf.moonrise.common.util.TickThread.isTickThread(), message, recipients); // Paper - Adventure // Weft - lane
+         this.getPluginManager().callEvent(broadcastMessageEvent);
+ 
+         if (broadcastMessageEvent.isCancelled()) {
+@@ -2548,7 +_,7 @@
+ 
+     @Override
+     public boolean isPrimaryThread() {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThread(); // Paper - rewrite chunk system
++        return Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread thread && !thread.weft$here.ofAreaThread; // Paper - rewrite chunk system // Weft - lane - the one thread that plugins run on, not every thread that ticks
+     }
+ 
+     // Paper start - Adventure

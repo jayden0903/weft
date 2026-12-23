@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/level/biome/MobSpawnSettings.java
++++ b/net/minecraft/world/level/biome/MobSpawnSettings.java
+@@ -74,6 +_,16 @@
+         return this.creatureGenerationProbability;
+     }
+ 
++    // Weft start - spawn tables
++    public Map<MobCategory, WeightedRandomList<MobSpawnSettings.SpawnerData>> weft$spawners() {
++        return this.spawners;
++    }
++
++    public Map<EntityType<?>, MobSpawnSettings.MobSpawnCost> weft$spawnCosts() {
++        return this.mobSpawnCosts;
++    }
++    // Weft end - spawn tables
++
+     public static class Builder {
+         // Paper start - Perf: keep track of data in a pair set to give O(1) contains calls - we have to hook removals incase plugins mess with it
+         public static class MobList extends java.util.ArrayList<MobSpawnSettings.SpawnerData> {

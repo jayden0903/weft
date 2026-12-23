@@ -1,0 +1,23 @@
+--- a/net/minecraft/world/level/block/entity/vault/VaultBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/vault/VaultBlockEntity.java
+@@ -93,6 +_,20 @@
+         }
+     }
+ 
++    // Weft start - read ahead
++    public final int weft$readData() {
++        return (this.serverData.isDirty ? 1 : 0) + (this.sharedData.isDirty ? 1 : 0);
++    }
++    // Weft end - read ahead
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        final long gameTime = level.getGameTime();
++        return gameTime % Server.DISPLAY_CYCLE_TICK_RATE != 0L && gameTime < this.serverData.stateUpdatingResumesAt()
++            && !this.serverData.isDirty && !this.sharedData.isDirty;
++    }
++    // Weft end - skip idle block entities
++
+     @Nullable
+     public VaultServerData getServerData() {
+         return this.level != null && !this.level.isClientSide ? this.serverData : null;

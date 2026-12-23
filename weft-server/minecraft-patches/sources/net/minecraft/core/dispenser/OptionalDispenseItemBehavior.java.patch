@@ -1,0 +1,15 @@
+--- a/net/minecraft/core/dispenser/OptionalDispenseItemBehavior.java
++++ b/net/minecraft/core/dispenser/OptionalDispenseItemBehavior.java
+@@ -4,10 +_,11 @@
+     private boolean success = true;
+ 
+     public boolean isSuccess() {
+-        return this.success;
++        return weft.state.Shared.isShared() ? weft.state.TurnState.now().hasDispensed(this, this.success) : this.success; // Weft - state
+     }
+ 
+     public void setSuccess(boolean success) {
++        if (weft.state.Shared.isShared()) weft.state.TurnState.now().dispensed(this, success); // Weft - state
+         this.success = success;
+     }
+ 

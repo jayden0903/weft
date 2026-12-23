@@ -1,0 +1,28 @@
+--- a/net/minecraft/world/level/entity/EntityTickList.java
++++ b/net/minecraft/world/level/entity/EntityTickList.java
+@@ -11,6 +_,12 @@
+ public class EntityTickList {
+     private final ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<net.minecraft.world.entity.Entity> entities = new ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<>(); // Paper - rewrite chunk system
+ 
++    // Weft start - areas
++    public ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<net.minecraft.world.entity.Entity> weft$entities() {
++        return this.entities;
++    }
++    // Weft end - areas
++
+     private void ensureActiveIsNotIterated() {
+         // Paper - rewrite chunk system
+     }
+@@ -30,6 +_,12 @@
+     }
+ 
+     public void forEach(Consumer<Entity> entity) {
++        // Weft start - read ahead
++        if (weft.entity.EntityAhead.SWITCH.on()) {
++            weft.entity.EntityAhead.forEach(this.entities, entity);
++            return;
++        }
++        // Weft end - read ahead
+         // Paper start - rewrite chunk system
+         // To ensure nothing weird happens with dimension travelling, do not iterate over new entries...
+         // (by dfl iterator() is configured to not iterate over new entries)

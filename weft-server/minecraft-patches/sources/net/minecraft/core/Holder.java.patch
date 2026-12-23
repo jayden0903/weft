@@ -1,0 +1,10 @@
+--- a/net/minecraft/core/Holder.java
++++ b/net/minecraft/core/Holder.java
+@@ -231,6 +_,7 @@
+ 
+         void bindTags(Collection<TagKey<T>> tags) {
+             this.tags = it.unimi.dsi.fastutil.objects.ReferenceSets.unmodifiable(new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(tags)); // Paper - use reference set because TagKey are interned
++            weft.ai.StateFacts.tagsChanged(); // Weft - block state facts - here and not at a reload, some plugins bind tags themselves
+         }
+ 
+         @Override

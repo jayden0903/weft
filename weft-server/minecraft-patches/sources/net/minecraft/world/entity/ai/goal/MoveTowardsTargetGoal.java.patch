@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/entity/ai/goal/MoveTowardsTargetGoal.java
++++ b/net/minecraft/world/entity/ai/goal/MoveTowardsTargetGoal.java
+@@ -24,6 +_,17 @@
+         this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        if (this.mob.getTarget() != null) {
++            return weft.ai.GoalDraws.ASK;
++        }
++        this.target = null;
++        return weft.ai.GoalDraws.REFUSES;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         this.target = this.mob.getTarget();

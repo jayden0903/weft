@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/GameRules.java
++++ b/net/minecraft/world/level/GameRules.java
+@@ -626,6 +_,7 @@
+         }
+ 
+         public void onChanged(@Nullable ServerLevel level) { // CraftBukkit - per-world
++            weft.entity.WorldGate.changed(); // Weft - world gate
+             if (level != null) { // CraftBukkit - per-world
+                 this.type.callback.accept(level, this.getSelf()); // CraftBukkit - per-world
+             }

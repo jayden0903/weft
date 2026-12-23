@@ -1,0 +1,31 @@
+--- a/net/minecraft/core/dispenser/DispenseItemBehavior.java
++++ b/net/minecraft/core/dispenser/DispenseItemBehavior.java
+@@ -500,7 +_,7 @@
+                     }
+                 }
+ 
+-                level.captureTreeGeneration = true;
++                level.weft$captureTree(true); // Weft - state
+                 // CraftBukkit end
+                 if (!BoneMealItem.growCrop(item, level, blockPos) && !BoneMealItem.growWaterPlant(item, level, blockPos, null)) {
+                     this.setSuccess(false);
+@@ -508,13 +_,13 @@
+                     level.levelEvent(1505, blockPos, 15);
+                 }
+                 // CraftBukkit start
+-                level.captureTreeGeneration = false;
+-                if (level.capturedBlockStates.size() > 0) {
+-                    org.bukkit.TreeType treeType = net.minecraft.world.level.block.SaplingBlock.treeType;
+-                    net.minecraft.world.level.block.SaplingBlock.treeType = null;
++                level.weft$captureTree(false); // Weft - state
++                if (level.weft$capturedStates().size() > 0) { // Weft - state
++                    org.bukkit.TreeType treeType = weft.state.TurnState.now().treeType;
++                    weft.state.TurnState.now().treeType = null;
+                     org.bukkit.Location location = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(blockPos, level.getWorld());
+-                    List<org.bukkit.block.BlockState> blocks = new java.util.ArrayList<>(level.capturedBlockStates.values());
+-                    level.capturedBlockStates.clear();
++                    List<org.bukkit.block.BlockState> blocks = new java.util.ArrayList<>(level.weft$capturedStates().values()); // Weft - state
++                    level.weft$capturedStates().clear(); // Weft - state
+                     org.bukkit.event.world.StructureGrowEvent structureEvent = null;
+                     if (treeType != null) {
+                         structureEvent = new org.bukkit.event.world.StructureGrowEvent(location, treeType, false, null, blocks);

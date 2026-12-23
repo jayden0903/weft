@@ -1,0 +1,27 @@
+--- a/net/minecraft/world/scores/PlayerTeam.java
++++ b/net/minecraft/world/scores/PlayerTeam.java
+@@ -1,6 +_,5 @@
+ package net.minecraft.world.scores;
+ 
+-import com.google.common.collect.Sets;
+ import java.util.Collection;
+ import java.util.Set;
+ import javax.annotation.Nullable;
+@@ -17,7 +_,16 @@
+     private static final int BIT_SEE_INVISIBLES = 1;
+     private final Scoreboard scoreboard;
+     private final String name;
+-    private final Set<String> players = Sets.newHashSet();
++    // Weft start - state - the name of a mob that dies is removed by its area. While several areas tick the set is replaced by a changed copy, others can go through theirs
++    private volatile Set<String> players = new weft.state.RecordSet<>();
++
++    synchronized boolean weft$change(final String player, final boolean add) {
++        final Set<String> players = weft.state.Shared.isShared() ? weft.state.RecordSet.copy(this.players) : this.players;
++        final boolean changed = add ? players.add(player) : players.remove(player);
++        this.players = players;
++        return changed;
++    }
++    // Weft end - state
+     private Component displayName;
+     private Component playerPrefix = CommonComponents.EMPTY;
+     private Component playerSuffix = CommonComponents.EMPTY;

@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/entity/monster/Phantom.java
++++ b/net/minecraft/world/entity/monster/Phantom.java
+@@ -251,6 +_,19 @@
+         private final TargetingConditions attackTargeting = TargetingConditions.forCombat().range(64.0);
+         private int nextScanTick = reducedTickDelay(20);
+ 
++        // Weft start - goal draws
++        @Override
++        public int weft$waits() {
++            return this.nextScanTick;
++        }
++
++        @Override
++        public void weft$waited(final int times) {
++            this.nextScanTick -= times;
++        }
++
++        // Weft end - goal draws
++
+         @Override
+         public boolean canUse() {
+             if (this.nextScanTick > 0) {

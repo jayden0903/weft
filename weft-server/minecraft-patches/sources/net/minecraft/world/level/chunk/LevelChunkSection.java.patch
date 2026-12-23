@@ -1,0 +1,124 @@
+--- a/net/minecraft/world/level/chunk/LevelChunkSection.java
++++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
+@@ -47,6 +_,65 @@
+         return this.tickingBlocks;
+     }
+     // Paper end - block counting
++    // Weft start - cell masks
++    /** False if a plugin passed its own subclass of PalettedContainer. Fast paths know nothing about its contents. */
++    public final boolean weft$plain;
++
++    /** One bit per 4x4x4 cell, {@link weft.world.CellMasks#bit(int, int, int)}: a clear bit proves that the cell holds no fluid. */
++    public final long weft$fluidCells() {
++        return this.weft$plain ? this.states.weft$fluidCells() : ~0L;
++    }
++
++    /** Same bits: a set bit proves that all 64 blocks of the cell are weft$alwaysConductor (full cubes that conduct redstone). */
++    public final long weft$solidQuarts() {
++        // a section that counts no blocks reads as air, whatever its storage says
++        return this.weft$plain && this.nonEmptyBlockCount != 0 ? this.states.weft$solidQuarts() : 0L;
++    }
++    // Weft end - cell masks
++    @javax.annotation.Nullable public weft.ai.SectionInterest weft$interest; // Weft - section interest - read it with SectionInterest.mask
++
++    // Weft start - random ticks
++    /** The chunk that wants to know about new and removed ticking blocks. It enters itself when it counts them. */
++    @javax.annotation.Nullable
++    LevelChunk weft$randomTickOwner;
++
++    private void weft$randomTicksChanged() {
++        final LevelChunk owner = this.weft$randomTickOwner;
++        if (owner != null) {
++            owner.weft$tickingBlocksChanged(); // Weft - tick table
++        }
++    }
++    // Weft end - random ticks
++    // Weft start - live ticks
++    /** The ticking blocks that can do something, see {@link weft.world.LiveTicks}. Null: not known, so all of them may. Never written into. */
++    @javax.annotation.Nullable public short[] weft$live;
++
++    /** How many of the ticking blocks have to be rolled for. */
++    public final int weft$ticks() {
++        final short[] live = this.weft$live;
++        return live == null || !weft.world.LiveTicks.SWITCH.on() ? this.tickingBlocks.size() : live.length;
++    }
++
++    /** One of them. */
++    public final short weft$tick(final int index) {
++        final short[] live = this.weft$live;
++        return live == null || !weft.world.LiveTicks.SWITCH.on() ? this.tickingBlocks.getRaw(index) : live[index];
++    }
++    // Weft end - live ticks
++    long weft$watched; // Weft - tick table - the solid cells that weft$randomTickOwner has counted, see LevelChunk.weft$watchSolid
++    // Weft start - spawn reach
++    /** Holds all biomes of the section and maybe some that are gone. Null if a plugin passed its own subclass of PalettedContainer. */
++    @javax.annotation.Nullable
++    public final Palette<Holder<Biome>> weft$biomePalette() {
++        return this.biomes.getClass() == PalettedContainer.class ? this.biomes.data.palette() : null;
++    }
++    // Weft end - spawn reach
++
++    // Weft start - share chunk data between players
++    public final short weft$nonEmptyBlocks() {
++        return this.nonEmptyBlockCount;
++    }
++    // Weft end - share chunk data between players
+ 
+     private LevelChunkSection(LevelChunkSection section) {
+         this.nonEmptyBlockCount = section.nonEmptyBlockCount;
+@@ -54,11 +_,13 @@
+         this.tickingFluidCount = section.tickingFluidCount;
+         this.states = section.states.copy();
+         this.biomes = section.biomes.copy();
++        this.weft$plain = this.states.getClass() == PalettedContainer.class; // Weft - cell masks
+     }
+ 
+     public LevelChunkSection(PalettedContainer<BlockState> states, PalettedContainer<Holder<Biome>> biomes) { // CraftBukkit - read/write
+         this.states = states;
+         this.biomes = biomes;
++        this.weft$plain = states.getClass() == PalettedContainer.class; // Weft - cell masks
+         this.recalcBlockCounts();
+     }
+ 
+@@ -71,6 +_,7 @@
+         // Paper end - Anti-Xray
+         this.states = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES, level == null || level.chunkPacketBlockController == null ? null : level.chunkPacketBlockController.getPresetBlockStates(level, chunkPos, chunkSectionY)); // Paper - Anti-Xray - Add preset block states
+         this.biomes = new PalettedContainer<>(biomeRegistry.asHolderIdMap(), biomeRegistry.getOrThrow(Biomes.PLAINS), PalettedContainer.Strategy.SECTION_BIOMES, null); // Paper - Anti-Xray - Add preset biomes
++        this.weft$plain = true; // Weft - cell masks
+     }
+ 
+     public BlockState getBlockState(int x, int y, int z) {
+@@ -117,6 +_,12 @@
+             }
+         }
+ 
++        // Weft start - tick table
++        if (this.weft$watched != 0L && !newState.weft$alwaysConductor && (this.weft$watched & weft.world.CellMasks.bit(x, y, z)) != 0L) {
++            this.weft$watched = 0L;
++            this.weft$randomTickOwner.weft$startsChanged();
++        }
++        // Weft end - tick table
+         final boolean oldTicking = oldState.isRandomlyTicking();
+         final boolean newTicking = newState.isRandomlyTicking();
+         if (oldTicking != newTicking) {
+@@ -128,7 +_,9 @@
+             } else {
+                 tickingBlocks.add(position);
+             }
++            this.weft$randomTicksChanged(); // Weft - random ticks
+         }
++        if (this.weft$randomTickOwner != null && weft.world.LiveTicks.SWITCH.enabled()) weft.world.LiveTicks.changed(this.weft$randomTickOwner, this, x, y, z, oldState, newState); // Weft - live ticks
+     }
+     // Paper end - block counting
+ 
+@@ -250,6 +_,10 @@
+             }
+         }
+         // Paper end - block counting
++        this.weft$randomTicksChanged(); // Weft - random ticks
++        if (this.states.weft$section != 0) weft.entity.Surroundings.blocksCounted(this.states.weft$section); // Weft - surroundings
++        if (this.weft$randomTickOwner != null) this.weft$randomTickOwner.weft$startsChanged(); // Weft - tick table
++        if (this.weft$randomTickOwner != null && weft.world.LiveTicks.SWITCH.enabled()) weft.world.LiveTicks.forgetAround(this.weft$randomTickOwner); // Weft - live ticks
+     }
+ 
+     public PalettedContainer<BlockState> getStates() {

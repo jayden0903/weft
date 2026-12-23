@@ -1,0 +1,237 @@
+--- a/net/minecraft/world/scores/Scoreboard.java
++++ b/net/minecraft/world/scores/Scoreboard.java
+@@ -1,12 +_,10 @@
+ package net.minecraft.world.scores;
+ 
+-import com.google.common.collect.Lists;
+ import com.mojang.logging.LogUtils;
+ import it.unimi.dsi.fastutil.objects.Object2IntMap;
+ import it.unimi.dsi.fastutil.objects.Object2IntMaps;
+ import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+-import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
+ import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+ import java.util.ArrayList;
+ import java.util.Collection;
+@@ -32,11 +_,26 @@
+     public static final String HIDDEN_SCORE_PREFIX = "#";
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private final Object2ObjectMap<String, Objective> objectivesByName = new Object2ObjectOpenHashMap<>(16, 0.5F);
+-    private final Reference2ObjectMap<ObjectiveCriteria, List<Objective>> objectivesByCriteria = new Reference2ObjectOpenHashMap<>();
++    // Weft start - state
++    // Entities of all areas ask for their team, count statistics and lose their scores when they die. Objectives and teams are only changed on the server
++    // thread. Teams by player: a table for many readers. Objectives by criterion: each change makes a new one. The scores with their lock, which
++    // is never held while others are told about a change.
++    private volatile Reference2ObjectOpenHashMap<ObjectiveCriteria, List<Objective>> objectivesByCriteria = new Reference2ObjectOpenHashMap<>();
++    // Weft end - state
+     private final Map<String, PlayerScores> playerScores = new Object2ObjectOpenHashMap<>(16, 0.5F);
+     private final Map<DisplaySlot, Objective> displayObjectives = new EnumMap<>(DisplaySlot.class);
+     private final Object2ObjectMap<String, PlayerTeam> teamsByName = new Object2ObjectOpenHashMap<>();
+-    private final Object2ObjectMap<String, PlayerTeam> teamsByPlayer = new Object2ObjectOpenHashMap<>();
++    private final Map<String, PlayerTeam> teamsByPlayer = new java.util.concurrent.ConcurrentHashMap<>(); // Weft - state
++
++    // Weft start - state
++    private void weft$byCriteria(final ObjectiveCriteria criteria, final Consumer<List<Objective>> change) {
++        final Reference2ObjectOpenHashMap<ObjectiveCriteria, List<Objective>> copy = this.objectivesByCriteria.clone();
++        final List<Objective> list = new ArrayList<>(copy.getOrDefault(criteria, Collections.emptyList()));
++        change.accept(list);
++        copy.put(criteria, list);
++        this.objectivesByCriteria = copy;
++    }
++    // Weft end - state
+ 
+     @Nullable
+     public Objective getObjective(@Nullable String name) {
+@@ -55,7 +_,7 @@
+             throw new IllegalArgumentException("An objective with the name '" + name + "' already exists!");
+         } else {
+             Objective objective = new Objective(this, name, criteria, displayName, renderType, displayAutoUpdate, numberFormat);
+-            this.objectivesByCriteria.computeIfAbsent(criteria, object -> Lists.newArrayList()).add(objective);
++            this.weft$byCriteria(criteria, list -> list.add(objective)); // Weft - state
+             this.objectivesByName.put(name, objective);
+             this.onObjectiveAdded(objective);
+             return objective;
+@@ -77,10 +_,14 @@
+     }
+ 
+     public ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, boolean readOnly) {
++        weft.area.Gate.outside(weft.area.Cause.SCOREBOARD); // Weft - areas
+         final boolean flag = readOnly || !objective.getCriteria().isReadOnly();
+-        PlayerScores playerInfo = this.getOrCreatePlayerInfo(scoreHolder.getScoreboardName());
+         final MutableBoolean mutableBoolean = new MutableBoolean();
+-        final Score score = playerInfo.getOrCreate(objective, score1 -> mutableBoolean.setTrue());
++        final Score score;
++        synchronized (this.playerScores) { // Weft - state
++        PlayerScores playerInfo = this.getOrCreatePlayerInfo(scoreHolder.getScoreboardName());
++        score = playerInfo.getOrCreate(objective, score1 -> mutableBoolean.setTrue());
++        } // Weft - state
+         return new ScoreAccess() {
+             @Override
+             public int get() {
+@@ -165,18 +_,22 @@
+ 
+     @Nullable
+     public ReadOnlyScoreInfo getPlayerScoreInfo(ScoreHolder scoreHolder, Objective objective) {
++        synchronized (this.playerScores) { // Weft - state
+         PlayerScores playerScores = this.playerScores.get(scoreHolder.getScoreboardName());
+         return playerScores != null ? playerScores.get(objective) : null;
++        } // Weft - state
+     }
+ 
+     public Collection<PlayerScoreEntry> listPlayerScores(Objective objective) {
+         List<PlayerScoreEntry> list = new ArrayList<>();
++        synchronized (this.playerScores) { // Weft - state
+         this.playerScores.forEach((string, playerScores) -> {
+             Score score = playerScores.get(objective);
+             if (score != null) {
+                 list.add(new PlayerScoreEntry(string, score.value(), score.display(), score.numberFormat()));
+             }
+         });
++        } // Weft - state
+         return list;
+     }
+ 
+@@ -189,34 +_,59 @@
+     }
+ 
+     public Collection<ScoreHolder> getTrackedPlayers() {
++        synchronized (this.playerScores) { // Weft - state
+         return this.playerScores.keySet().stream().map(ScoreHolder::forNameOnly).toList();
++        } // Weft - state
+     }
+ 
+     public void resetAllPlayerScores(ScoreHolder scoreHolder) {
+-        PlayerScores playerScores = this.playerScores.remove(scoreHolder.getScoreboardName());
++        if (weft.area.Areas.isAsking() && this.weft$hasScores(scoreHolder.getScoreboardName())) weft.area.Gate.outside(weft.area.Cause.SCOREBOARD); // Weft - areas - every entity that dies gets here
++        PlayerScores playerScores;
++        synchronized (this.playerScores) { // Weft - state
++        playerScores = this.playerScores.remove(scoreHolder.getScoreboardName());
++        } // Weft - state
+         if (playerScores != null) {
+             this.onPlayerRemoved(scoreHolder);
+         }
+     }
++
++    // Weft start - state
++    private boolean weft$hasScores(final String name) {
++        synchronized (this.playerScores) {
++            return this.playerScores.containsKey(name);
++        }
++    }
++    // Weft end - state
+ 
+     public void resetSinglePlayerScore(ScoreHolder scoreHolder, Objective objective) {
+-        PlayerScores playerScores = this.playerScores.get(scoreHolder.getScoreboardName());
+-        if (playerScores != null) {
+-            boolean flag = playerScores.remove(objective);
+-            if (!playerScores.hasScores()) {
+-                PlayerScores playerScores1 = this.playerScores.remove(scoreHolder.getScoreboardName());
+-                if (playerScores1 != null) {
+-                    this.onPlayerRemoved(scoreHolder);
+-                }
+-            } else if (flag) {
+-                this.onPlayerScoreRemoved(scoreHolder, objective);
+-            }
+-        }
++        weft.area.Gate.outside(weft.area.Cause.SCOREBOARD); // Weft - areas
++        // Weft start - state - the same, but others are told after the lock
++        final boolean flag;
++        final boolean removed;
++        synchronized (this.playerScores) {
++            final PlayerScores playerScores = this.playerScores.get(scoreHolder.getScoreboardName());
++            if (playerScores == null) {
++                return;
++            }
++            flag = playerScores.remove(objective);
++            removed = !playerScores.hasScores();
++            if (removed) {
++                this.playerScores.remove(scoreHolder.getScoreboardName());
++            }
++        }
++        if (removed) {
++            this.onPlayerRemoved(scoreHolder);
++        } else if (flag) {
++            this.onPlayerScoreRemoved(scoreHolder, objective);
++        }
++        // Weft end - state
+     }
+ 
+     public Object2IntMap<Objective> listPlayerScores(ScoreHolder scoreHolder) {
++        synchronized (this.playerScores) { // Weft - state
+         PlayerScores playerScores = this.playerScores.get(scoreHolder.getScoreboardName());
+         return playerScores != null ? playerScores.listScores() : Object2IntMaps.emptyMap();
++        } // Weft - state
+     }
+ 
+     public void removeObjective(Objective objective) {
+@@ -228,14 +_,13 @@
+             }
+         }
+ 
+-        List<Objective> list = this.objectivesByCriteria.get(objective.getCriteria());
+-        if (list != null) {
+-            list.remove(objective);
+-        }
++        if (this.objectivesByCriteria.containsKey(objective.getCriteria())) this.weft$byCriteria(objective.getCriteria(), list -> list.remove(objective)); // Weft - state
+ 
++        synchronized (this.playerScores) { // Weft - state
+         for (PlayerScores playerScores : this.playerScores.values()) {
+             playerScores.remove(objective);
+         }
++        } // Weft - state
+ 
+         this.onObjectiveRemoved(objective);
+     }
+@@ -278,12 +_,13 @@
+     }
+ 
+     public boolean addPlayerToTeam(String playerName, PlayerTeam team) {
++        weft.area.Gate.outside(weft.area.Cause.SCOREBOARD); // Weft - areas
+         if (this.getPlayersTeam(playerName) != null) {
+             this.removePlayerFromTeam(playerName);
+         }
+ 
+         this.teamsByPlayer.put(playerName, team);
+-        return team.getPlayers().add(playerName);
++        return team.weft$change(playerName, true); // Weft - state
+     }
+ 
+     public boolean removePlayerFromTeam(String playerName) {
+@@ -297,11 +_,12 @@
+     }
+ 
+     public void removePlayerFromTeam(String username, PlayerTeam playerTeam) {
++        weft.area.Gate.outside(weft.area.Cause.SCOREBOARD); // Weft - areas
+         if (this.getPlayersTeam(username) != playerTeam) {
+             throw new IllegalStateException("Player is either on another team or not on any team. Cannot remove from team '" + playerTeam.getName() + "'.");
+         } else {
+             this.teamsByPlayer.remove(username);
+-            playerTeam.getPlayers().remove(username);
++            playerTeam.weft$change(username, false); // Weft - state
+         }
+     }
+ 
+@@ -315,7 +_,7 @@
+ 
+     @Nullable
+     public PlayerTeam getPlayersTeam(String username) {
+-        return this.teamsByPlayer.get(username);
++        return username == null ? null : this.teamsByPlayer.get(username); // Weft - state
+     }
+ 
+     public void onObjectiveAdded(Objective objective) {
+@@ -357,12 +_,14 @@
+ 
+     protected ListTag savePlayerScores(HolderLookup.Provider levelRegistry) {
+         ListTag listTag = new ListTag();
++        synchronized (this.playerScores) { // Weft - state
+         this.playerScores.forEach((string, playerScores) -> playerScores.listRawScores().forEach((objective, score) -> {
+             CompoundTag compoundTag = score.write(levelRegistry);
+             compoundTag.putString("Name", string);
+             compoundTag.putString("Objective", objective.getName());
+             listTag.add(compoundTag);
+         }));
++        } // Weft - state
+         return listTag;
+     }
+ 

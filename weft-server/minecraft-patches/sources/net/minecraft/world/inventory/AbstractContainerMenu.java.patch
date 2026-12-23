@@ -1,0 +1,35 @@
+--- a/net/minecraft/world/inventory/AbstractContainerMenu.java
++++ b/net/minecraft/world/inventory/AbstractContainerMenu.java
+@@ -226,9 +_,16 @@
+     public void broadcastChanges() {
+         for (int i = 0; i < this.slots.size(); i++) {
+             ItemStack item = this.slots.get(i).getItem();
++            // Weft start - quiet slots
++            final boolean quiet = weft$QUIET_SLOTS.on() && this.weft$isQuiet(i, item);
++            if (quiet && !weft.Weft.VERIFY) continue;
++            final ItemStack last = this.lastSlots.get(i);
++            final ItemStack remote = this.remoteSlots.get(i);
++            // Weft end - quiet slots
+             Supplier<ItemStack> supplier = Suppliers.memoize(item::copy);
+             this.triggerSlotListeners(i, item, supplier);
+             this.synchronizeSlotToRemote(i, item, supplier);
++            if (quiet) weft.Verify.check("quietslots", this.lastSlots.get(i) == last && this.remoteSlots.get(i) == remote, item::toString); // Weft - quiet slots
+         }
+ 
+         this.synchronizeCarriedToRemote();
+@@ -243,6 +_,15 @@
+             this.synchronizeDataSlotToRemote(i, i1);
+         }
+     }
++
++    // Weft start - quiet slots
++    private static final weft.Switch weft$QUIET_SLOTS = weft.Switch.of("quietslots", true);
++
++    /** Whether triggerSlotListeners and synchronizeSlotToRemote have nothing to do, which needs no supplier for the copy. */
++    private boolean weft$isQuiet(final int slot, final ItemStack stack) {
++        return ItemStack.matches(this.lastSlots.get(slot), stack) && (this.suppressRemoteUpdates || ItemStack.matches(this.remoteSlots.get(slot), stack));
++    }
++    // Weft end - quiet slots
+ 
+     public void broadcastFullState() {
+         for (int i = 0; i < this.slots.size(); i++) {

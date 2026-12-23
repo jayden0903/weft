@@ -1,0 +1,411 @@
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -129,9 +_,9 @@
+     @Nullable
+     private LivingEntity target;
+     private final Sensing sensing;
+-    private final NonNullList<ItemStack> handItems = NonNullList.withSize(2, ItemStack.EMPTY);
++    private final NonNullList<ItemStack> handItems = new weft.entity.Equipment(2, this); // Weft - equipment
+     public final float[] handDropChances = new float[2];
+-    private final NonNullList<ItemStack> armorItems = NonNullList.withSize(4, ItemStack.EMPTY);
++    private final NonNullList<ItemStack> armorItems = new weft.entity.Equipment(4, this); // Weft - equipment
+     public final float[] armorDropChances = new float[4];
+     private ItemStack bodyArmorItem = ItemStack.EMPTY;
+     protected float bodyArmorDropChance;
+@@ -150,6 +_,7 @@
+         super(entityType, level);
+         this.goalSelector = new GoalSelector();
+         this.targetSelector = new GoalSelector();
++        this.goalSelector.weft$mob = this.targetSelector.weft$mob = this; // Weft - goal draws
+         this.lookControl = new LookControl(this);
+         this.moveControl = new MoveControl(this);
+         this.jumpControl = new JumpControl(this);
+@@ -167,6 +_,7 @@
+     // CraftBukkit start
+     public void setPersistenceRequired(boolean persistenceRequired) {
+         this.persistenceRequired = persistenceRequired;
++        weft.spawn.MobLedger.changed(this); // Weft - mob ledger
+     }
+     // CraftBukkit end
+ 
+@@ -198,6 +_,7 @@
+     }
+ 
+     public void setPathfindingMalus(PathType pathType, float malus) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.pathfindingMalus.put(pathType, malus);
+     }
+ 
+@@ -215,16 +_,57 @@
+         return this.lookControl;
+     }
+ 
++    // Weft start - read ahead
++    public final int weft$readMobLines() {
++        return this.xpReward + (this.target == null ? 1 : 0) + (this.leashData == null ? 1 : 0);
++    }
++
++    public final int weft$readMobParts() {
++        // asking for the class reads the object without calling a method that a plugin can have replaced
++        return ((Object) this.lookControl.getClass() == this.moveControl.getClass() ? 1 : 0) + (this.navigation.weft$serverClass ? 1 : 0)
++            + this.handItems.size() + this.armorItems.size()
++            + (weft.ai.GoalDraws.SWITCH.on()
++                ? (this.goalSelector.weft$set() == this.targetSelector.weft$set() ? 1 : 0) + (this.weft$goalDraws == null ? 0 : this.weft$goalDraws.read())
++                : this.goalSelector.weft$size() + this.targetSelector.weft$size());
++    }
++    // Weft end - read ahead
++
++    // Weft start - goal draws
++    /** What this mob knows about the goals of its two selectors. */
++    @Nullable
++    public weft.ai.GoalDraws weft$goalDraws;
++    /** In so many inactive turns neither of these two selectors is due, and so many they have not been told about. */
++    public byte weft$idleTurns;
++    public byte weft$idleTurnsOwed;
++    @Nullable
++    public GoalSelector weft$idleGoals;
++    @Nullable
++    public GoalSelector weft$idleTargets;
++
++    /** Before anybody uses the counter of a selector. */
++    public final void weft$settleIdleTurns() {
++        if (this.weft$idleTurnsOwed != 0) {
++            this.weft$idleGoals.weft$idled(this.weft$idleTurnsOwed);
++            this.weft$idleTargets.weft$idled(this.weft$idleTurnsOwed);
++        }
++        this.weft$idleTurns = this.weft$idleTurnsOwed = 0;
++    }
++    // Weft end - goal draws
++
+     // Paper start
+     @Override
+     public void inactiveTick() {
+         super.inactiveTick();
++        final long weftGoals = weft.Timings.startDetail(); // Weft - timings
++        if (!weft.ai.GoalDraws.SWITCH.on() || !weft.ai.GoalDraws.inactiveTick(this)) { // Weft - goal draws
+         if (this.goalSelector.inactiveTick()) {
+             this.goalSelector.tick();
+         }
+         if (this.targetSelector.inactiveTick()) {
+             this.targetSelector.tick();
+         }
++        } // Weft - goal draws
++        weft.Timings.endDetail(weft.Timings.Phase.GOALS, weftGoals); // Weft - timings
+     }
+     // Paper end
+ 
+@@ -236,6 +_,26 @@
+         return this.jumpControl;
+     }
+ 
++    // Weft start - mob ledger
++    /** Only for {@link weft.spawn.MobLedger}: what it knows about this mob, and the chunk in which it is counted. */
++    public byte weft$ledger;
++    public int weft$ledgerX;
++    public int weft$ledgerZ;
++    // Weft end - mob ledger
++
++    // Weft start - navigation index
++    /** The index of the level this mob is in, or null. */
++    @Nullable
++    public weft.ai.NavIndex weft$navIndex;
++    /** How many navigations of this mob are in the index. */
++    public int weft$hotNavigations;
++
++    /** The navigation of this mob itself, also while it controls the mob it rides. */
++    public final PathNavigation weft$navigation() {
++        return this.navigation;
++    }
++    // Weft end - navigation index
++
+     public PathNavigation getNavigation() {
+         return this.getControlledVehicle() instanceof Mob mob ? mob.getNavigation() : this.navigation;
+     }
+@@ -271,6 +_,7 @@
+         if (this.getTarget() == target) {
+             return false;
+         }
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         if (fireEvent) {
+             if (reason == EntityTargetEvent.TargetReason.UNKNOWN && this.getTarget() != null && target == null) {
+                 reason = this.getTarget().isAlive() ? EntityTargetEvent.TargetReason.FORGOT_TARGET : EntityTargetEvent.TargetReason.TARGET_DIED;
+@@ -401,6 +_,88 @@
+         }
+     }
+ 
++    // Weft start - bat turn - see weft.entity.BatTurn
++    /** The last turn was one in the air, with controls that wait and without goals. */
++    protected boolean weft$settled;
++    /** Turns in the air that the navigation has not been told of. */
++    private int weft$flights;
++    /** The body control has not been told that the mob moved with its head like this. */
++    private boolean weft$hasMoved;
++    private float weft$flightHeadRot;
++    private long weft$bodyBefore; // only for the verify mode
++
++    @Override
++    protected boolean weft$isSettled() {
++        return super.weft$isSettled() && !this.isNoAi() && this.moveControl.weft$waits() && this.lookControl.weft$waits() && this.navigation.weft$waits()
++            && this.bodyRotationControl.getClass() == BodyRotationControl.class
++            && this.sensing.getClass() == Sensing.class && this.jumpControl.getClass() == JumpControl.class;
++    }
++
++    @Override
++    protected boolean weft$isUndisturbed() {
++        return super.weft$isUndisturbed() && this.aware && this.leashData == null && !this.canPickUpLoot
++            && this.goalSelector.weft$isEmpty() && this.targetSelector.weft$isEmpty();
++    }
++
++    /** Whether baseTick() would make the sound. Draws. */
++    protected final boolean weft$makesSound() {
++        return this.random.nextInt(1000) < this.ambientSoundTime;
++    }
++
++    /** What the controls do before the movement if they wait. */
++    protected final void weft$tickControls() {
++        this.ambientSoundTime++;
++        this.setXRot(0.0F);
++        this.yHeadRot = this.lookControl.rotateTowards(this.yHeadRot, this.yBodyRot, 10.0F); // LookControl clamps it only on a path, and there is none
++    }
++
++    @Override
++    protected final void weft$turnHead() {
++        if (this.isTemporarilyActive) { // it has stayed where it was
++            this.weft$tellBodyControl();
++            if (weft.Weft.VERIFY) this.weft$bodyBefore = this.bodyRotationControl.weft$state();
++            this.bodyRotationControl.clientTick();
++        } else {
++            this.yBodyRot = this.getYRot();
++            this.yHeadRot = Mth.rotateIfNecessary(this.yHeadRot, this.yBodyRot, this.getMaxHeadYRot());
++            this.weft$flightHeadRot = this.yHeadRot;
++            this.weft$hasMoved = true;
++        }
++        this.weft$flights++;
++        if (this.tickCount % 5 == 0) {
++            this.updateControlFlags();
++        }
++    }
++
++    /** Runs the turn that the last one in the air has replaced, and compares the controls. */
++    protected final void weft$verifyControls(final Runnable original) {
++        final long before = this.weft$hasMoved ? this.bodyRotationControl.weft$state() : this.weft$bodyBefore;
++        this.weft$tellBodyControl();
++        final long after = this.bodyRotationControl.weft$state();
++        this.bodyRotationControl.weft$state(before);
++        this.weft$flights = 0;
++        original.run();
++        weft.Verify.check("bat.controls", this.bodyRotationControl.weft$state() == after && this.navigation.weft$waits() && this.moveControl.weft$waits()
++            && this.lookControl.weft$waits() && !this.jumping, this::toString);
++    }
++
++    /** Before a turn of the original code, and before anything else reads the counters of the controls. */
++    public final void weft$tellControls() {
++        if (this.weft$flights != 0) {
++            this.navigation.weft$waited(this.weft$flights);
++            this.weft$flights = 0;
++            this.weft$tellBodyControl();
++        }
++    }
++
++    private void weft$tellBodyControl() {
++        if (this.weft$hasMoved) {
++            this.weft$hasMoved = false;
++            this.bodyRotationControl.weft$moved(this.weft$flightHeadRot);
++        }
++    }
++    // Weft end - bat turn
++
+     protected void updateControlFlags() {
+         boolean flag = !(this.getControllingPassenger() instanceof Mob);
+         boolean flag1 = !(this.getVehicle() instanceof AbstractBoat);
+@@ -552,6 +_,7 @@
+         } else {
+             this.bodyArmorItem = ItemStack.EMPTY;
+         }
++        this.weft$equipment = weft.entity.Equipment.UNKNOWN; // Weft - equipment
+ 
+         this.readLeashData(compound);
+         this.setLeftHanded(compound.getBoolean("LeftHanded"));
+@@ -698,9 +_,11 @@
+     }
+ 
+     protected void setItemSlotAndDropWhenKilled(EquipmentSlot slot, ItemStack stack) {
++        weft.area.Gate.changes(this, weft.area.Cause.EQUIPMENT); // Weft - areas
+         this.setItemSlot(slot, stack);
+         this.setGuaranteedDrop(slot);
+         this.persistenceRequired = true;
++        weft.spawn.MobLedger.changed(this); // Weft - mob ledger
+     }
+ 
+     public void setGuaranteedDrop(EquipmentSlot slot) {
+@@ -808,15 +_,41 @@
+         return false;
+     }
+ 
++    // Weft start - distance clock - see PlayerReach
++    public double weft$playersSince = Double.NEGATIVE_INFINITY;
++    public float weft$anyPlayerDistance;
++    public float weft$countingPlayerDistance;
++    public int weft$countingPlayer;
++
++    public final void weft$forgetPlayers() {
++        this.weft$playersSince = Double.NEGATIVE_INFINITY;
++    }
++    // Weft end - distance clock
++
+     @Override
+     public void checkDespawn() {
+         if (this.level().getDifficulty() == Difficulty.PEACEFUL && this.shouldDespawnInPeaceful()) {
+             this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+         } else if (!this.isPersistenceRequired() && !this.requiresCustomPersistence()) {
+-            Entity nearestPlayer = this.level().findNearbyPlayer(this, -1.0, EntitySelector.PLAYER_AFFECTS_SPAWNING); // Paper - Affects Spawning API
++            // Weft start - distance clock - the same outcomes as below, without a search
++            final int weftZone = weft.entity.PlayerReach.despawnZone(this);
++            if (weftZone == weft.entity.PlayerReach.NEAR) {
++                this.noActionTime = 0;
++                return;
++            }
++            final boolean weftDrawn = weftZone == weft.entity.PlayerReach.BETWEEN;
++            if (weftDrawn && !(this.noActionTime > 600 && this.random.nextInt(800) == 0)) {
++                return;
++            }
++            if (weftZone == weft.entity.PlayerReach.BEYOND) {
++                if (this.noActionTime > 600) this.random.nextInt(800); // the number is drawn before the mob is asked whether it despawns
++                return;
++            }
++            Entity nearestPlayer = weft.entity.PlayerReach.findCountingPlayer(this); // Paper - Affects Spawning API
++            // Weft end - distance clock
+             if (nearestPlayer != null) {
+                 // Paper start - Configurable despawn distances
+-                final io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DespawnRangePair despawnRangePair = this.level().paperConfig().entities.spawning.despawnRanges.get(this.getType().getCategory());
++                final io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DespawnRangePair despawnRangePair = this.level().weft$despawnRanges.get(this.level().paperConfig().entities.spawning.despawnRanges, this.getType().getCategory()); // Weft - despawn ranges
+                 final io.papermc.paper.configuration.type.DespawnRange.Shape shape = this.level().paperConfig().entities.spawning.despawnRangeShape;
+                 final double dy = Math.abs(nearestPlayer.getY() - this.getY());
+                 final double dySqr = Math.pow(dy, 2);
+@@ -829,7 +_,7 @@
+                  }
+ 
+                 if (despawnRangePair.soft().shouldDespawn(shape, dxSqr, dySqr, dzSqr, dy)) {
+-                    if (this.noActionTime > 600 && this.random.nextInt(800) == 0 && this.removeWhenFarAway(distanceSquared)) {
++                    if ((weftDrawn || this.noActionTime > 600 && this.random.nextInt(800) == 0) && this.removeWhenFarAway(distanceSquared)) {
+                         this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+                     }
+                 } else {
+@@ -859,6 +_,17 @@
+         this.sensing.tick();
+         profilerFiller.pop();
+         int i = this.tickCount + this.getId();
++        final long weftGoals = weft.Timings.startDetail(); // Weft - timings
++        // Weft start - goal draws
++        final weft.ai.GoalDraws weftDraws = weft.ai.GoalDraws.SWITCH.on() ? weft.ai.GoalDraws.of(this) : null;
++        if (weftDraws != null) {
++            if (i % 2 != 0 && this.tickCount > 1) {
++                weftDraws.tickRunningGoals();
++            } else {
++                weftDraws.tick();
++            }
++        } else
++        // Weft end - goal draws
+         if (i % 2 != 0 && this.tickCount > 1) {
+             profilerFiller.push("targetSelector");
+             this.targetSelector.tickRunningGoals(false);
+@@ -874,8 +_,10 @@
+             this.goalSelector.tick();
+             profilerFiller.pop();
+         }
++        weft.Timings.endDetail(weft.Timings.Phase.GOALS, weftGoals); // Weft - timings
+ 
+         profilerFiller.push("navigation");
++        if (weft.ai.AiSwitches.NAV_INDEX.enabled()) weft.ai.NavIndex.update(this.navigation); // Weft - navigation index - a plugin may have replaced it or its path
+         this.navigation.tick();
+         profilerFiller.pop();
+         profilerFiller.push("mob tick");
+@@ -1021,6 +_,14 @@
+         return (Iterable<ItemStack>)(this.bodyArmorItem.isEmpty() ? this.armorItems : Iterables.concat(this.armorItems, List.of(this.bodyArmorItem)));
+     }
+ 
++    // Weft start - equipment
++    @Override
++    protected boolean weft$carriesNothing() {
++        return this.weft$classInfo.serverClass() && this.bodyArmorItem == ItemStack.EMPTY
++            && weft.entity.Equipment.isNothing(this.handItems) && weft.entity.Equipment.isNothing(this.armorItems);
++    }
++    // Weft end - equipment
++
+     @Override
+     public ItemStack getItemBySlot(EquipmentSlot slot) {
+         return switch (slot.getType()) {
+@@ -1038,6 +_,7 @@
+ 
+     @Override
+     public void setItemSlot(EquipmentSlot slot, ItemStack stack, boolean silent) {
++        weft.area.Gate.changes(this, weft.area.Cause.EQUIPMENT); // Weft - areas
+         // Paper end - Fix silent equipment change
+         this.verifyEquippedItem(stack);
+         switch (slot.getType()) {
+@@ -1050,6 +_,7 @@
+             case ANIMAL_ARMOR:
+                 ItemStack itemStack = this.bodyArmorItem;
+                 this.bodyArmorItem = stack;
++                this.weft$equipment = weft.entity.Equipment.UNKNOWN; // Weft - equipment
+                 this.onEquipItem(slot, itemStack, stack, silent); // Paper - Fix silent equipment change
+         }
+     }
+@@ -1288,10 +_,12 @@
+ 
+     public void setPersistenceRequired() {
+         this.persistenceRequired = true;
++        weft.spawn.MobLedger.changed(this); // Weft - mob ledger
+     }
+ 
+     @Override
+     public void setDropChance(EquipmentSlot slot, float chance) {
++        weft.area.Gate.changes(this, weft.area.Cause.EQUIPMENT); // Weft - areas
+         switch (slot.getType()) {
+             case HAND:
+                 this.handDropChances[slot.getIndex()] = chance;
+@@ -1535,6 +_,25 @@
+         return super.isEffectiveAi() && !this.isNoAi();
+     }
+ 
++    // Weft start - data mirror
++    private byte weft$mobFlags; // no initial value, see Entity
++
++    @Override
++    public void weft$dataChanged(final int id, final Object value) {
++        if (id == DATA_MOB_FLAGS_ID.id()) {
++            this.weft$mobFlags = (Byte) value;
++        } else {
++            super.weft$dataChanged(id, value);
++        }
++    }
++
++    private byte weft$mobFlags() {
++        if (!weft.entity.DataMirror.SWITCH.on()) return this.entityData.get(DATA_MOB_FLAGS_ID);
++        if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_MOB_FLAGS_ID, this.weft$mobFlags);
++        return this.weft$mobFlags;
++    }
++    // Weft end - data mirror
++
+     public void setNoAi(boolean noAi) {
+         byte b = this.entityData.get(DATA_MOB_FLAGS_ID);
+         this.entityData.set(DATA_MOB_FLAGS_ID, noAi ? (byte)(b | 1) : (byte)(b & -2));
+@@ -1551,15 +_,15 @@
+     }
+ 
+     public boolean isNoAi() {
+-        return (this.entityData.get(DATA_MOB_FLAGS_ID) & 1) != 0;
++        return (this.weft$mobFlags() & 1) != 0; // Weft - data mirror
+     }
+ 
+     public boolean isLeftHanded() {
+-        return (this.entityData.get(DATA_MOB_FLAGS_ID) & 2) != 0;
++        return (this.weft$mobFlags() & 2) != 0; // Weft - data mirror
+     }
+ 
+     public boolean isAggressive() {
+-        return (this.entityData.get(DATA_MOB_FLAGS_ID) & 4) != 0;
++        return (this.weft$mobFlags() & 4) != 0; // Weft - data mirror
+     }
+ 
+     public void setBaby(boolean baby) {

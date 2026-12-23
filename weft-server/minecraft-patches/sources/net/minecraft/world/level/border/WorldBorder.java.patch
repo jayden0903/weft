@@ -1,0 +1,50 @@
+--- a/net/minecraft/world/level/border/WorldBorder.java
++++ b/net/minecraft/world/level/border/WorldBorder.java
+@@ -155,6 +_,7 @@
+         this.centerX = x;
+         this.centerZ = z;
+         this.extent.onCenterChange();
++        weft.entity.WorldGate.changed(); // Weft - world gate
+ 
+         for (BorderChangeListener borderChangeListener : this.getListeners()) {
+             borderChangeListener.onBorderCenterSet(this, x, z);
+@@ -186,6 +_,7 @@
+         }
+         // Paper end - Add worldborder events
+         this.extent = new WorldBorder.StaticBorderExtent(size);
++        weft.entity.WorldGate.changed(); // Weft - world gate
+ 
+         for (BorderChangeListener borderChangeListener : this.getListeners()) {
+             borderChangeListener.onBorderSizeSet(this, size);
+@@ -210,6 +_,7 @@
+         this.extent = (WorldBorder.BorderExtent)(oldSize == newSize
+             ? new WorldBorder.StaticBorderExtent(newSize)
+             : new WorldBorder.MovingBorderExtent(oldSize, newSize, time));
++        weft.entity.WorldGate.changed(); // Weft - world gate
+ 
+         for (BorderChangeListener borderChangeListener : this.getListeners()) {
+             borderChangeListener.onBorderSizeLerping(this, oldSize, newSize, time);
+@@ -232,6 +_,7 @@
+     public void setAbsoluteMaxSize(int size) {
+         this.absoluteMaxSize = size;
+         this.extent.onAbsoluteMaxSizeChange();
++        weft.entity.WorldGate.changed(); // Weft - world gate
+     }
+ 
+     public int getAbsoluteMaxSize() {
+@@ -244,6 +_,7 @@
+ 
+     public void setDamageSafeZone(double damageSafeZone) {
+         this.damageSafeZone = damageSafeZone;
++        weft.entity.WorldGate.changed(); // Weft - world gate
+ 
+         for (BorderChangeListener borderChangeListener : this.getListeners()) {
+             borderChangeListener.onBorderSetDamageSafeZOne(this, damageSafeZone);
+@@ -256,6 +_,7 @@
+ 
+     public void setDamagePerBlock(double damagePerBlock) {
+         this.damagePerBlock = damagePerBlock;
++        weft.entity.WorldGate.changed(); // Weft - world gate
+ 
+         for (BorderChangeListener borderChangeListener : this.getListeners()) {
+             borderChangeListener.onBorderSetDamagePerBlock(this, damagePerBlock);

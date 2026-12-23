@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/storage/loot/LootTable.java
++++ b/net/minecraft/world/level/storage/loot/LootTable.java
+@@ -82,6 +_,7 @@
+     }
+ 
+     public void getRandomItemsRaw(LootContext context, Consumer<ItemStack> output) {
++        weft.area.Gate.outside(weft.area.Cause.LOOT); // Weft - areas
+         LootContext.VisitedEntry<?> visitedEntry = LootContext.createVisitedEntry(this);
+         if (context.pushVisitedElement(visitedEntry)) {
+             Consumer<ItemStack> consumer = LootItemFunction.decorate(this.compositeFunction, output, context);

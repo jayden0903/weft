@@ -1,0 +1,157 @@
+--- a/net/minecraft/world/item/ItemStack.java
++++ b/net/minecraft/world/item/ItemStack.java
+@@ -388,29 +_,29 @@
+             ServerLevel serverLevel = (ServerLevel) context.getLevel();
+ 
+             if (!(item instanceof BucketItem/* || item instanceof SolidBucketItem*/)) { // if not bucket // Paper - Fix cancelled powdered snow bucket placement
+-                serverLevel.captureBlockStates = true;
++                serverLevel.weft$captureBlocks(true); // Weft - state
+                 // special case bonemeal
+                 if (item == Items.BONE_MEAL) {
+-                    serverLevel.captureTreeGeneration = true;
++                    serverLevel.weft$captureTree(true); // Weft - state
+                 }
+             }
+             InteractionResult interactionResult;
+             try {
+                 interactionResult = item.useOn(context);
+             } finally {
+-                serverLevel.captureBlockStates = false;
++                serverLevel.weft$captureBlocks(false); // Weft - state
+             }
+             DataComponentPatch newPatch = this.components.asPatch();
+             int newCount = this.getCount();
+             this.setCount(oldCount);
+             this.restorePatch(previousPatch);
+-            if (interactionResult.consumesAction() && serverLevel.captureTreeGeneration && !serverLevel.capturedBlockStates.isEmpty()) {
+-                serverLevel.captureTreeGeneration = false;
++            if (interactionResult.consumesAction() && serverLevel.weft$capturesTree() && !serverLevel.weft$capturedStates().isEmpty()) { // Weft - state
++                serverLevel.weft$captureTree(false); // Weft - state
+                 org.bukkit.Location location = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(clickedPos, serverLevel.getWorld());
+-                org.bukkit.TreeType treeType = net.minecraft.world.level.block.SaplingBlock.treeType;
+-                net.minecraft.world.level.block.SaplingBlock.treeType = null;
+-                List<org.bukkit.craftbukkit.block.CraftBlockState> blocks = new java.util.ArrayList<>(serverLevel.capturedBlockStates.values());
+-                serverLevel.capturedBlockStates.clear();
++                org.bukkit.TreeType treeType = weft.state.TurnState.now().treeType;
++                weft.state.TurnState.now().treeType = null;
++                List<org.bukkit.craftbukkit.block.CraftBlockState> blocks = new java.util.ArrayList<>(serverLevel.weft$capturedStates().values()); // Weft - state
++                serverLevel.weft$capturedStates().clear(); // Weft - state
+                 org.bukkit.event.world.StructureGrowEvent structureEvent = null;
+                 if (treeType != null) {
+                     boolean isBonemeal = this.getItem() == Items.BONE_MEAL;
+@@ -436,15 +_,15 @@
+                     player.awardStat(Stats.ITEM_USED.get(item)); // SPIGOT-7236 - award stat
+                 }
+ 
+-                SignItem.openSign = null; // SPIGOT-6758 - Reset on early return
++                weft.state.TurnState.now().openSign = null; // SPIGOT-6758 - Reset on early return
+                 return interactionResult;
+             }
+-            serverLevel.captureTreeGeneration = false;
++            serverLevel.weft$captureTree(false); // Weft - state
+             if (player != null && interactionResult instanceof InteractionResult.Success success && success.wasItemInteraction()) {
+                 InteractionHand hand = context.getHand();
+                 org.bukkit.event.block.BlockPlaceEvent placeEvent = null;
+-                List<org.bukkit.block.BlockState> blocks = new java.util.ArrayList<>(serverLevel.capturedBlockStates.values());
+-                serverLevel.capturedBlockStates.clear();
++                List<org.bukkit.block.BlockState> blocks = new java.util.ArrayList<>(serverLevel.weft$capturedStates().values()); // Weft - state
++                serverLevel.weft$capturedStates().clear(); // Weft - state
+                 if (blocks.size() > 1) {
+                     placeEvent = org.bukkit.craftbukkit.event.CraftEventFactory.callBlockMultiPlaceEvent(serverLevel, player, hand, blocks, clickedPos.getX(), clickedPos.getY(), clickedPos.getZ());
+                 } else if (blocks.size() == 1 && item != Items.POWDER_SNOW_BUCKET) { // Paper - Fix cancelled powdered snow bucket placement
+@@ -455,17 +_,17 @@
+                     interactionResult = InteractionResult.FAIL; // cancel placement
+                     // PAIL: Remove this when MC-99075 fixed
+                     placeEvent.getPlayer().updateInventory();
+-                    serverLevel.capturedTileEntities.clear(); // Paper - Allow chests to be placed with NBT data; clear out block entities as chests and such will pop loot
++                    serverLevel.weft$capturedBlockEntities().clear(); // Paper - Allow chests to be placed with NBT data; clear out block entities as chests and such will pop loot // Weft - state
+                     // revert back all captured blocks
+-                    serverLevel.preventPoiUpdated = true; // CraftBukkit - SPIGOT-5710
+-                    serverLevel.isBlockPlaceCancelled = true; // Paper - prevent calling cleanup logic when undoing a block place upon a cancelled BlockPlaceEvent
++                    serverLevel.weft$preventPoi(true); // CraftBukkit - SPIGOT-5710
++                    serverLevel.weft$placeCancelled(true); // Paper - prevent calling cleanup logic when undoing a block place upon a cancelled BlockPlaceEvent // Weft - state
+                     for (org.bukkit.block.BlockState blockstate : blocks) {
+                         blockstate.update(true, false);
+                     }
+-                    serverLevel.isBlockPlaceCancelled = false; // Paper - prevent calling cleanup logic when undoing a block place upon a cancelled BlockPlaceEvent
+-                    serverLevel.preventPoiUpdated = false;
++                    serverLevel.weft$placeCancelled(false); // Paper - prevent calling cleanup logic when undoing a block place upon a cancelled BlockPlaceEvent // Weft - state
++                    serverLevel.weft$preventPoi(false); // Weft - state
+ 
+-                    SignItem.openSign = null; // SPIGOT-6758 - Reset on early return
++                    weft.state.TurnState.now().openSign = null; // SPIGOT-6758 - Reset on early return
+                 } else {
+                     // Change the stack to its new contents if it hasn't been tampered with.
+                     if (this.getCount() == oldCount && Objects.equals(this.components.asPatch(), previousPatch)) {
+@@ -473,7 +_,7 @@
+                         this.setCount(newCount);
+                     }
+ 
+-                    for (java.util.Map.Entry<BlockPos, net.minecraft.world.level.block.entity.BlockEntity> e : serverLevel.capturedTileEntities.entrySet()) {
++                    for (java.util.Map.Entry<BlockPos, net.minecraft.world.level.block.entity.BlockEntity> e : serverLevel.weft$capturedBlockEntities().entrySet()) { // Weft - state
+                         serverLevel.setBlockEntity(e.getValue());
+                     }
+ 
+@@ -508,15 +_,15 @@
+                     }
+ 
+                     // SPIGOT-4678
+-                    if (this.item instanceof SignItem && SignItem.openSign != null) {
++                    if (this.item instanceof SignItem && weft.state.TurnState.now().openSign != null) {
+                         try {
+-                            if (serverLevel.getBlockEntity(SignItem.openSign) instanceof net.minecraft.world.level.block.entity.SignBlockEntity blockEntity) {
+-                                if (serverLevel.getBlockState(SignItem.openSign).getBlock() instanceof net.minecraft.world.level.block.SignBlock signBlock) {
++                            if (serverLevel.getBlockEntity(weft.state.TurnState.now().openSign) instanceof net.minecraft.world.level.block.entity.SignBlockEntity blockEntity) {
++                                if (serverLevel.getBlockState(weft.state.TurnState.now().openSign).getBlock() instanceof net.minecraft.world.level.block.SignBlock signBlock) {
+                                     signBlock.openTextEdit(player, blockEntity, true, io.papermc.paper.event.player.PlayerOpenSignEvent.Cause.PLACE); // CraftBukkit // Paper - Add PlayerOpenSignEvent
+                                 }
+                             }
+                         } finally {
+-                            SignItem.openSign = null;
++                            weft.state.TurnState.now().openSign = null;
+                         }
+                     }
+ 
+@@ -544,8 +_,8 @@
+                     player.awardStat(Stats.ITEM_USED.get(item));
+                 }
+             }
+-            serverLevel.capturedTileEntities.clear();
+-            serverLevel.capturedBlockStates.clear();
++            serverLevel.weft$capturedBlockEntities().clear(); // Weft - state
++            serverLevel.weft$capturedStates().clear(); // Weft - state
+             // CraftBukkit end
+ 
+             return interactionResult;
+@@ -970,6 +_,7 @@
+ 
+     @Nullable
+     public <T> T set(DataComponentType<? super T> component, @Nullable T value) {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         return this.components.set(component, value);
+     }
+ 
+@@ -986,6 +_,7 @@
+ 
+     @Nullable
+     public <T> T remove(DataComponentType<? extends T> component) {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         return this.components.remove(component);
+     }
+ 
+@@ -1021,6 +_,7 @@
+     // Paper end
+ 
+     public void applyComponents(DataComponentPatch components) {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.components.applyPatch(components);
+         this.getItem().verifyComponentsAfterLoad(this);
+     }
+@@ -1339,6 +_,7 @@
+     }
+ 
+     public void setCount(int count) {
++        weft.area.Gate.outside(weft.area.Cause.ITEM); // Weft - areas
+         this.count = count;
+     }
+ 

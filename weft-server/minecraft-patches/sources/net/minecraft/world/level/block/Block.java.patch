@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/level/block/Block.java
++++ b/net/minecraft/world/level/block/Block.java
+@@ -148,6 +_,7 @@
+             return newState;
+         } else {
+             for (Entity entity : level.getEntities(null, voxelShape.bounds())) {
++                weft.world.ChunkPreview.entityMoves(); // Weft - chunk preview
+                 double d = Shapes.collide(Direction.Axis.Y, entity.getBoundingBox().move(0.0, 1.0, 0.0), List.of(voxelShape), -1.0);
+                 entity.teleportRelative(0.0, 1.0 + d, 0.0);
+             }
+@@ -362,8 +_,9 @@
+             ItemEntity itemEntity = itemEntitySupplier.get();
+             itemEntity.setDefaultPickUpDelay();
+             // CraftBukkit start
+-            if (level.captureDrops != null) {
+-                level.captureDrops.add(itemEntity);
++            final List<ItemEntity> captureDrops = level.weft$capturedDrops(); // Weft - state
++            if (captureDrops != null) { // Weft - state
++                captureDrops.add(itemEntity); // Weft - state
+             } else {
+                 level.addFreshEntity(itemEntity);
+             }

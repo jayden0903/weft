@@ -1,0 +1,13 @@
+--- a/net/minecraft/network/syncher/SyncedDataHolder.java
++++ b/net/minecraft/network/syncher/SyncedDataHolder.java
+@@ -6,4 +_,10 @@
+     void onSyncedDataUpdated(EntityDataAccessor<?> dataAccessor);
+ 
+     void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> newData);
++
++    // Weft start - data mirror
++    /** A value was written, or has its first value. Also called from the constructor of the holder. */
++    default void weft$dataChanged(final int id, final Object value) {
++    }
++    // Weft end - data mirror
+ }

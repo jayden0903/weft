@@ -1,0 +1,138 @@
+--- a/net/minecraft/world/entity/ambient/Bat.java
++++ b/net/minecraft/world/entity/ambient/Bat.java
+@@ -114,8 +_,135 @@
+         }
+     }
+ 
++    // Weft start - bat turn
+     @Override
+     public void tick() {
++        if (this.weft$settled && weft.entity.BatTurn.SWITCH.on()) {
++            if (weft.Weft.VERIFY) {
++                if (weft.entity.TurnCheck.compareFlight("bat.turn", this, this::weft$fly, () -> this.weft$verifyControls(this::weft$settle))) {
++                    return;
++                }
++            } else if (this.weft$fly()) {
++                return;
++            }
++        }
++        this.weft$tellControls();
++        this.weft$settle();
++    }
++
++    private void weft$settle() {
++        this.weft$quiet = true;
++        this.weft$tick();
++        this.weft$settled = this.getClass() == Bat.class && !this.isResting() && this.weft$isSettled();
++    }
++
++    /** The turn of a bat that flies through air, see weft.entity.BatTurn. False: nothing has changed. */
++    private boolean weft$fly() {
++        if (!this.weft$isUndisturbed() || !(this.level() instanceof final ServerLevel level) || level.hasEntityMoveEvent || !this.weft$isAboveVoid(level)
++            || this.tickCount % 10.0F == 0.0F && weft.entity.BatTurn.isHeardByPlugins()) {
++            return false;
++        }
++        final ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom random = weft.entity.BatTurn.generator(this.random);
++        if (random == null) {
++            return false;
++        }
++        final long draws = random.weft$value();
++        if (this.weft$makesSound()) {
++            random.weft$value(draws);
++            return false;
++        }
++
++        // customServerAiStep
++        final Vec3 position = this.position();
++        BlockPos target = this.targetPosition;
++        if (target != null && (!this.weft$isEmpty(level, target) || target.getY() <= level.getMinY())) {
++            target = null;
++        }
++        if (target == null || random.nextInt(30) == 0 || target.closerToCenterThan(position, 2.0)) {
++            target = BlockPos.containing(
++                position.x + random.nextInt(7) - random.nextInt(7),
++                position.y + random.nextInt(6) - 2.0,
++                position.z + random.nextInt(7) - random.nextInt(7)
++            );
++        }
++        final double x = target.getX() + 0.5 - position.x;
++        final double y = target.getY() + 0.1 - position.y;
++        final double z = target.getZ() + 0.5 - position.z;
++        final Vec3 last = this.getDeltaMovement();
++        final double lastX = Math.abs(last.x) < 0.003 ? 0.0 : last.x;
++        final double lastY = Math.abs(last.y) < 0.003 ? 0.0 : last.y;
++        final double lastZ = Math.abs(last.z) < 0.003 ? 0.0 : last.z;
++        // the last term is what moveRelative() adds
++        final Vec3 movement = new Vec3(
++            lastX + (Math.signum(x) * 0.5 - lastX) * 0.1F + 0.0,
++            lastY + (Math.signum(y) * 0.7F - lastY) * 0.1F + 0.0,
++            lastZ + (Math.signum(z) * 0.5 - lastZ) * 0.1F + 0.0
++        );
++        final boolean tired = random.nextInt(100) == 0;
++
++        // Entity.move() ignores the speed of an entity that is only active because it is in the air
++        final boolean stays = this.isTemporarilyActive;
++        final Vec3 moved = new Vec3(position.x + movement.x, position.y + movement.y, position.z + movement.z);
++        final double movedX = moved.x - position.x;
++        final double movedZ = moved.z - position.z;
++        final net.minecraft.world.phys.AABB box = this.getBoundingBox();
++        final BlockPos feet = this.blockPosition();
++        final net.minecraft.world.level.block.state.BlockState inside;
++        if (stays) {
++            if (!weft.entity.BatTurn.isClear(this, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)
++                || tired && weft.entity.BatTurn.air(this, feet.getX(), feet.getY() + 1, feet.getZ()) == null
++                || (inside = weft.entity.BatTurn.air(this, feet.getX(), feet.getY(), feet.getZ())) == null) {
++                random.weft$value(draws);
++                return false;
++            }
++        } else if (!(movedX * movedX + movedZ * movedZ > 2.5000003E-7F) || !(movement.lengthSqr() < 1.0) || !(Math.abs(movement.x) > 1.0E-7) || !(Math.abs(movement.y) > 1.0E-7) || !(Math.abs(movement.z) > 1.0E-7)
++            || !weft.entity.BatTurn.isClear(this, box.minX + Math.min(movement.x, 0.0), box.minY + Math.min(movement.y, 0.0), box.minZ + Math.min(movement.z, 0.0),
++                box.maxX + Math.max(movement.x, 0.0), box.maxY + Math.max(movement.y, 0.0), box.maxZ + Math.max(movement.z, 0.0))
++            || tired && weft.entity.BatTurn.air(this, feet.getX(), feet.getY() + 1, feet.getZ()) == null // it could go to sleep there
++            || !weft.entity.BatTurn.isPlainBelow(this, moved)
++            || !weft.entity.Crowd.hasNoObstacle(this, box.expandTowards(movement))
++            || (inside = weft.entity.BatTurn.air(this, feet.getX(), feet.getY(), feet.getZ())) == null
++            || weft.entity.BatTurn.air(this, Mth.floor(moved.x), Mth.floor(moved.y - 1.0E-5F), Mth.floor(moved.z)) == null) {
++            random.weft$value(draws);
++            return false;
++        }
++
++        this.weft$startFlight();
++        this.targetPosition = target;
++        final float yRot = (float)(Mth.atan2(movement.z, movement.x) * 180.0F / (float)Math.PI) - 90.0F;
++        this.setYRot(this.getYRot() + Mth.wrapDegrees(yRot - this.getYRot()));
++        this.weft$tickControls();
++        this.weft$setInBlockState(inside);
++        if (!stays) {
++            this.setPos(moved.x, moved.y, moved.z);
++            this.weft$glide(movement);
++            if (this.tickCount % 10.0F == 0.0F) {
++                this.setDeltaMovement(movement);
++                this.processFlappingMovement();
++            }
++        }
++        final Vec3 slowed = this.weft$slowInAir(stays ? Vec3.ZERO : movement);
++        this.weft$endFlight();
++        this.setDeltaMovement(new Vec3(slowed.x, slowed.y * 0.6, slowed.z));
++        return true;
++    }
++
++    @Nullable
++    private BlockPos weft$emptyTarget; // the target that was empty
++    private long weft$emptyStamp; // when
++
++    private boolean weft$isEmpty(final ServerLevel level, final BlockPos target) {
++        if (target == this.weft$emptyTarget && weft.entity.BatTurn.isStillEmpty(target, this.weft$emptyStamp)) {
++            if (weft.Weft.VERIFY) weft.Verify.check("bat.target", level.isEmptyBlock(target), this::toString);
++            return true;
++        }
++        this.weft$emptyStamp = weft.entity.BatTurn.stampIfEmpty(level, target);
++        this.weft$emptyTarget = this.weft$emptyStamp != 0L ? target : null;
++        return this.weft$emptyTarget != null || level.isEmptyBlock(target);
++    }
++
++    private void weft$tick() {
++        // Weft end - bat turn
+         super.tick();
+         if (this.isResting()) {
+             this.setDeltaMovement(Vec3.ZERO);

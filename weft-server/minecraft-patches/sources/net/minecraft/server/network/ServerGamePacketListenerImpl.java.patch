@@ -1,0 +1,37 @@
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -1174,7 +_,7 @@
+     public void handleEditBook(ServerboundEditBookPacket packet) {
+         // Paper start - Book size limits
+         final io.papermc.paper.configuration.type.number.IntOr.Disabled pageMax = io.papermc.paper.configuration.GlobalConfiguration.get().itemValidation.bookSize.pageMax;
+-        if (!this.cserver.isPrimaryThread() && pageMax.enabled()) {
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThread() && pageMax.enabled()) { // Weft - lane
+             final List<String> pageList = packet.pages();
+             long byteTotal = 0;
+             final int maxBookPageSize = pageMax.intValue();
+@@ -1737,6 +_,7 @@
+     }
+ 
+     public void internalTeleport(PositionMoveRotation posMoveRotation, Set<Relative> relatives) {
++        weft.area.Gate.changes(this.player, weft.area.Cause.TELEPORT); // Weft - areas
+         org.spigotmc.AsyncCatcher.catchOp("teleport"); // Paper
+         // Paper start - Prevent teleporting dead entities
+         if (this.player.isRemoved()) {
+@@ -2385,7 +_,7 @@
+             // Do nothing, this is coming from a plugin
+             // Paper start
+         } else if (true) {
+-            if (!async && !org.bukkit.Bukkit.isPrimaryThread()) {
++            if (!async && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) { // Weft - lane
+                 org.spigotmc.AsyncCatcher.catchOp("Asynchronous player chat is not allowed here");
+             }
+             final ChatProcessor cp = new ChatProcessor(this.server, this.player, original, async);
+@@ -3294,7 +_,7 @@
+     @Override
+     public void handlePlaceRecipe(ServerboundPlaceRecipePacket packet) {
+         // Paper start - auto recipe limit
+-        if (!org.bukkit.Bukkit.isPrimaryThread()) {
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) { // Weft - lane
+             if (!this.recipeSpamPackets.isIncrementAndUnderThreshold()) {
+                 this.disconnectAsync(net.minecraft.network.chat.Component.translatable("disconnect.spam"), org.bukkit.event.player.PlayerKickEvent.Cause.SPAM); // Paper - kick event cause // Paper - add proper async disconnect
+                 return;

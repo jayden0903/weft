@@ -1,0 +1,74 @@
+--- a/net/minecraft/world/ticks/LevelTicks.java
++++ b/net/minecraft/world/ticks/LevelTicks.java
+@@ -44,6 +_,8 @@
+         }
+     };
+ 
++    private long weft$nextDue = Long.MAX_VALUE; // Weft - skip the scan when nothing is due; no value in nextTickForContainer is lower
++
+     public LevelTicks(LongPredicate tickCheck) {
+         this.tickCheck = tickCheck;
+     }
+@@ -54,6 +_,7 @@
+         ScheduledTick<T> scheduledTick = chunkTicks.peek();
+         if (scheduledTick != null) {
+             this.nextTickForContainer.put(packedChunkPos, scheduledTick.triggerTick());
++            this.weft$nextDue = Math.min(this.weft$nextDue, scheduledTick.triggerTick()); // Weft - skip the scan when nothing is due
+         }
+ 
+         chunkTicks.setOnTickAdded(this.chunkScheduleUpdater);
+@@ -70,6 +_,7 @@
+ 
+     @Override
+     public void schedule(ScheduledTick<T> tick) {
++        weft.area.Gate.outside(weft.area.Cause.SCHEDULED_TICK); // Weft - areas
+         long packedChunkPos = ChunkPos.asLong(tick.pos());
+         LevelChunkTicks<T> levelChunkTicks = this.allContainers.get(packedChunkPos);
+         if (levelChunkTicks == null) {
+@@ -99,6 +_,13 @@
+     }
+ 
+     private void sortContainersToTick(long gameTime) {
++        // Weft start - skip the scan when nothing is due
++        final boolean weftNothingDue = this.weft$nextDue > gameTime;
++        if (weftNothingDue && weft.world.ScheduledTicks.NEXT_DUE.on() && !weft.Weft.VERIFY) {
++            return;
++        }
++        long weftNextDue = Long.MAX_VALUE;
++        // Weft end - skip the scan when nothing is due
+         ObjectIterator<Entry> objectIterator = Long2LongMaps.fastIterator(this.nextTickForContainer);
+ 
+         while (objectIterator.hasNext()) {
+@@ -115,13 +_,24 @@
+                         objectIterator.remove();
+                     } else if (scheduledTick.triggerTick() > gameTime) {
+                         entry.setValue(scheduledTick.triggerTick());
++                        weftNextDue = Math.min(weftNextDue, scheduledTick.triggerTick()); // Weft - skip the scan when nothing is due
+                     } else if (this.tickCheck.test(longKey)) {
+                         objectIterator.remove();
+                         this.containersToTick.add(levelChunkTicks);
++                    // Weft start - skip the scan when nothing is due
++                    } else {
++                        weftNextDue = Math.min(weftNextDue, longValue);
+                     }
+                 }
++            } else {
++                weftNextDue = Math.min(weftNextDue, longValue);
+             }
+         }
++        this.weft$nextDue = weftNextDue;
++        if (weft.Weft.VERIFY && weftNothingDue) {
++            weft.Verify.check("scheduled_tick_min", this.containersToTick.isEmpty(), () -> this.containersToTick.size() + " chunks were due at " + gameTime);
++        }
++        // Weft end - skip the scan when nothing is due
+     }
+ 
+     private void drainContainers(long gameTime, int maxAllowedTicks) {
+@@ -149,6 +_,7 @@
+ 
+     private void updateContainerScheduling(ScheduledTick<T> tick) {
+         this.nextTickForContainer.put(ChunkPos.asLong(tick.pos()), tick.triggerTick());
++        this.weft$nextDue = Math.min(this.weft$nextDue, tick.triggerTick()); // Weft - skip the scan when nothing is due
+     }
+ 
+     private void drainFromCurrentContainer(Queue<LevelChunkTicks<T>> containersToTick, LevelChunkTicks<T> levelChunkTicks, long gameTime, int maxAllowedTicks) {

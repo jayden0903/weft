@@ -1,0 +1,16 @@
+--- a/net/minecraft/server/network/config/SynchronizeRegistriesTask.java
++++ b/net/minecraft/server/network/config/SynchronizeRegistriesTask.java
+@@ -43,6 +_,13 @@
+         packetSender.accept(new ClientboundUpdateTagsPacket(TagNetworkSerialization.serializeTagsToNetwork(this.registries)));
+     }
+ 
++    // Weft start - registry cache
++    public void weft$handleResponse(final List<KnownPack> packs, final Consumer<Packet<?>> packetSender) {
++        final Set<KnownPack> known = packs.equals(this.requestedPacks) ? Set.copyOf(this.requestedPacks) : Set.of();
++        weft.net.RegistryCache.send(this.registries, known, sender -> this.sendRegistries(sender, known), packetSender);
++    }
++    // Weft end - registry cache
++
+     public void handleResponse(List<KnownPack> packs, Consumer<Packet<?>> packetSender) {
+         if (packs.equals(this.requestedPacks)) {
+             this.sendRegistries(packetSender, Set.copyOf(this.requestedPacks));

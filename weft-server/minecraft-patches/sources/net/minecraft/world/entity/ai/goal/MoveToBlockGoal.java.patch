@@ -1,0 +1,86 @@
+--- a/net/minecraft/world/entity/ai/goal/MoveToBlockGoal.java
++++ b/net/minecraft/world/entity/ai/goal/MoveToBlockGoal.java
+@@ -41,6 +_,28 @@
+         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.JUMP));
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        if (this.nextStartTick > 0) {
++            this.nextStartTick--;
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        return weft.ai.GoalDraws.ASK;
++    }
++
++    @Override
++    public int weft$waits() {
++        return this.nextStartTick;
++    }
++
++    @Override
++    public void weft$waited(final int times) {
++        this.nextStartTick -= times;
++    }
++
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         if (this.nextStartTick > 0) {
+@@ -108,7 +_,54 @@
+         return this.reachedTarget;
+     }
+ 
++    // Weft start - block search
++    private final boolean weft$serverClass = weft.entity.ClassInfo.isVanilla(this.getClass()); // the goal of a plugin may accept any block
++
++    /** Bits of SectionInterest: a valid target is a block with one of them. 0 if that is not known. */
++    protected long weft$wantedBlocks() {
++        return 0L;
++    }
++
++    /** Whether the palettes of the sections in range prove that the search would find nothing. */
++    private boolean weft$nothingToFind() {
++        final long wanted = this.weft$serverClass ? this.weft$wantedBlocks() : 0L;
++        if (wanted == 0L || !(this.mob.level() instanceof net.minecraft.server.level.ServerLevel level)) {
++            return false;
++        }
++        int lowest = Integer.MAX_VALUE;
++        int highest = Integer.MIN_VALUE;
++        for (int layer = this.verticalSearchStart; layer <= this.verticalSearchRange; layer = layer > 0 ? -layer : 1 - layer) { // as in the search
++            lowest = Math.min(lowest, layer - 1);
++            highest = Math.max(highest, layer - 1);
++        }
++        if (lowest > highest) {
++            return false;
++        }
++        final int above = wanted == weft.ai.SectionInterest.AIR ? 1 : 0; // who looks for air looks above the target
++        final BlockPos center = this.mob.blockPosition();
++        final int range = this.searchRange - 1;
++        final weft.ai.SectionInterest.Answer answer = weft.ai.SectionInterest.search(level,
++            center.getX() - range, center.getY() + lowest + above, center.getZ() - range,
++            center.getX() + range, center.getY() + highest + above, center.getZ() + range, wanted);
++        // The search loads missing chunks, except for RemoveBlockGoal, which skips them.
++        return answer == weft.ai.SectionInterest.Answer.NONE
++            || answer == weft.ai.SectionInterest.Answer.NOT_LOADED && this instanceof RemoveBlockGoal;
++    }
++
+     protected boolean findNearestBlock() {
++        if (weft.ai.AiSwitches.BLOCK_SEARCH.on() && this.weft$nothingToFind()) {
++            if (!weft.Weft.VERIFY) {
++                return false;
++            }
++            final boolean found = this.weft$search();
++            weft.Verify.check("blocksearch", !found, () -> this.getClass().getName() + " found " + this.blockPos);
++            return found;
++        }
++        return this.weft$search();
++    }
++
++    private boolean weft$search() {
++        // Weft end - block search
+         int i = this.searchRange;
+         int i1 = this.verticalSearchRange;
+         BlockPos blockPos = this.mob.blockPosition();

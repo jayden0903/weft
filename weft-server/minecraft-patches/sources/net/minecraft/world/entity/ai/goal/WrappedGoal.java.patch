@@ -1,0 +1,28 @@
+--- a/net/minecraft/world/entity/ai/goal/WrappedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+@@ -19,6 +_,7 @@
+ 
+     @Override
+     public boolean canUse() {
++        this.goal.weft$touched(); // Weft - goal draws
+         return this.goal.canUse();
+     }
+ 
+@@ -36,6 +_,8 @@
+     public void start() {
+         if (!this.isRunning) {
+             this.isRunning = true;
++            if (this.weft$draws != null) this.weft$draws.started(this.weft$index); // Weft - goal draws
++            if (this.goal.weft$draws != this.weft$draws) this.goal.weft$touched(); // Weft - goal draws - added again after it was removed while running
+             this.goal.start();
+         }
+     }
+@@ -44,6 +_,8 @@
+     public void stop() {
+         if (this.isRunning) {
+             this.isRunning = false;
++            if (this.weft$draws != null) this.weft$draws.stopped(this.weft$index); // Weft - goal draws
++            if (this.goal.weft$draws != this.weft$draws) this.goal.weft$touched(); // Weft - goal draws - added again after it was removed while running
+             this.goal.stop();
+         }
+     }

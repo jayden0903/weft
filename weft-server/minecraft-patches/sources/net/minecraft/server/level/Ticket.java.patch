@@ -1,0 +1,58 @@
+--- a/net/minecraft/server/level/Ticket.java
++++ b/net/minecraft/server/level/Ticket.java
+@@ -9,14 +_,43 @@
+     // Paper start - rewrite chunk system
+     private long removeDelay;
+ 
+-    @Override
+-    public final long moonrise$getRemoveDelay() {
++    // Weft start - ticket clock; removeDelay is the time on the clock then
++    @javax.annotation.Nullable private weft.world.TicketClock weft$clock;
++    /** Only used by the verify mode of the clock. */
++    public long weft$countdown;
++
++    public void weft$setClock(final weft.world.TicketClock clock) {
++        final long delay = this.moonrise$getRemoveDelay();
++        this.weft$countdown = delay;
++        this.weft$clock = clock;
++        this.moonrise$setRemoveDelay(delay);
++    }
++
++    public boolean weft$hasClock(final weft.world.TicketClock clock) {
++        return this.weft$clock == clock;
++    }
++
++    public boolean weft$expires() {
++        return this.removeDelay != Long.MIN_VALUE;
++    }
++
++    public long weft$end() {
+         return this.removeDelay;
+     }
+ 
++    private long weft$time() {
++        return this.weft$clock == null ? 0L : this.weft$clock.time();
++    }
++    // Weft end - ticket clock
++
++    @Override
++    public final long moonrise$getRemoveDelay() {
++        return this.weft$expires() ? this.removeDelay - this.weft$time() : this.removeDelay; // Weft - ticket clock
++    }
++
+     @Override
+     public final void moonrise$setRemoveDelay(final long removeDelay) {
+-        this.removeDelay = removeDelay;
++        this.removeDelay = removeDelay == Long.MIN_VALUE ? removeDelay : removeDelay + this.weft$time(); // Weft - ticket clock
+     }
+     // Paper end - rewrite chunk system
+ 
+@@ -53,7 +_,7 @@
+ 
+     @Override
+     public String toString() {
+-        return "Ticket[" + this.type + " " + this.ticketLevel + " (" + this.key + ")] to die in " + this.removeDelay; // Paper - rewrite chunk system
++        return "Ticket[" + this.type + " " + this.ticketLevel + " (" + this.key + ")] to die in " + this.moonrise$getRemoveDelay(); // Paper - rewrite chunk system // Weft - ticket clock
+     }
+ 
+     public TicketType<T> getType() {

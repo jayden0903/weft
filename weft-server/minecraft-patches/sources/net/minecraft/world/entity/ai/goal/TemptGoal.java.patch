@@ -1,0 +1,47 @@
+--- a/net/minecraft/world/entity/ai/goal/TemptGoal.java
++++ b/net/minecraft/world/entity/ai/goal/TemptGoal.java
+@@ -33,8 +_,42 @@
+         this.items = items;
+         this.canScare = canScare;
+         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+-        this.targetingConditions = TEMPT_TARGETING.copy().selector((entity, level) -> this.shouldFollow(entity));
+-    }
++        this.targetingConditions = TEMPT_TARGETING.copy().selector((entity, level) -> this.shouldFollow(entity)).weft$pure(items); // Weft - target range first
++    }
++
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        if (this.calmDown > 0) {
++            this.calmDown--;
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        this.targetingConditions.range(this.mob.getAttributeValue(Attributes.TEMPT_RANGE));
++        if (this.targetingConditions.weft$maxRangeSqr() == weft.entity.Targeting.UNLIMITED || getServerLevel(this.mob).getNearestPlayer(this.targetingConditions, this.mob) != null) {
++            return weft.ai.GoalDraws.ASK; // code of a plugin may only run once
++        }
++        this.player = null;
++        return weft.ai.GoalDraws.REFUSES;
++    }
++
++    @Override
++    public int weft$waits() {
++        return this.calmDown;
++    }
++
++    @Override
++    public void weft$waited(final int times) {
++        this.calmDown -= times;
++    }
++
++    @Override
++    public double weft$playerRange() {
++        if (this.player != null) {
++            return Double.POSITIVE_INFINITY; // it has to be set to null
++        }
++        return Math.sqrt(this.targetingConditions.range(this.mob.getAttributeValue(Attributes.TEMPT_RANGE)).weft$maxRangeSqr());
++    }
++    // Weft end - goal draws
+ 
+     @Override
+     public boolean canUse() {

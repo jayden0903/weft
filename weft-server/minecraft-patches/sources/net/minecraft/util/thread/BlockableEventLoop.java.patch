@@ -1,0 +1,38 @@
+--- a/net/minecraft/util/thread/BlockableEventLoop.java
++++ b/net/minecraft/util/thread/BlockableEventLoop.java
+@@ -93,7 +_,9 @@
+ 
+     @Override
+     public void schedule(R task) {
++        this.weft$countOthers(1L); // Weft - mid-tick precheck
+         this.pendingRunnables.add(task);
++        this.weft$countOthers(1L << 32); // Weft - mid-tick precheck
+         LockSupport.unpark(this.getRunningThread());
+     }
+ 
+@@ -118,6 +_,25 @@
+         while (this.pollTask()) {
+         }
+     }
++
++    // Weft start - mid-tick precheck
++    /** For verification only: how often other threads began to add work (low half) and were done with it (high half). */
++    public final java.util.concurrent.atomic.AtomicLong weft$workOfOtherThreads = new java.util.concurrent.atomic.AtomicLong();
++
++    public final void weft$countOthers(final long amount) {
++        if (weft.Weft.VERIFY && !this.isSameThread()) this.weft$workOfOtherThreads.getAndAdd(amount);
++    }
++
++    /** Whether another thread may have added work since the count was read. One that had begun before may be done only now. */
++    public final boolean weft$othersAdded(final long since) {
++        return (int)since != (int)(since >>> 32) || this.weft$workOfOtherThreads.get() != since;
++    }
++
++    /** False proves that {@link #pollTask()} of this class would find nothing. */
++    public final boolean weft$hasPendingTasks() {
++        return this.pendingRunnables.peek() != null;
++    }
++    // Weft end - mid-tick precheck
+ 
+     public boolean pollTask() {
+         R runnable = this.pendingRunnables.peek();

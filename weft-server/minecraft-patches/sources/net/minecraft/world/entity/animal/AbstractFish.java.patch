@@ -1,0 +1,24 @@
+--- a/net/minecraft/world/entity/animal/AbstractFish.java
++++ b/net/minecraft/world/entity/animal/AbstractFish.java
+@@ -70,6 +_,7 @@
+     @Override
+     public void setFromBucket(boolean fromBucket) {
+         this.entityData.set(FROM_BUCKET, fromBucket);
++        weft.spawn.MobLedger.changed(this); // Weft - mob ledger
+     }
+ 
+     @Override
+@@ -203,6 +_,13 @@
+             super(fish, 1.0, 40);
+             this.fish = fish;
+         }
++
++        // Weft start - goal draws
++        @Override
++        public int weft$ask() {
++            return this.fish.canRandomSwim() ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++        }
++        // Weft end - goal draws
+ 
+         @Override
+         public boolean canUse() {

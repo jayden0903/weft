@@ -1,0 +1,39 @@
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -36,6 +_,8 @@
+ 
+     // SimplePluginManager
+     public void callEvent(@NotNull Event event) {
++        if (Thread.currentThread() instanceof weft.area.AreaThread weftThread) { weft.lane.Lane.call(weftThread.weft$here, event); return; } // Weft - lane - by thread, never by the event's async flag
++        if (weft.engine.WeftEngine.inLoop()) throw weft.engine.WeftAbort.INSTANCE; // Weft - engine - the main thread takes part in the loops
+         if (event.isAsynchronous() && this.server.isPrimaryThread()) {
+             throw new IllegalStateException(event.getEventName() + " may only be triggered asynchronously.");
+         } else if (!event.isAsynchronous() && !this.server.isPrimaryThread() && !this.server.isStopping()) {
+@@ -44,6 +_,11 @@
+ 
+         HandlerList handlers = event.getHandlers();
+         RegisteredListener[] listeners = handlers.getRegisteredListeners();
++        if (weft.area.Areas.isRunning() && (listeners.length != 0 || weft.area.Areas.VERIFY)) weft.lane.Lane.beforeListeners(event); // Weft - lane
++        if (listeners.length != 0 && !event.isAsynchronous()) weft.world.ChunkPreview.pauseReaders(); // Weft - chunk preview
++        if (listeners.length != 0 && !event.isAsynchronous()) weft.MainEpoch.changed(); // Weft - main epoch
++
++        if (listeners.length != 0 && !event.isAsynchronous()) weft.net.TrackerBatch.interrupt(); // Weft - one task per player for tracker packets
+ 
+         for (RegisteredListener registration : listeners) {
+             if (!registration.getPlugin().isEnabled()) {
+@@ -51,6 +_,7 @@
+             }
+ 
+             try {
++                if (weft.lane.PluginCount.ON) weft.lane.PluginCount.call(registration, event); else // Weft - lane - count what plugins do
+                 registration.callEvent(event);
+             } catch (AuthorNagException ex) {
+                 Plugin plugin = registration.getPlugin();
+@@ -73,6 +_,7 @@
+                 }
+             }
+         }
++        if (listeners.length != 0 && !event.isAsynchronous()) weft.MainEpoch.changed(); // Weft - main epoch
+     }
+ 
+     public void registerEvents(@NotNull Listener listener, @NotNull Plugin plugin) {

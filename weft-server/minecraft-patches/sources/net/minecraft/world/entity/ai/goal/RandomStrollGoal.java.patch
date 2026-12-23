@@ -1,0 +1,80 @@
+--- a/net/minecraft/world/entity/ai/goal/RandomStrollGoal.java
++++ b/net/minecraft/world/entity/ai/goal/RandomStrollGoal.java
+@@ -48,18 +_,53 @@
+                 }
+             }
+ 
+-            Vec3 position = this.getPosition();
+-            if (position == null) {
+-                return false;
+-            } else {
+-                this.wantedX = position.x;
+-                this.wantedY = position.y;
+-                this.wantedZ = position.z;
+-                this.forceTrigger = false;
+-                return true;
+-            }
+-        }
+-    }
++            return this.weft$findPosition(); // Weft - goal draws
++        }
++    }
++
++    // Weft start - goal draws
++    private boolean weft$findPosition() {
++        if (weft.Weft.VERIFY) weft.ai.GoalCheck.reached(this);
++        Vec3 position = this.getPosition();
++        if (position == null) {
++            return false;
++        } else {
++            this.wantedX = position.x;
++            this.wantedY = position.y;
++            this.wantedZ = position.z;
++            this.forceTrigger = false;
++            return true;
++        }
++    }
++
++    @Override
++    public boolean weft$canUseAfterDraw() {
++        return this.weft$findPosition();
++    }
++
++    /** The bound of the draw, 0 if there is none. */
++    public final int weft$bound() {
++        return this.forceTrigger ? 0 : reducedTickDelay(this.interval);
++    }
++
++    public final boolean weft$checksNoActionTime() {
++        return this.checkNoActionTime;
++    }
++
++    /** For subclasses that ask something else first. */
++    @Override
++    public int weft$ask() {
++        if (this.mob.hasControllingPassenger()) {
++            return weft.ai.GoalDraws.REFUSES;
++        }
++        final int bound = this.weft$bound();
++        if (bound <= 0) {
++            return weft.ai.GoalDraws.ASK;
++        }
++        return this.checkNoActionTime && this.mob.getNoActionTime() >= 100 || this.mob.getRandom().nextInt(bound) != 0
++            ? weft.ai.GoalDraws.REFUSES : weft.ai.GoalDraws.ACCEPTED;
++    }
++    // Weft end - goal draws
+ 
+     @Nullable
+     protected Vec3 getPosition() {
+@@ -84,9 +_,11 @@
+ 
+     public void trigger() {
+         this.forceTrigger = true;
++        this.weft$changed(); // Weft - goal draws
+     }
+ 
+     public void setInterval(int newchance) {
+         this.interval = newchance;
++        this.weft$changed(); // Weft - goal draws
+     }
+ }

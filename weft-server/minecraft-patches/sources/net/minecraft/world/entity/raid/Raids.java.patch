@@ -1,0 +1,57 @@
+--- a/net/minecraft/world/entity/raid/Raids.java
++++ b/net/minecraft/world/entity/raid/Raids.java
+@@ -25,7 +_,7 @@
+ 
+ public class Raids extends SavedData {
+     private static final String RAID_FILE_ID = "raids";
+-    public final Map<Integer, Raid> raidMap = Maps.newHashMap();
++    public volatile Map<Integer, Raid> raidMap = Maps.newHashMap(); // Weft - state - not final. Mobs of all areas look for a raid, so while several threads tick it is replaced
+     private final ServerLevel level;
+     private int nextAvailableID;
+     private int tick;
+@@ -81,6 +_,7 @@
+ 
+     @Nullable
+     public Raid createOrExtendRaid(ServerPlayer player, BlockPos pos) {
++        weft.area.Gate.outside(weft.area.Cause.RAID); // Weft - areas
+         if (player.isSpectator()) {
+             return null;
+         } else if (this.level.getGameRules().getBoolean(GameRules.RULE_DISABLE_RAIDS)) {
+@@ -126,7 +_,7 @@
+                     }
+ 
+                     if (!raid.isStarted() && !this.raidMap.containsKey(raid.getId())) {
+-                        this.raidMap.put(raid.getId(), raid);
++                        this.weft$add(raid); // Weft - state
+                     }
+                     // CraftBukkit end
+                     raid.absorbRaidOmen(player);
+@@ -138,6 +_,19 @@
+         }
+     }
+ 
++    // Weft start - state
++    private synchronized void weft$add(final Raid raid) {
++        if (!weft.state.Shared.isShared()) {
++            this.raidMap.put(raid.getId(), raid);
++            return;
++        }
++        final Map<Integer, Raid> copy = new java.util.HashMap<>(weft.state.RecordSet.room(this.raidMap.size()));
++        copy.putAll(this.raidMap);
++        copy.put(raid.getId(), raid);
++        this.raidMap = copy;
++    }
++    // Weft end - state
++
+     private Raid getOrCreateRaid(ServerLevel serverLevel, BlockPos pos) {
+         Raid raidAt = serverLevel.getRaidAt(pos);
+         return raidAt != null ? raidAt : new Raid(this.getUniqueId(), serverLevel, pos);
+@@ -178,7 +_,7 @@
+         return dimensionTypeHolder.is(BuiltinDimensionTypes.END) ? "raids_end" : "raids";
+     }
+ 
+-    private int getUniqueId() {
++    private synchronized int getUniqueId() { // Weft - state - synchronized
+         return ++this.nextAvailableID;
+     }
+ 

@@ -1,0 +1,69 @@
+--- a/net/minecraft/world/entity/ai/goal/AvoidEntityGoal.java
++++ b/net/minecraft/world/entity/ai/goal/AvoidEntityGoal.java
+@@ -51,7 +_,7 @@
+         this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+         this.avoidEntityTargeting = TargetingConditions.forCombat()
+             .range(maxDistance)
+-            .selector((entity, level) -> predicateOnAvoidEntity.test(entity) && avoidPredicate.test(entity));
++            .selector((entity, level) -> predicateOnAvoidEntity.test(entity) && avoidPredicate.test(entity)).weft$pure(predicateOnAvoidEntity, avoidPredicate); // Weft - target range first
+     }
+ 
+     public AvoidEntityGoal(
+@@ -65,17 +_,56 @@
+         this(mob, entityClassToAvoid, livingEntity -> true, maxDistance, walkSpeedModifier, sprintSpeedModifier, predicateOnAvoidEntity);
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        if (!this.weft$isNobodyNear() && !this.weft$candidates().isEmpty()) {
++            return weft.ai.GoalDraws.ASK;
++        }
++        this.toAvoid = null;
++        return weft.ai.GoalDraws.REFUSES;
++    }
++
++    @Nullable
++    private weft.entity.Absence weft$absence;
++
++    /** Without a search. False if it is not certain. */
++    private boolean weft$isNobodyNear() {
++        if (net.minecraft.world.entity.player.Player.class.isAssignableFrom(this.avoidClass)) {
++            return weft.entity.PlayerReach.nobodyInReach(this.mob, this.avoidClass, this.avoidEntityTargeting);
++        }
++        if (this.weft$absence == null) this.weft$absence = new weft.entity.Absence(this.mob, this.avoidClass);
++        return this.weft$absence.isCertain(this.maxDist, 3.0);
++    }
++
++    private net.minecraft.world.phys.AABB weft$area() {
++        return this.mob.getBoundingBox().inflate(this.maxDist, 3.0, this.maxDist);
++    }
++
++    private java.util.List<T> weft$candidates() {
++        return this.mob.level().getEntitiesOfClass(this.avoidClass, this.weft$area(), livingEntity -> true);
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
++        // Weft start - distance clock
++        final boolean weftNobody = weft.entity.PlayerReach.nobodyInReach(this.mob, this.avoidClass, this.avoidEntityTargeting);
++        if (weftNobody && !weft.Weft.VERIFY) {
++            this.toAvoid = null; // what the search would leave
++            return false;
++        }
++        // Weft end - distance clock
+         this.toAvoid = getServerLevel(this.mob)
+             .getNearestEntity(
+-                this.mob.level().getEntitiesOfClass(this.avoidClass, this.mob.getBoundingBox().inflate(this.maxDist, 3.0, this.maxDist), livingEntity -> true),
++                this.weft$candidates(), // Weft - goal draws
+                 this.avoidEntityTargeting,
+                 this.mob,
+                 this.mob.getX(),
+                 this.mob.getY(),
+                 this.mob.getZ()
+             );
++        if (weftNobody) weft.Verify.check("distanceclock.avoid", this.toAvoid == null, () -> this.mob + ": " + this.toAvoid); // Weft - distance clock
+         if (this.toAvoid == null) {
+             return false;
+         } else {

@@ -1,0 +1,11 @@
+--- a/src/main/java/com/destroystokyo/paper/event/profile/PreFillProfileEvent.java
++++ b/src/main/java/com/destroystokyo/paper/event/profile/PreFillProfileEvent.java
+@@ -45,7 +_,7 @@
+ 
+     @ApiStatus.Internal
+     public PreFillProfileEvent(final PlayerProfile profile) {
+-        super(!org.bukkit.Bukkit.isPrimaryThread());
++        super(!weft.api.TickThreads.isTickThread()); // Weft - lane
+         this.profile = profile;
+     }
+ 

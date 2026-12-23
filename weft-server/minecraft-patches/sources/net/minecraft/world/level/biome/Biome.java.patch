@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/level/biome/Biome.java
++++ b/net/minecraft/world/level/biome/Biome.java
+@@ -104,6 +_,14 @@
+         }
+     }
+ 
++    // Weft start - tick table
++    /** False proves that {@link #shouldFreeze} is false up to this height. The noise is between -1 and 1; this allows for twice as much. */
++    public final boolean weft$mayFreeze(final int maxY, final int seaLevel) {
++        final int above = Math.max(0, maxY + 16 - (seaLevel + 17));
++        return this.climateSettings.temperatureModifier != Biome.TemperatureModifier.NONE || this.getBaseTemperature() - (16 + above) * 0.05F / 40.0F < 0.15F;
++    }
++    // Weft end - tick table
++
+     private float getHeightAdjustedTemperature(BlockPos pos, int seaLevel) {
+         float f = this.climateSettings.temperatureModifier.modifyTemperature(pos, this.getBaseTemperature());
+         int i = seaLevel + 17;

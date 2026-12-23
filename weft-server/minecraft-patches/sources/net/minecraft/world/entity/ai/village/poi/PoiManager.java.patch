@@ -1,0 +1,148 @@
+--- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+@@ -49,7 +_,9 @@
+ 
+     // the vanilla tracker needs to be replaced because it does not support level removes, and we need level removes
+     // to support poi unloading
+-    private final ca.spottedleaf.moonrise.common.misc.Delayed26WayDistancePropagator3D villageDistanceTracker = new ca.spottedleaf.moonrise.common.misc.Delayed26WayDistancePropagator3D();
++    private final weft.ai.VillageColumns weft$villageColumns = weft.ai.VillageColumns.SWITCH.enabled() ? new weft.ai.VillageColumns() : null; // Weft - village columns
++    private final ca.spottedleaf.moonrise.common.misc.Delayed26WayDistancePropagator3D villageDistanceTracker = new ca.spottedleaf.moonrise.common.misc.Delayed26WayDistancePropagator3D(this.weft$villageColumns); // Weft - village columns
++    { if (this.weft$villageColumns != null) this.weft$villageColumns.lock = this.villageDistanceTracker; } // Weft - state
+ 
+     private static final int POI_DATA_SOURCE = 7;
+ 
+@@ -58,15 +_,19 @@
+     }
+ 
+     private void updateDistanceTracking(long section) {
+-        if (this.isVillageCenter(section)) {
++        final boolean center = this.isVillageCenter(section); // Weft - state
++        synchronized (this.villageDistanceTracker) { // Weft - state - all areas report their sections here
++        if (center) { // Weft - state
+             this.villageDistanceTracker.setSource(section, POI_DATA_SOURCE);
+         } else {
+             this.villageDistanceTracker.removeSource(section);
+         }
++        } // Weft - state
+     }
+ 
+     @Override
+     public Optional<PoiSection> get(final long pos) {
++        weft.area.Gate.looksAtPoints(); // Weft - areas
+         final int chunkX = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionX(pos);
+         final int chunkY = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionY(pos);
+         final int chunkZ = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionZ(pos);
+@@ -80,6 +_,7 @@
+ 
+     @Override
+     public Optional<PoiSection> getOrLoad(final long pos) {
++        weft.area.Gate.looksAtPoints(); // Weft - areas
+         final int chunkX = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionX(pos);
+         final int chunkY = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionY(pos);
+         final int chunkZ = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionZ(pos);
+@@ -93,6 +_,7 @@
+             if (ret != null) {
+                 return ret.getSectionForVanilla(chunkY);
+             } else {
++                weft.area.Gate.outside(weft.area.Cause.POI); // Weft - areas
+                 return manager.loadPoiChunk(chunkX, chunkZ).getSectionForVanilla(chunkY);
+             }
+         }
+@@ -169,6 +_,8 @@
+     }
+     // Paper end - rewrite chunk system
+ 
++    @javax.annotation.Nullable public final weft.ai.PoiAbsence weft$absence = weft.ai.AiSwitches.POI_ABSENCE.enabled() ? new weft.ai.PoiAbsence(this) : null; // Weft - free points of interest - null if the switch is off
++
+     public PoiManager(
+         RegionStorageInfo info,
+         Path folder,
+@@ -193,10 +_,12 @@
+     }
+ 
+     public void add(BlockPos pos, Holder<PoiType> type) {
++        weft.area.Gate.outside(weft.area.Cause.POI); // Weft - areas
+         this.getOrCreate(SectionPos.asLong(pos)).add(pos, type);
+     }
+ 
+     public void remove(BlockPos pos) {
++        weft.area.Gate.outside(weft.area.Cause.POI); // Weft - areas
+         this.getOrLoad(SectionPos.asLong(pos)).ifPresent(section -> section.remove(pos));
+     }
+ 
+@@ -296,6 +_,7 @@
+         return Optional.ofNullable(closest)
+             // Paper end - re-route to faster logic
+             .map(poiRecord -> {
++                weft.area.Gate.outside(weft.area.Cause.POI); // Weft - areas
+                 poiRecord.acquireTicket();
+                 return poiRecord.getPos();
+             });
+@@ -327,6 +_,7 @@
+     }
+ 
+     public boolean release(BlockPos pos) {
++        weft.area.Gate.outside(weft.area.Cause.POI); // Weft - areas
+         return this.getOrLoad(SectionPos.asLong(pos))
+             .map(poiSection -> poiSection.release(pos))
+             .orElseThrow(() -> Util.pauseInIde(new IllegalStateException("POI never registered at " + pos)));
+@@ -347,12 +_,37 @@
+     }
+ 
+     public int sectionsToVillage(SectionPos sectionPos) {
++        weft.area.Gate.looksAtPoints(); // Weft - areas
+         // Paper start - rewrite chunk system
++        // Weft start - state
++        if (weft.state.Shared.isShared()) {
++            this.villageDistanceTracker.weft$propagateShared();
++            return convertBetweenLevels(this.villageDistanceTracker.weft$getLevelShared(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(sectionPos)));
++        }
++        // Weft end - state
+         this.villageDistanceTracker.propagateUpdates();
+         return convertBetweenLevels(this.villageDistanceTracker.getLevel(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(sectionPos)));
+         // Paper end - rewrite chunk system
+     }
+ 
++    // Weft start - village columns
++    /** With all changes included. */
++    @javax.annotation.Nullable
++    public weft.ai.VillageColumns weft$villageColumns() {
++        weft.area.Gate.looksAtPoints(); // Weft - areas
++        this.weft$updateDistances(); // Weft - state
++        return this.weft$villageColumns;
++    }
++    // Weft end - village columns
++
++    // Weft start - areas
++    /** After this the distances to villages can be read on several threads, until a point of interest changes. */
++    public void weft$updateDistances() {
++        if (weft.state.Shared.isShared()) { this.villageDistanceTracker.weft$propagateShared(); return; } // Weft - state
++        this.villageDistanceTracker.propagateUpdates();
++    }
++    // Weft end - areas
++
+     boolean isVillageCenter(long chunkPos) {
+         Optional<PoiSection> optional = this.get(chunkPos);
+         return optional != null
+@@ -364,7 +_,7 @@
+ 
+     @Override
+     public void tick(BooleanSupplier aheadOfTime) {
+-        this.villageDistanceTracker.propagateUpdates(); // Paper - rewrite chunk system
++        this.weft$updateDistances(); // Paper - rewrite chunk system // Weft - state
+     }
+ 
+     @Override
+@@ -379,10 +_,12 @@
+         }
+         this.updateDistanceTracking(sectionPos);
+         // Paper end - rewrite chunk system
++        if (this.weft$absence != null) this.weft$absence.changed(chunkX, chunkZ); // Weft - free points of interest
+     }
+ 
+     @Override
+     protected void onSectionLoad(long sectionKey) {
++        if (this.weft$absence != null) this.weft$absence.changed(SectionPos.x(sectionKey), SectionPos.z(sectionKey)); // Weft - free points of interest
+         this.updateDistanceTracking(sectionKey); // Paper - rewrite chunk system
+     }
+ 

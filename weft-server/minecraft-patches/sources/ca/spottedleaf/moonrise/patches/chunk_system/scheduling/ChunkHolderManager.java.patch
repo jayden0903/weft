@@ -1,0 +1,376 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -80,6 +_,11 @@
+     private final ChunkTaskScheduler taskScheduler;
+     private long currentTick;
+ 
++    // Weft start - block entity count - main thread only, different while the full status of a chunk is changing
++    public int weft$statusChangesBegun;
++    public int weft$statusChangesDone;
++    // Weft end - block entity count
++
+     private final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = new ArrayDeque<>();
+     private final ObjectRBTreeSet<NewChunkHolder> autoSaveQueue = new ObjectRBTreeSet<>((final NewChunkHolder c1, final NewChunkHolder c2) -> {
+         if (c1 == c2) {
+@@ -115,7 +_,7 @@
+         final List<ChunkProgressionTask> scheduledTasks = new ArrayList<>();
+         final List<NewChunkHolder> changedFullStatus = new ArrayList<>();
+         final boolean ret;
+-        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, // Weft - lane
+                             ((posX >> ticketShift) - 1) << ticketShift,
+                             ((posZ >> ticketShift) - 1) << ticketShift,
+                             (((posX >> ticketShift) + 1) << ticketShift) | ticketMask,
+@@ -124,7 +_,7 @@
+         try {
+             ret = this.processTicketUpdatesNoLock(posX >> ticketShift, posZ >> ticketShift, scheduledTasks, changedFullStatus);
+         } finally {
+-            this.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+         }
+ 
+         this.addChangedStatuses(changedFullStatus);
+@@ -409,14 +_,14 @@
+     }
+ 
+     public String getTicketDebugString(final long coordinate) {
+-        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(CoordinateUtils.getChunkX(coordinate), CoordinateUtils.getChunkZ(coordinate));
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, CoordinateUtils.getChunkX(coordinate), CoordinateUtils.getChunkZ(coordinate)); // Weft - lane
+         try {
+             final SortedArraySet<Ticket<?>> tickets = this.tickets.get(coordinate);
+ 
+             return tickets != null ? tickets.first().toString() : "no_ticket";
+         } finally {
+             if (ticketLock != null) {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+         }
+     }
+@@ -444,7 +_,7 @@
+             final long sectionKey = entry.getLongKey();
+             final LongArrayList coordinates = entry.getValue();
+ 
+-            final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(
++            final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, // Weft - lane
+                 CoordinateUtils.getChunkX(sectionKey) << sectionShift,
+                 CoordinateUtils.getChunkZ(sectionKey) << sectionShift
+             );
+@@ -459,7 +_,7 @@
+                     ret.put(coord, ((ChunkSystemSortedArraySet<Ticket<?>>)tickets).moonrise$copy());
+                 }
+             } finally {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+         }
+ 
+@@ -469,7 +_,7 @@
+     // Paper start
+     public Collection<org.bukkit.plugin.Plugin> getPluginChunkTickets(int x, int z) {
+         com.google.common.collect.ImmutableList.Builder<org.bukkit.plugin.Plugin> ret;
+-        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(x, z);
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, x, z); // Weft - lane
+         try {
+             final long coordinate = CoordinateUtils.getChunkKey(x, z);
+             final SortedArraySet<Ticket<?>> tickets = this.tickets.get(coordinate);
+@@ -485,7 +_,7 @@
+                 }
+             }
+         } finally {
+-            this.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+         }
+ 
+         return ret.build();
+@@ -493,11 +_,13 @@
+     // Paper end
+ 
+     protected final void updateTicketLevel(final long coordinate, final int ticketLevel) {
++        if (weft.Weft.VERIFY) this.world.getChunkSource().mainThreadProcessor.weft$countOthers(1L); // Weft - mid-tick precheck
+         if (ticketLevel > ChunkLevel.MAX_LEVEL) {
+             this.ticketLevelPropagator.removeSource(CoordinateUtils.getChunkX(coordinate), CoordinateUtils.getChunkZ(coordinate));
+         } else {
+             this.ticketLevelPropagator.setSource(CoordinateUtils.getChunkX(coordinate), CoordinateUtils.getChunkZ(coordinate), convertBetweenTicketLevels(ticketLevel));
+         }
++        if (weft.Weft.VERIFY) this.world.getChunkSource().mainThreadProcessor.weft$countOthers(1L << 32); // Weft - mid-tick precheck
+     }
+ 
+     private static int getTicketLevelAt(SortedArraySet<Ticket<?>> tickets) {
+@@ -524,10 +_,17 @@
+         );
+ 
+         this.sectionToChunkToExpireCount.computeIfAbsent(sectionKey, (final long keyInMap) -> {
+-            return new Long2IntOpenHashMap();
++            return weft.world.TicketClock.create(); // Weft - ticket clock
+         }).addTo(chunkKey, 1);
+     }
+ 
++    // Weft start - ticket clock
++    private void weft$startClock(final int chunkX, final int chunkZ, final Ticket<?> ticket) {
++        final int sectionShift = ((ChunkSystemServerLevel)this.world).moonrise$getRegionChunkShift();
++        weft.world.TicketClock.add(this.sectionToChunkToExpireCount.get(CoordinateUtils.getChunkKey(chunkX >> sectionShift, chunkZ >> sectionShift)), ticket);
++    }
++    // Weft end - ticket clock
++
+     private void removeExpireCount(final int chunkX, final int chunkZ) {
+         final long chunkKey = CoordinateUtils.getChunkKey(chunkX, chunkZ);
+ 
+@@ -565,7 +_,7 @@
+         final Ticket<T> ticket = new Ticket<>(type, level, identifier);
+         ((ChunkSystemTicket<T>)(Object)ticket).moonrise$setRemoveDelay(removeDelay);
+ 
+-        final ReentrantAreaLock.Node ticketLock = lock ? this.ticketLockArea.lock(chunkX, chunkZ) : null;
++        final ReentrantAreaLock.Node ticketLock = lock ? weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ) : null; // Weft - lane
+         try {
+             final SortedArraySet<Ticket<?>> ticketsAtChunk = this.tickets.computeIfAbsent(chunk, (final long keyInMap) -> {
+                 return SortedArraySet.create(4);
+@@ -590,6 +_,7 @@
+                     this.addExpireCount(chunkX, chunkZ);
+                 }
+             }
++            if (removeDelay != NO_TIMEOUT_MARKER) this.weft$startClock(chunkX, chunkZ, ticket); // Weft - ticket clock
+ 
+             if (levelBefore != levelAfter) {
+                 this.updateTicketLevel(chunk, levelAfter);
+@@ -598,7 +_,7 @@
+             return current == ticket;
+         } finally {
+             if (ticketLock != null) {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+         }
+     }
+@@ -624,7 +_,7 @@
+         final int chunkZ = CoordinateUtils.getChunkZ(chunk);
+         final Ticket<T> probe = new Ticket<>(type, level, identifier);
+ 
+-        final ReentrantAreaLock.Node ticketLock = lock ? this.ticketLockArea.lock(chunkX, chunkZ) : null;
++        final ReentrantAreaLock.Node ticketLock = lock ? weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ) : null; // Weft - lane
+         try {
+             final SortedArraySet<Ticket<?>> ticketsAtChunk = this.tickets.get(chunk);
+             if (ticketsAtChunk == null) {
+@@ -645,6 +_,7 @@
+                 ((ChunkSystemTicket<ChunkPos>)(Object)unknownTicket).moonrise$setRemoveDelay(Math.max(1, TicketType.UNKNOWN.timeout));
+                 if (ticketsAtChunk.add(unknownTicket)) {
+                     this.addExpireCount(chunkX, chunkZ);
++                    this.weft$startClock(chunkX, chunkZ, unknownTicket); // Weft - ticket clock
+                 } else {
+                     throw new IllegalStateException("Should have been able to add " + unknownTicket + " to " + ticketsAtChunk);
+                 }
+@@ -658,7 +_,7 @@
+             return true;
+         } finally {
+             if (ticketLock != null) {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+         }
+     }
+@@ -666,19 +_,19 @@
+     // atomic with respect to all add/remove/addandremove ticket calls for the given chunk
+     public <T, V> void addAndRemoveTickets(final long chunk, final TicketType<T> addType, final int addLevel, final T addIdentifier,
+                                            final TicketType<V> removeType, final int removeLevel, final V removeIdentifier) {
+-        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk));
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk)); // Weft - lane
+         try {
+             this.addTicketAtLevel(addType, chunk, addLevel, addIdentifier, false);
+             this.removeTicketAtLevel(removeType, chunk, removeLevel, removeIdentifier, false);
+         } finally {
+-            this.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+         }
+     }
+ 
+     // atomic with respect to all add/remove/addandremove ticket calls for the given chunk
+     public <T, V> boolean addIfRemovedTicket(final long chunk, final TicketType<T> addType, final int addLevel, final T addIdentifier,
+                                              final TicketType<V> removeType, final int removeLevel, final V removeIdentifier) {
+-        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk));
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk)); // Weft - lane
+         try {
+             if (this.removeTicketAtLevel(removeType, chunk, removeLevel, removeIdentifier, false)) {
+                 this.addTicketAtLevel(addType, chunk, addLevel, addIdentifier, false);
+@@ -686,7 +_,7 @@
+             }
+             return false;
+         } finally {
+-            this.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+         }
+     }
+ 
+@@ -716,7 +_,7 @@
+             final long sectionKey = entry.getLongKey();
+             final LongArrayList coordinates = entry.getValue();
+ 
+-            final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(
++            final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, // Weft - lane
+                 CoordinateUtils.getChunkX(sectionKey) << sectionShift,
+                 CoordinateUtils.getChunkZ(sectionKey) << sectionShift
+             );
+@@ -726,7 +_,7 @@
+                     this.removeTicketAtLevel(ticketType, coord, ticketLevel, ticketIdentifier, false);
+                 }
+             } finally {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+         }
+     }
+@@ -754,7 +_,7 @@
+                 continue;
+             }
+ 
+-            final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(
++            final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, // Weft - lane
+                 CoordinateUtils.getChunkX(sectionKey) << sectionShift,
+                 CoordinateUtils.getChunkZ(sectionKey) << sectionShift
+             );
+@@ -765,6 +_,12 @@
+                     // lost to some race
+                     continue;
+                 }
++                // Weft start - ticket clock
++                final Predicate<Ticket<?>> weftExpireNow = weft.world.TicketClock.tick(chunkToExpireCount, expireNow, this.tickets);
++                if (weftExpireNow == null) {
++                    continue;
++                }
++                // Weft end - ticket clock
+ 
+                 for (final Iterator<Long2IntMap.Entry> iterator1 = chunkToExpireCount.long2IntEntrySet().fastIterator(); iterator1.hasNext();) {
+                     final Long2IntMap.Entry entry = iterator1.next();
+@@ -776,7 +_,7 @@
+                     final int levelBefore = getTicketLevelAt(tickets);
+ 
+                     final int sizeBefore = tickets.size();
+-                    tickets.removeIf(expireNow);
++                    tickets.removeIf(weftExpireNow); // Weft - ticket clock
+                     final int sizeAfter = tickets.size();
+                     final int levelAfter = getTicketLevelAt(tickets);
+ 
+@@ -804,7 +_,7 @@
+                     this.sectionToChunkToExpireCount.remove(sectionKey);
+                 }
+             } finally {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+         }
+ 
+@@ -894,10 +_,10 @@
+         final Thread waiter = Thread.currentThread();
+         final Long entityLoadId = ChunkTaskScheduler.getNextEntityLoadId();
+         NewChunkHolder.GenericDataLoadTaskCallback loadTask = null;
+-        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(chunkX, chunkZ);
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ); // Weft - lane
+         try {
+             this.addTicketAtLevel(ChunkTaskScheduler.ENTITY_LOAD, chunkX, chunkZ, MAX_TICKET_LEVEL, entityLoadId);
+-            final ReentrantAreaLock.Node schedulingLock = this.taskScheduler.schedulingLockArea.lock(chunkX, chunkZ);
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.taskScheduler.schedulingLockArea, chunkX, chunkZ); // Weft - lane
+             try {
+                 current = this.getOrCreateChunkHolder(chunkX, chunkZ);
+                 if ((ret = current.getEntityChunk()) != null && (transientChunk || !ret.isTransient())) {
+@@ -921,10 +_,10 @@
+                     }
+                 }
+             } finally {
+-                this.taskScheduler.schedulingLockArea.unlock(schedulingLock);
++                weft.lane.Locks.unlock(this.taskScheduler.schedulingLockArea, schedulingLock); // Weft - lane
+             }
+         } finally {
+-            this.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+         }
+ 
+         if (loadTask != null) {
+@@ -977,10 +_,10 @@
+         final Thread waiter = Thread.currentThread();
+         final Long poiLoadId = ChunkTaskScheduler.getNextPoiLoadId();
+         NewChunkHolder.GenericDataLoadTaskCallback loadTask = null;
+-        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(chunkX, chunkZ);
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ); // Weft - lane
+         try {
+             this.addTicketAtLevel(ChunkTaskScheduler.POI_LOAD, chunkX, chunkZ, MAX_TICKET_LEVEL, poiLoadId);
+-            final ReentrantAreaLock.Node schedulingLock = this.taskScheduler.schedulingLockArea.lock(chunkX, chunkZ);
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.taskScheduler.schedulingLockArea, chunkX, chunkZ); // Weft - lane
+             try {
+                 current = this.getOrCreateChunkHolder(chunkX, chunkZ);
+                 if (null == (ret = current.getPoiChunk())) {
+@@ -996,10 +_,10 @@
+                     }
+                 }
+             } finally {
+-                this.taskScheduler.schedulingLockArea.unlock(schedulingLock);
++                weft.lane.Locks.unlock(this.taskScheduler.schedulingLockArea, schedulingLock); // Weft - lane
+             }
+         } finally {
+-            this.ticketLockArea.unlock(ticketLock);
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+         }
+ 
+         if (loadTask != null) {
+@@ -1099,9 +_,9 @@
+             final int sectionLowerZ = sectionRef.sectionZ() << sectionShift;
+ 
+             // stage 1: set up for stage 2 while holding critical locks
+-            ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(sectionLowerX, sectionLowerZ);
++            ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, sectionLowerX, sectionLowerZ); // Weft - lane
+             try {
+-                final ReentrantAreaLock.Node scheduleLock = this.taskScheduler.schedulingLockArea.lock(sectionLowerX, sectionLowerZ);
++                final ReentrantAreaLock.Node scheduleLock = weft.lane.Locks.lock(this.taskScheduler.schedulingLockArea, sectionLowerX, sectionLowerZ); // Weft - lane
+                 try {
+                     final ChunkUnloadQueue.UnloadSection section
+                         = this.unloadQueue.getSectionUnsynchronized(sectionRef.sectionX(), sectionRef.sectionZ());
+@@ -1156,10 +_,10 @@
+                         stage2.add(state);
+                     }
+                 } finally {
+-                    this.taskScheduler.schedulingLockArea.unlock(scheduleLock);
++                    weft.lane.Locks.unlock(this.taskScheduler.schedulingLockArea, scheduleLock); // Weft - lane
+                 }
+             } finally {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+ 
+             // stage 2: invoke expensive unload logic, designed to run without locks thanks to stage 1
+@@ -1179,9 +_,9 @@
+             }
+ 
+             // stage 3: actually attempt to remove the chunk holders
+-            ticketLock = this.ticketLockArea.lock(sectionLowerX, sectionLowerZ);
++            ticketLock = weft.lane.Locks.lock(this.ticketLockArea, sectionLowerX, sectionLowerZ); // Weft - lane
+             try {
+-                final ReentrantAreaLock.Node scheduleLock = this.taskScheduler.schedulingLockArea.lock(sectionLowerX, sectionLowerZ);
++                final ReentrantAreaLock.Node scheduleLock = weft.lane.Locks.lock(this.taskScheduler.schedulingLockArea, sectionLowerX, sectionLowerZ); // Weft - lane
+                 try {
+                     for (int i = 0, len = stage3.size(); i < len; ++i) {
+                         final NewChunkHolder holder = stage3.get(i);
+@@ -1194,10 +_,10 @@
+                         }
+                     }
+                 } finally {
+-                    this.taskScheduler.schedulingLockArea.unlock(scheduleLock);
++                    weft.lane.Locks.unlock(this.taskScheduler.schedulingLockArea, scheduleLock); // Weft - lane
+                 }
+             } finally {
+-                this.ticketLockArea.unlock(ticketLock);
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
+             }
+ 
+             processedCount += stage1.size();
+@@ -1318,6 +_,13 @@
+     public void unblockTicketUpdates(final Boolean before) {
+         BLOCK_TICKET_UPDATES.set(before);
+     }
++
++    // Weft start - mid-tick precheck
++    /** Main thread only. False proves that {@link #processTicketUpdates()} would do nothing and return false. */
++    public boolean weft$hasTicketUpdates() {
++        return this.ticketLevelPropagator.hasPendingUpdates() || !this.pendingFullLoadUpdate.isEmpty();
++    }
++    // Weft end - mid-tick precheck
+ 
+     public boolean processTicketUpdates() {
+         return this.processTicketUpdates(true, null);

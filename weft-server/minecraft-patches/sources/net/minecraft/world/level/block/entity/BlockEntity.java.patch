@@ -1,0 +1,86 @@
+--- a/net/minecraft/world/level/block/entity/BlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BlockEntity.java
+@@ -26,7 +_,6 @@
+ import org.slf4j.Logger;
+ 
+ public abstract class BlockEntity {
+-    static boolean ignoreBlockEntityUpdates; // Paper - Perf: Optimize Hoppers
+     // CraftBukkit start - data containers
+     private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
+     public org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer;
+@@ -76,6 +_,7 @@
+     }
+ 
+     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
++        this.weft$wake(); // Weft - sleeping block entities
+         // Paper start - read persistent data container
+         this.persistentDataContainer.clear(); // Paper - clear instead of init
+ 
+@@ -197,7 +_,7 @@
+ 
+     public void setChanged() {
+         if (this.level != null) {
+-            if (ignoreBlockEntityUpdates) return; // Paper - Perf: Optimize Hoppers
++            if (weft.state.TurnState.now().ignoreBlockEntityUpdates) return; // Paper - Perf: Optimize Hoppers // Weft - state
+             setChanged(this.level, this.worldPosition, this.blockState);
+         }
+     }
+@@ -226,11 +_,58 @@
+         return new CompoundTag();
+     }
+ 
++    // Weft start - skip idle block entities
++    /**
++     * True only if this block entity's server ticker would do nothing now: no change, no event, no random number. Asked
++     * every tick and never remembered, so whoever changes a field or an item in place does not have to tell anyone.
++     */
++    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return false;
++    }
++    // Weft end - skip idle block entities
++    // Weft start - sleeping block entities
++    /** Belongs to {@link weft.world.SleepingBlockEntities}, -1 while awake. */
++    public int weft$sleepSlot = -1;
++
++    /**
++     * Called while {@link #weft$isIdle} is true. If this returns true, then nobody asks again before {@link #weft$wake}, so that has to
++     * be called by everything that can make it false.
++     */
++    public boolean weft$fallAsleep() {
++        return false;
++    }
++
++    /** Call it at any time. */
++    public final void weft$wake() {
++        if (this.weft$sleepSlot >= 0) ((net.minecraft.server.level.ServerLevel)this.level).weft$sleepingBlockEntities.wake(this);
++    }
++    // Weft end - sleeping block entities
++    // Weft start - read ahead
++    /** Reads the block entity itself, see weft.world.BlockEntityAhead. */
++    public final int weft$readLines() {
++        return this.weft$sleepSlot + (this.blockState == null ? 1 : 0);
++    }
++
++    /** Reads from the objects that a turn needs. */
++    public final int weft$readParts() {
++        int sum = this.worldPosition.getX();
++        if (this instanceof final SpawnerBlockEntity spawner) {
++            sum += spawner.weft$readSpawner();
++        } else if (this instanceof final net.minecraft.world.level.block.entity.vault.VaultBlockEntity vault) {
++            sum += vault.weft$readData();
++        } else if (this instanceof final TrialSpawnerBlockEntity spawner) {
++            sum += spawner.weft$readSpawner();
++        }
++        return sum;
++    }
++    // Weft end - read ahead
++
+     public boolean isRemoved() {
+         return this.remove;
+     }
+ 
+     public void setRemoved() {
++        this.weft$wake(); // Weft - sleeping block entities
+         this.remove = true;
+     }
+ 

@@ -1,0 +1,105 @@
+package weft.area;
+
+import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import org.slf4j.Logger;
+import weft.Switch;
+import weft.lane.Lane;
+import weft.turn.Turns;
+
+/**
+ * The loaded land of the levels in areas that cannot touch each other within a tick, each ticked by one thread.
+ *
+ * <ul>
+ * <li>{@code -Dweft.areas=true}: the levels tick through {@link AreaRun}, and the {@link Gate gates} in the server code ask to whom something
+ * belongs. For now every level is one area and the main thread ticks them one after the other, in Paper's order and with Paper's
+ * random numbers. Off is Paper's loop</li>
+ * <li>{@code -Dweft.areas.verify=true} checks the invariants that are too dear for every day: locks of the server at a call, whether the thread
+ * may touch what it touches</li>
+ * <li>{@code -Dweft.areas.ask=true} the gates ask although one thread runs everything, to see what they cost. The two others include it</li>
+ * <li>{@code -Dweft.areas.count=true} counts what the gates were asked, see {@link Counter}</li>
+ * </ul>
+ */
+public final class Areas {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    public static final Switch SWITCH = Switch.of("areas", false);
+    /** For fields and lists that have to be kept up to date, and in front of everything that costs something. */
+    public static final boolean ENABLED = SWITCH.enabled();
+    public static final boolean VERIFY = ENABLED && Boolean.getBoolean("weft.areas.verify");
+    static final boolean COUNT = ENABLED && Boolean.getBoolean("weft.areas.count");
+    /** The gates ask although only the main thread runs areas: to check them, to count, to see what they cost. */
+    private static final boolean ASK = VERIFY || COUNT || Boolean.getBoolean("weft.areas.ask");
+
+    /**
+     * Between the front and the end of a tick, while areas can run. Outside of that the main thread is alone, everything is at rest, and no gate
+     * asks anything. Written by the main thread while no area runs, so it needs no fence: whoever gets an area sees it.
+     */
+    private static boolean running;
+    private static boolean reported;
+    /** Whether the gates ask, see {@link #isAsking}. Written like {@link #running}. */
+    private static boolean asking;
+
+    private Areas() {
+    }
+
+    public static boolean isRunning() {
+        return ENABLED && running;
+    }
+
+    /**
+     * Whether the {@link Gate gates} have anything to ask. If the main thread alone runs all areas, one after the other, every area is at rest but the one it is in,
+     * and it may write everywhere: then a gate is one read. An area thread can not {@link Here#enter enter} an area while this is false.
+     */
+    public static boolean isAsking() {
+        return ENABLED && asking;
+    }
+
+    /**
+     * The front of the tick is over: from now on areas run. Main thread, before the first level ticks.
+     *
+     * @param parallel whether {@link AreaThread}s run areas in this tick. Without it the gates are asleep. Whoever says true also has to call {@link
+     *                 weft.state.Shared#begin} for the levels in which they do, before the first of them gets an area, and {@code Shared.end} when all are done
+     */
+    public static void begin(final boolean parallel) {
+        final boolean on = ENABLED && SWITCH.on();
+        asking = on && (parallel || ASK);
+        Turns.useOwnRandom(Turns.ENTITY_RANDOM.on()); // A: or if some level is more than one area
+        running = on;
+        if (on && !reported) {
+            reported = true;
+            LOGGER.info("[weft-areas] The levels tick as areas, the gates {}{}{}", asking ? "ask" : "sleep", VERIFY ? ", with checks" : "", COUNT ? ", counting" : "");
+        }
+    }
+
+    /** For {@code /weft areas}: each area with the time of its last tick, and what its gates were asked since the last call. Main thread, between ticks. */
+    public static List<String> describe() {
+        final List<String> lines = new ArrayList<>();
+        lines.add(ENABLED ? "areas are " + (SWITCH.on() ? "on" : "off") + ", " + Crew.parallelism() + " threads" : "off, start the server with -Dweft.areas=true");
+        if (ENABLED) {
+            for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
+                for (final Area area : level.weft$areas.all()) {
+                    lines.add(String.format(Locale.ROOT, "%s: %.2f ms, %d entities, %d players", area, area.cost / 1.0E6, area.entityCount(), area.players().size()));
+                    if (area.watch instanceof final Counter counter) {
+                        lines.addAll(counter.describe());
+                    }
+                }
+            }
+        }
+        return lines;
+    }
+
+    /** Every area is at rest and stays so until the next {@link #begin}. Main thread. */
+    public static void end() {
+        if (ENABLED) {
+            Lane.over();
+            running = false;
+            asking = false;
+        }
+    }
+}

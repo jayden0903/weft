@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/entity/ai/goal/BegGoal.java
++++ b/net/minecraft/world/entity/ai/goal/BegGoal.java
+@@ -27,6 +_,13 @@
+         this.setFlags(EnumSet.of(Goal.Flag.LOOK));
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public double weft$playerRange() {
++        return this.player != null ? Double.POSITIVE_INFINITY : Math.sqrt(this.begTargeting.weft$maxRangeSqr());
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         this.player = this.level.getNearestPlayer(this.begTargeting, this.wolf);

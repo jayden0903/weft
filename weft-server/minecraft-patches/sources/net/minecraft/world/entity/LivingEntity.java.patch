@@ -1,0 +1,826 @@
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -213,10 +_,12 @@
+     };
+     private final AttributeMap attributes;
+     public CombatTracker combatTracker = new CombatTracker(this);
+-    public final Map<Holder<MobEffect>, MobEffectInstance> activeEffects = Maps.newHashMap();
++    public final Map<Holder<MobEffect>, MobEffectInstance> activeEffects = new weft.entity.EffectMap(this); // Weft - data mirror
++    public boolean weft$mayHaveEffects; // Weft - data mirror - false: the map above is empty
+     private final NonNullList<ItemStack> lastHandItemStacks = NonNullList.withSize(2, ItemStack.EMPTY);
+     private final NonNullList<ItemStack> lastArmorItemStacks = NonNullList.withSize(4, ItemStack.EMPTY);
+     private ItemStack lastBodyItemStack = ItemStack.EMPTY;
++    public byte weft$equipment; // Weft - equipment - what is in the slots and in the three fields above. Whoever writes one of them makes it UNKNOWN
+     public boolean swinging;
+     private boolean discardFriction = false;
+     public InteractionHand swingingArm;
+@@ -230,6 +_,11 @@
+     public float attackAnim;
+     protected int attackStrengthTicker;
+     public final WalkAnimationState walkAnimation = new WalkAnimationState();
++    // Weft start - animations
++    { this.walkAnimation.weft$owner = this; }
++    boolean weft$walkRests; // a step without a movement would change nothing
++    private boolean weft$elytraRests; // the same for elytraAnimationState
++    // Weft end - animations
+     public int invulnerableDuration = 20;
+     public final float timeOffs;
+     public final float rotA;
+@@ -286,6 +_,20 @@
+     private float swimAmount;
+     private float swimAmountO;
+     protected Brain<?> brain;
++    // Weft start - read ahead
++    public final int weft$readLivingLines() {
++        return this.attackStrengthTicker + this.noActionTime + this.hurtTime + this.expToDrop + (this.lastHurtByMob == null ? 1 : 0);
++    }
++
++    public final int weft$readLivingParts() {
++        return this.activeEffects.size() + (this.walkAnimation.isMoving() ? 1 : 0) + this.lastHandItemStacks.size() + this.lastArmorItemStacks.size()
++            + (this.brain.weft$serverClass ? 1 : 0);
++    }
++
++    public final int weft$readRestingLivingParts() {
++        return this.activeEffects.size() + (this.brain.weft$serverClass ? 1 : 0);
++    }
++    // Weft end - read ahead
+     protected boolean skipDropExperience;
+     private final EnumMap<EquipmentSlot, Reference2ObjectMap<Enchantment, Set<EnchantmentLocationBasedEffect>>> activeLocationDependentEnchantments = new EnumMap<>(
+         EquipmentSlot.class
+@@ -308,6 +_,98 @@
+     }
+     // CraftBukkit end
+ 
++    // Weft start - data mirror
++    private byte weft$livingFlags; // no initial values, see Entity
++    private float weft$health;
++    private int weft$arrowCount;
++    private int weft$stingerCount;
++    private boolean weft$hasEffectParticles;
++    private Optional<BlockPos> weft$sleepingPos;
++
++    @Override
++    public void weft$dataChanged(final int id, final Object value) {
++        this.weft$walkRests = false; // may be the size
++        if (id == DATA_HEALTH_ID.id()) {
++            this.weft$health = (Float) value;
++        } else if (id == DATA_LIVING_ENTITY_FLAGS.id()) {
++            this.weft$livingFlags = (Byte) value;
++        } else if (id == DATA_ARROW_COUNT_ID.id()) {
++            this.weft$arrowCount = (Integer) value;
++        } else if (id == DATA_STINGER_COUNT_ID.id()) {
++            this.weft$stingerCount = (Integer) value;
++        } else if (id == DATA_EFFECT_PARTICLES.id()) {
++            this.weft$hasEffectParticles = !((List<?>) value).isEmpty();
++        } else if (id == SLEEPING_POS_ID.id()) {
++            this.weft$sleepingPos = (Optional<BlockPos>) value;
++        } else {
++            super.weft$dataChanged(id, value);
++        }
++    }
++
++    public final boolean weft$hasNoEffects() {
++        if (this.weft$mayHaveEffects || !weft.entity.DataMirror.SWITCH.on()) {
++            return !(this.weft$mayHaveEffects = !this.activeEffects.isEmpty());
++        }
++        if (weft.Weft.VERIFY) weft.Verify.check("data.effects", this.activeEffects.isEmpty(), this::toString);
++        return true;
++    }
++
++    private byte weft$livingFlags() {
++        if (!weft.entity.DataMirror.SWITCH.on()) return this.entityData.get(DATA_LIVING_ENTITY_FLAGS);
++        if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_LIVING_ENTITY_FLAGS, this.weft$livingFlags);
++        return this.weft$livingFlags;
++    }
++    // Weft end - data mirror
++
++    // Weft start - attribute values
++    public int weft$attributeChanges; // counted by the AttributeMap
++    private boolean weft$countsAttributes; // false: it does not, or not all of them
++    private int weft$valuesSeen; // weft$attributeChanges for which the values below are known
++    private double weft$gravity;
++    private float weft$scale;
++    private float weft$movementEfficiency;
++    private float weft$waterMovementEfficiency;
++    private float weft$stepHeight;
++    private float weft$maxHealth;
++    private int weft$updatesSeen; // the same for an empty set of attributes to update
++    private int weft$frostSeen; // the same for a speed without the modifier of powder snow
++
++    /** Only while the entity is in a level: a plugin that keeps an attribute must not keep the entity. */
++    public final void weft$countAttributeChanges(final boolean start) {
++        this.weft$countsAttributes = start && !this.attributes.weft$silent && this.weft$classInfo.serverClass();
++        this.attributes.weft$owner = this.weft$countsAttributes ? this : null;
++        ++this.weft$attributeChanges; // nobody has counted so far
++    }
++
++    /** False: {@link #weft$attributeChanges} does not grow with every change. */
++    public final boolean weft$isCountingAttributeChanges() {
++        return this.weft$countsAttributes;
++    }
++
++    /** Reads the values of the attributes that every turn needs again if one has changed. False: ask for them. */
++    private boolean weft$knowsAttributes() {
++        if (!this.weft$countsAttributes || !weft.entity.DataMirror.ATTRIBUTES.on()) {
++            return false;
++        }
++        if (this.weft$valuesSeen != this.weft$attributeChanges) {
++            final AttributeMap map = this.attributes;
++            this.weft$gravity = map.getValue(Attributes.GRAVITY);
++            this.weft$scale = (float)map.getValue(Attributes.SCALE);
++            this.weft$movementEfficiency = (float)map.getValue(Attributes.MOVEMENT_EFFICIENCY);
++            this.weft$waterMovementEfficiency = (float)map.getValue(Attributes.WATER_MOVEMENT_EFFICIENCY);
++            this.weft$stepHeight = (float)map.getValue(Attributes.STEP_HEIGHT);
++            this.weft$maxHealth = (float)map.getValue(Attributes.MAX_HEALTH);
++            this.weft$valuesSeen = this.weft$attributeChanges;
++        } else if (weft.Weft.VERIFY) {
++            final AttributeMap map = this.attributes;
++            weft.Verify.check("attributes", this.weft$gravity == map.getValue(Attributes.GRAVITY) && this.weft$scale == (float)map.getValue(Attributes.SCALE)
++                && this.weft$movementEfficiency == (float)map.getValue(Attributes.MOVEMENT_EFFICIENCY) && this.weft$maxHealth == (float)map.getValue(Attributes.MAX_HEALTH)
++                && this.weft$waterMovementEfficiency == (float)map.getValue(Attributes.WATER_MOVEMENT_EFFICIENCY) && this.weft$stepHeight == (float)map.getValue(Attributes.STEP_HEIGHT), this::toString);
++        }
++        return true;
++    }
++    // Weft end - attribute values
++
+     protected LivingEntity(EntityType<? extends LivingEntity> entityType, Level level) {
+         super(entityType, level);
+         this.attributes = new AttributeMap(DefaultAttributes.getSupplier(entityType));
+@@ -380,7 +_,7 @@
+ 
+     @Override
+     protected void checkFallDamage(double y, boolean onGround, BlockState state, BlockPos pos) {
+-        if (!this.isInWater()) {
++        if (!this.isInWater() && !this.weft$updateDry()) { // Weft - fluid mask
+             this.updateInWaterStateAndDoWaterCurrentPushing();
+         }
+ 
+@@ -439,6 +_,7 @@
+         }
+ 
+         if (this.level() instanceof ServerLevel serverLevel) {
++            if (!weft.entity.Equipment.isNothing(this)) // Weft - equipment
+             EnchantmentHelper.tickEffects(serverLevel, this);
+         }
+ 
+@@ -466,7 +_,7 @@
+             }
+ 
+             if (this.isEyeInFluid(FluidTags.WATER)
+-                && !this.level().getBlockState(BlockPos.containing(this.getX(), this.getEyeY(), this.getZ())).is(Blocks.BUBBLE_COLUMN)) {
++                && !this.weft$blockState(BlockPos.containing(this.getX(), this.getEyeY(), this.getZ())).is(Blocks.BUBBLE_COLUMN)) { // Weft - surroundings
+                 boolean flag1 = !this.canBreatheUnderwater()
+                     && !MobEffectUtil.hasWaterBreathing(this)
+                     && (!flag || !((Player)this).getAbilities().invulnerable);
+@@ -559,19 +_,29 @@
+ 
+     @Override
+     protected float getBlockSpeedFactor() {
++        if (this.weft$knowsAttributes()) return Mth.lerp(this.weft$movementEfficiency, super.getBlockSpeedFactor(), 1.0F); // Weft - attribute values
+         return Mth.lerp((float)this.getAttributeValue(Attributes.MOVEMENT_EFFICIENCY), super.getBlockSpeedFactor(), 1.0F);
+     }
+ 
+     protected void removeFrost() {
++        // Weft start - attribute values
++        final boolean weftNone = this.weft$countsAttributes && this.weft$frostSeen == this.weft$attributeChanges && weft.entity.DataMirror.ATTRIBUTES.on();
++        if (weftNone && !weft.Weft.VERIFY) {
++            return;
++        }
++        // Weft end - attribute values
+         AttributeInstance attribute = this.getAttribute(Attributes.MOVEMENT_SPEED);
++        if (weftNone) weft.Verify.check("attributes.frost", attribute == null || attribute.getModifier(SPEED_MODIFIER_POWDER_SNOW_ID) == null, this::toString); // Weft - attribute values
+         if (attribute != null) {
+             if (attribute.getModifier(SPEED_MODIFIER_POWDER_SNOW_ID) != null) {
+                 attribute.removeModifier(SPEED_MODIFIER_POWDER_SNOW_ID);
+             }
+         }
++        this.weft$frostSeen = this.weft$attributeChanges; // Weft - attribute values
+     }
+ 
+     protected void tryAddFrost() {
++        if (weft.entity.DataMirror.SWITCH.on() && this.getTicksFrozen() <= 0) return; // Weft - data mirror - before the block below
+         if (!this.getBlockStateOnLegacy().isAir()) {
+             int ticksFrozen = this.getTicksFrozen();
+             if (ticksFrozen > 0) {
+@@ -587,6 +_,7 @@
+     }
+ 
+     protected void onChangedBlock(ServerLevel level, BlockPos pos) {
++        if (!weft.entity.Equipment.isNothing(this)) // Weft - equipment
+         EnchantmentHelper.runLocationChangedEffects(level, this);
+     }
+ 
+@@ -599,6 +_,7 @@
+     }
+ 
+     public final float getScale() {
++        if (this.weft$knowsAttributes()) return this.sanitizeScale(this.weft$scale); // Weft - attribute values
+         AttributeMap attributes = this.getAttributes();
+         return attributes == null ? 1.0F : this.sanitizeScale((float)attributes.getValue(Attributes.SCALE));
+     }
+@@ -670,11 +_,13 @@
+     }
+ 
+     public void setLastHurtByPlayer(@Nullable Player player) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.lastHurtByPlayer = player;
+         this.lastHurtByPlayerTime = this.tickCount;
+     }
+ 
+     public void setLastHurtByMob(@Nullable LivingEntity livingEntity) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.lastHurtByMob = livingEntity;
+         this.lastHurtByMobTimestamp = this.tickCount;
+     }
+@@ -689,6 +_,7 @@
+     }
+ 
+     public void setLastHurtMob(Entity entity) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         if (entity instanceof LivingEntity) {
+             this.lastHurtMob = (LivingEntity)entity;
+         } else {
+@@ -703,6 +_,7 @@
+     }
+ 
+     public void setNoActionTime(int idleTime) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.noActionTime = idleTime;
+     }
+ 
+@@ -887,6 +_,7 @@
+     // CraftBukkit start
+     private boolean isTickingEffects = false;
+     private List<ProcessableEffect> effectsToProcess = Lists.newArrayList();
++    private boolean weft$effectsPending; // Weft - data mirror - the list above can have something in it
+ 
+     private static class ProcessableEffect {
+ 
+@@ -907,6 +_,13 @@
+     // CraftBukkit end
+ 
+     protected void tickEffects() {
++        // Weft start - data mirror
++        if (weft.entity.DataMirror.SWITCH.on() && !this.weft$hasEffectParticles && !this.effectsDirty && !this.weft$effectsPending && this.weft$hasNoEffects()) {
++            if (weft.Weft.VERIFY) weft.Verify.check("data.particles", this.entityData.get(DATA_EFFECT_PARTICLES).isEmpty(), this::toString);
++            this.isTickingEffects = false;
++            return;
++        }
++        // Weft end - data mirror
+         Iterator<Holder<MobEffect>> iterator = this.activeEffects.keySet().iterator();
+ 
+         this.isTickingEffects = true; // CraftBukkit
+@@ -942,6 +_,7 @@
+             }
+         }
+         this.effectsToProcess.clear();
++        this.weft$effectsPending = false; // Weft - data mirror
+         // CraftBukkit end
+         if (this.effectsDirty) {
+             if (!this.level().isClientSide) {
+@@ -1087,11 +_,13 @@
+     }
+ 
+     public boolean hasEffect(Holder<MobEffect> effect) {
++        if (this.weft$hasNoEffects()) return false; // Weft - data mirror
+         return this.activeEffects.containsKey(effect);
+     }
+ 
+     @Nullable
+     public MobEffectInstance getEffect(Holder<MobEffect> effect) {
++        if (this.weft$hasNoEffects()) return null; // Weft - data mirror
+         return this.activeEffects.get(effect);
+     }
+ 
+@@ -1117,12 +_,14 @@
+         // org.spigotmc.AsyncCatcher.catchOp("effect add"); // Spigot // Paper - move to API
+         if (this.isTickingEffects) {
+             this.effectsToProcess.add(new ProcessableEffect(effectInstance, cause));
++            this.weft$effectsPending = true; // Weft - data mirror
+             return true;
+         }
+         // CraftBukkit end
+         if (!this.canBeAffected(effectInstance)) {
+             return false;
+         } else {
++            weft.area.Gate.changes(this, weft.area.Cause.EFFECT); // Weft - areas
+             MobEffectInstance mobEffectInstance = this.activeEffects.get(effectInstance.getEffect());
+             boolean flag = false;
+             // CraftBukkit start
+@@ -1169,6 +_,7 @@
+ 
+     public void forceAddEffect(MobEffectInstance instance, @Nullable Entity entity) {
+         if (this.canBeAffected(instance)) {
++            weft.area.Gate.changes(this, weft.area.Cause.EFFECT); // Weft - areas
+             MobEffectInstance mobEffectInstance = this.activeEffects.put(instance.getEffect(), instance);
+             if (mobEffectInstance == null) {
+                 this.onEffectAdded(instance, entity);
+@@ -1193,6 +_,7 @@
+     public MobEffectInstance removeEffectNoUpdate(Holder<MobEffect> effect, EntityPotionEffectEvent.Cause cause) {
+         if (this.isTickingEffects) {
+             this.effectsToProcess.add(new ProcessableEffect(effect, cause));
++            this.weft$effectsPending = true; // Weft - data mirror
+             return null;
+         }
+ 
+@@ -1206,6 +_,7 @@
+             return null;
+         }
+ 
++        if (this.activeEffects.containsKey(effect)) weft.area.Gate.changes(this, weft.area.Cause.EFFECT); // Weft - areas
+         return this.activeEffects.remove(effect);
+     }
+ 
+@@ -1272,13 +_,22 @@
+     }
+ 
+     private void refreshDirtyAttributes() {
++        // Weft start - attribute values
++        final boolean weftNone = this.weft$countsAttributes && this.weft$updatesSeen == this.weft$attributeChanges && weft.entity.DataMirror.ATTRIBUTES.on();
++        if (weftNone && !weft.Weft.VERIFY) {
++            return;
++        }
++        if (weftNone) weft.Verify.check("attributes.updates", this.attributes.getAttributesToUpdate().isEmpty(), this::toString);
++        // Weft end - attribute values
+         Set<AttributeInstance> attributesToUpdate = this.getAttributes().getAttributesToUpdate();
++        if (!attributesToUpdate.isEmpty()) weft.area.Gate.outside(weft.area.Cause.ATTRIBUTE); // Weft - areas
+ 
+         for (AttributeInstance attributeInstance : attributesToUpdate) {
+             this.onAttributeUpdated(attributeInstance.getAttribute());
+         }
+ 
+         attributesToUpdate.clear();
++        this.weft$updatesSeen = this.weft$attributeChanges; // Weft - attribute values
+     }
+ 
+     protected void onAttributeUpdated(Holder<Attribute> attribute) {
+@@ -1328,6 +_,7 @@
+             return (float) serverPlayer.getBukkitEntity().getHealth();
+         }
+         // CraftBukkit end
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_HEALTH_ID, this.weft$health); return this.weft$health; } // Weft - data mirror
+         return this.entityData.get(DATA_HEALTH_ID);
+     }
+ 
+@@ -1361,6 +_,7 @@
+ 
+     @Override
+     public boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
++        weft.area.Gate.changes(this, weft.area.Cause.DAMAGE); // Weft - areas
+         if (this.isInvulnerableTo(level, damageSource)) {
+             return false;
+         } else if (this.isRemoved() || this.dead || this.getHealth() <= 0.0F) { // CraftBukkit - Don't allow entities that got set to dead/killed elsewhere to get damaged and die
+@@ -1472,10 +_,10 @@
+                     }
+                     // Paper start - Check distance in entity interactions; see for loop in knockback method
+                     if (Math.abs(d) > 200) {
+-                        d = Math.random() - Math.random();
++                        d = weft.turn.Turns.random() - weft.turn.Turns.random(); // Weft - areas
+                     }
+                     if (Math.abs(d1) > 200) {
+-                        d1 = Math.random() - Math.random();
++                        d1 = weft.turn.Turns.random() - weft.turn.Turns.random(); // Weft - areas
+                     }
+                     // Paper end - Check distance in entity interactions
+ 
+@@ -1636,6 +_,13 @@
+         return this.lastDamageSource;
+     }
+ 
++    // Weft start - goal draws
++    /** {@code getLastDamageSource() != null}; that also forgets an old one. */
++    public final boolean weft$hasLastDamageSource() {
++        return this.lastDamageSource != null && this.getLastDamageSource() != null;
++    }
++    // Weft end - goal draws
++
+     protected void playHurtSound(DamageSource source) {
+         this.makeSound(this.getHurtSound(source));
+     }
+@@ -1926,8 +_,8 @@
+             Vec3 deltaMovement = this.getDeltaMovement();
+ 
+             while (x * x + z * z < 1.0E-5F) {
+-                x = (Math.random() - Math.random()) * 0.01;
+-                z = (Math.random() - Math.random()) * 0.01;
++                x = (weft.turn.Turns.random() - weft.turn.Turns.random()) * 0.01; // Weft - areas
++                z = (weft.turn.Turns.random() - weft.turn.Turns.random()) * 0.01; // Weft - areas
+             }
+ 
+             Vec3 vec3 = new Vec3(x, 0.0, z).normalize().scale(strength);
+@@ -2026,10 +_,18 @@
+         } else {
+             BlockPos blockPos = this.blockPosition();
+             BlockState inBlockState = this.getInBlockState();
++            // Weft start - surroundings
++            if (weft.entity.Surroundings.SWITCH.on() && weft.entity.Surroundings.isNotClimbable(inBlockState)) {
++                if (weft.Weft.VERIFY) weft.Verify.check("surroundings.climb", !inBlockState.is(BlockTags.CLIMBABLE) && !(inBlockState.getBlock() instanceof TrapDoorBlock), inBlockState::toString);
++                return false;
++            }
++            // Weft end - surroundings
+             if (inBlockState.is(BlockTags.CLIMBABLE)) {
++                weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - somebody asks whether it can be pushed
+                 this.lastClimbablePos = Optional.of(blockPos);
+                 return true;
+             } else if (inBlockState.getBlock() instanceof TrapDoorBlock && this.trapdoorUsableAsLadder(blockPos, inBlockState)) {
++                weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - somebody asks whether it can be pushed
+                 this.lastClimbablePos = Optional.of(blockPos);
+                 return true;
+             } else {
+@@ -2435,6 +_,7 @@
+     }
+ 
+     public final float getMaxHealth() {
++        if (this.weft$knowsAttributes()) return this.weft$maxHealth; // Weft - attribute values
+         return (float)this.getAttributeValue(Attributes.MAX_HEALTH);
+     }
+ 
+@@ -2443,6 +_,7 @@
+     }
+ 
+     public final int getArrowCount() {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_ARROW_COUNT_ID, this.weft$arrowCount); return this.weft$arrowCount; } // Weft - data mirror
+         return this.entityData.get(DATA_ARROW_COUNT_ID);
+     }
+ 
+@@ -2461,6 +_,7 @@
+     }
+ 
+     public final int getStingerCount() {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_STINGER_COUNT_ID, this.weft$stingerCount); return this.weft$stingerCount; } // Weft - data mirror
+         return this.entityData.get(DATA_STINGER_COUNT_ID);
+     }
+ 
+@@ -2620,6 +_,7 @@
+ 
+     @Nullable
+     public AttributeInstance getAttribute(Holder<Attribute> attribute) {
++        weft.area.Gate.givesAttribute(this); // Weft - areas - it may create the instance, and whoever asks may change it
+         return this.getAttributes().getInstance(attribute);
+     }
+ 
+@@ -2853,6 +_,7 @@
+ 
+     @Override
+     protected double getDefaultGravity() {
++        if (this.weft$knowsAttributes()) return this.weft$gravity; // Weft - attribute values
+         return this.getAttributeValue(Attributes.GRAVITY);
+     }
+ 
+@@ -2863,7 +_,20 @@
+ 
+     public void travel(Vec3 travelVector) {
+         if (this.isControlledByLocalInstance()) {
+-            FluidState fluidState = this.level().getFluidState(this.blockPosition());
++            // Weft start - rest
++            if (weft.entity.Rest.SWITCH.on() && weft.entity.Rest.staysOnGround(this, travelVector)) {
++                final Vec3 pull = this.weft$pull();
++                if (weft.Weft.VERIFY) {
++                    weft.entity.Rest.verify(this, pull, () -> this.travelInAir(travelVector));
++                    return;
++                }
++                this.onGround = this.verticalCollision = this.verticalCollisionBelow = true;
++                this.weft$stay();
++                if (pull != this.getDeltaMovement()) this.setDeltaMovement(pull);
++                return;
++            }
++            // Weft end - rest
++            FluidState fluidState = this.weft$blockState(this.blockPosition()).getFluidState(); // Weft - surroundings
+             if ((this.isInWater() || this.isInLava()) && this.isAffectedByFluids() && !this.canStandOnFluid(fluidState)) {
+                 this.travelInFluid(travelVector);
+             } else if (this.isFallFlying()) {
+@@ -2874,9 +_,95 @@
+         }
+     }
+ 
++    // Weft start - bat turn - see weft.entity.BatTurn
++    @Override
++    protected boolean weft$isSettled() {
++        return super.weft$isSettled() && this.isAlive() && !this.isUsingItem() && !this.isSleeping() && this.getArrowCount() == 0 && this.getStingerCount() == 0
++            && !this.weft$hasEffectParticles && this.xxa == 0.0F && this.yya == 0.0F && this.lastClimbablePos.isEmpty() && this.weft$elytraRests && this.getAirSupply() == this.getMaxAirSupply();
++    }
++
++    @Override
++    protected boolean weft$isUndisturbed() {
++        return super.weft$isUndisturbed() && weft.entity.Equipment.isNothing(this) && this.hurtTime == 0 && this.lastHurtByPlayerTime == 0 && this.lastHurtByPlayer == null
++            && this.lastHurtMob == null && this.lastHurtByMob == null && !this.effectsDirty && !this.weft$effectsPending && this.weft$hasNoEffects() && this.lerpSteps == 0
++            && this.lerpHeadSteps == 0 && this.autoSpinAttackTicks == 0 && this.swimAmount == 0.0F && this.xxa == 0.0F && this.yya == 0.0F && !this.discardFriction
++            && this.frictionState == net.kyori.adventure.util.TriState.NOT_SET && this.weft$elytraRests && this.getScale() == this.appliedScale;
++    }
++
++    /** What baseTick() and tick() do before aiStep(). */
++    protected final void weft$startFlight() {
++        this.oAttackAnim = this.attackAnim;
++        if (!Objects.equal(this.lastPos, this.blockPosition())) {
++            this.lastPos = this.blockPosition(); // onChangedBlock() is only for equipment
++        }
++        this.isTickingEffects = false;
++        this.animStepO = this.animStep;
++        this.yBodyRotO = this.yBodyRot;
++        this.yHeadRotO = this.yHeadRot;
++        this.yRotO = this.getYRot();
++        this.xRotO = this.getXRot();
++        this.swimAmountO = this.swimAmount;
++        if (this.tickCount % 20 == 0) {
++            this.getCombatTracker().recheckStatus();
++        }
++        this.noActionTime++;
++        this.noJumpDelay = 0;
++        this.jumping = false;
++        this.zza = 0.0F;
++    }
++
++    /** What travelInAir() leaves of a movement that nothing has stopped. */
++    protected final Vec3 weft$slowInAir(final Vec3 movement) {
++        final float friction = 1.0F * 0.91F;
++        double y = movement.y;
++        y -= this.getGravity();
++        return new Vec3(movement.x * friction, y * 0.98F, movement.z * friction);
++    }
++
++    /** The rest of aiStep() and tick(). */
++    protected final void weft$endFlight() {
++        this.calculateEntityAnimation(false);
++        this.removeFrost();
++        final double x = this.getX() - this.xo;
++        final double z = this.getZ() - this.zo;
++        final float way = (float) (x * x + z * z);
++        this.oRun = this.run;
++        this.run = this.run + (0.0F - this.run) * 0.3F;
++        this.weft$turnHead();
++        this.yRotO += Math.round((this.getYRot() - this.yRotO) / 360.0F) * 360.0F;
++        this.yBodyRotO += Math.round((this.yBodyRot - this.yBodyRotO) / 360.0F) * 360.0F;
++        this.xRotO += Math.round((this.getXRot() - this.xRotO) / 360.0F) * 360.0F;
++        this.yHeadRotO += Math.round((this.yHeadRot - this.yHeadRotO) / 360.0F) * 360.0F;
++        this.animStep += way > 0.0025000002F ? (float) Math.sqrt(way) * 3.0F : 0.0F;
++        this.fallFlyTicks = 0;
++        this.refreshDirtyAttributes();
++    }
++
++    protected void weft$turnHead() {
++    }
++    // Weft end - bat turn
++
++    // Weft start - rest
++    /** The movement with which travelInAir() leaves an entity that stands on a block. */
++    private Vec3 weft$pull() {
++        final double pull = -0.0 - this.getEffectiveGravity();
++        final double y = this.shouldDiscardFriction() ? pull : pull * 0.98F;
++        final Vec3 last = this.getDeltaMovement();
++        return last.y == y && 1.0 / last.x > 0.0 && 1.0 / last.z > 0.0 ? last : new Vec3(0.0, y, 0.0);
++    }
++
++    @Override
++    protected void weft$stay() {
++        super.weft$stay();
++        if (this.onGround && this.lastClimbablePos.isPresent()) {
++            this.lastClimbablePos = Optional.empty();
++        }
++    }
++    // Weft end - rest
++
+     private void travelInAir(Vec3 travelVector) {
+         BlockPos blockPosBelowThatAffectsMyMovement = this.getBlockPosBelowThatAffectsMyMovement();
+-        float f = this.onGround() ? this.level().getBlockState(blockPosBelowThatAffectsMyMovement).getBlock().getFriction() : 1.0F;
++        float f = this.onGround() ? this.weft$blockState(blockPosBelowThatAffectsMyMovement).getBlock().getFriction() : 1.0F; // Weft - surroundings
+         float f1 = f * 0.91F;
+         Vec3 vec3 = this.handleRelativeFrictionAndCalculateMovement(travelVector, f);
+         double d = vec3.y;
+@@ -2906,7 +_,7 @@
+         if (this.isInWater()) {
+             float f = this.isSprinting() ? 0.9F : this.getWaterSlowDown();
+             float f1 = 0.02F;
+-            float f2 = (float)this.getAttributeValue(Attributes.WATER_MOVEMENT_EFFICIENCY);
++            float f2 = this.weft$knowsAttributes() ? this.weft$waterMovementEfficiency : (float)this.getAttributeValue(Attributes.WATER_MOVEMENT_EFFICIENCY); // Weft - attribute values
+             if (!this.onGround()) {
+                 f2 *= 0.5F;
+             }
+@@ -3034,7 +_,18 @@
+ 
+     protected void updateWalkAnimation(float partialTick) {
+         float min = Math.min(partialTick * 4.0F, 1.0F);
++        // Weft start - animations
++        final boolean weftRests = min == 0.0F && this.weft$walkRests && weft.entity.Animations.SWITCH.on();
++        if (weftRests && !weft.Weft.VERIFY) {
++            return;
++        }
++        final String weftBefore = weftRests ? this.walkAnimation.weft$values() : null;
++        // Weft end - animations
+         this.walkAnimation.update(min, 0.4F, this.isBaby() ? 3.0F : 1.0F);
++        // Weft start - animations
++        if (weftRests) weft.Verify.check("animations.walk", weftBefore.equals(this.walkAnimation.weft$values()), this::toString);
++        this.weft$walkRests = min == 0.0F && this.walkAnimation.weft$rests(0.4F) && this.weft$classInfo.serverClass() && weft.entity.DataMirror.SWITCH.enabled();
++        // Weft end - animations
+     }
+ 
+     private Vec3 handleRelativeFrictionAndCalculateMovement(Vec3 deltaMovement, float friction) {
+@@ -3217,11 +_,43 @@
+             this.refreshDimensions();
+         }
+ 
++        // Weft start - animations
++        final boolean weftRests = this.weft$elytraRests && !this.isFallFlying() && !this.isCrouching() && weft.entity.Animations.SWITCH.on();
++        if (weftRests && !weft.Weft.VERIFY) {
++            return;
++        }
++        final String weftBefore = weftRests ? this.elytraAnimationState.weft$values() : null;
++        // Weft end - animations
+         this.elytraAnimationState.tick();
+-    }
++        // Weft start - animations
++        if (weftRests) weft.Verify.check("animations.elytra", weftBefore.equals(this.elytraAnimationState.weft$values()), this::toString);
++        this.weft$elytraRests = this.elytraAnimationState.weft$rests();
++        // Weft end - animations
++    }
++
++    // Weft start - equipment
++    /** Whether all slots hold {@link ItemStack#EMPTY}. */
++    protected boolean weft$carriesNothing() {
++        return false;
++    }
++    // Weft end - equipment
+ 
+     public void detectEquipmentUpdatesPublic() { // CraftBukkit
++        // Weft start - equipment
++        final boolean weftNothing = weft.entity.Equipment.isNothing(this);
++        if (weftNothing && !weft.Weft.VERIFY) {
++            return;
++        }
++        // Weft end - equipment
+         Map<EquipmentSlot, ItemStack> map = this.collectEquipmentChanges();
++        // Weft start - equipment
++        if (weftNothing) weft.Verify.check("equipment.changes", map == null, this::toString);
++        if (map == null && this.weft$equipment == weft.entity.Equipment.UNKNOWN && weft.entity.Equipment.SWITCH.enabled()) {
++            this.weft$equipment = this.weft$carriesNothing() && this.lastBodyItemStack == ItemStack.EMPTY
++                && weft.entity.Equipment.isNothing(this.lastHandItemStacks) && weft.entity.Equipment.isNothing(this.lastArmorItemStacks)
++                ? weft.entity.Equipment.NOTHING : weft.entity.Equipment.SOMETHING;
++        }
++        // Weft end - equipment
+         if (map != null) {
+             this.handleHandSwap(map);
+             if (!map.isEmpty()) {
+@@ -3256,6 +_,7 @@
+             };
+             ItemStack itemBySlot = this.getItemBySlot(equipmentSlot);
+             if (this.equipmentHasChanged(itemStack, itemBySlot)) {
++                weft.area.Gate.changes(this, weft.area.Cause.EQUIPMENT); // Weft - areas
+                 // Paper start - EntityEquipmentChangedEvent, PlayerArmorChangeEvent
+                 final org.bukkit.inventory.ItemStack oldItem = CraftItemStack.asBukkitCopy(itemStack);
+                 final org.bukkit.inventory.ItemStack newItem = CraftItemStack.asBukkitCopy(itemBySlot);
+@@ -3334,6 +_,7 @@
+                     break;
+                 case ANIMAL_ARMOR:
+                     this.lastBodyItemStack = itemStack;
++                    this.weft$equipment = weft.entity.Equipment.UNKNOWN; // Weft - equipment
+             }
+         });
+         ((ServerLevel)this.level()).getChunkSource().broadcast(this, new ClientboundSetEquipmentPacket(this.getId(), list, true)); // Paper - data sanitization
+@@ -3345,6 +_,7 @@
+ 
+     private void setLastArmorItem(EquipmentSlot slot, ItemStack stack) {
+         this.lastArmorItemStacks.set(slot.getIndex(), stack);
++        this.weft$equipment = weft.entity.Equipment.UNKNOWN; // Weft - equipment
+     }
+ 
+     private ItemStack getLastHandItem(EquipmentSlot slot) {
+@@ -3353,6 +_,7 @@
+ 
+     private void setLastHandItem(EquipmentSlot slot, ItemStack stack) {
+         this.lastHandItemStacks.set(slot.getIndex(), stack);
++        this.weft$equipment = weft.entity.Equipment.UNKNOWN; // Weft - equipment
+     }
+ 
+     protected float tickHeadTurn(float yRot, float animStep) {
+@@ -3409,6 +_,7 @@
+             d2 = 0.0;
+         }
+ 
++        if (!weft.entity.Rest.keepsMovement(this, deltaMovement, d, d1, d2)) // Weft - rest
+         this.setDeltaMovement(d, d1, d2);
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push("ai");
+@@ -3574,6 +_,17 @@
+             if (!this.isPushable()) {
+                 return;
+             }
++            // Weft start - push
++            if (weft.entity.PushScan.SWITCH.on() && this.weft$classInfo.serverClass()) {
++                final weft.entity.PushScan scan = weft.entity.PushScan.of(serverLevel, this);
++                if (scan != null) {
++                    this.weft$push(serverLevel, scan);
++                } else if (weft.Weft.VERIFY) {
++                    weft.Verify.check("push.none", serverLevel.getEntities(this, this.getBoundingBox(), EntitySelector.pushable(this, serverLevel.paperConfig().collisions.fixClimbingBypassingCrammingRule)).isEmpty(), this::toString);
++                }
++                return;
++            }
++            // Weft end - push
+ 
+             net.minecraft.world.scores.Team team = this.getTeam();
+             if (team != null && team.getCollisionRule() == net.minecraft.world.scores.Team.CollisionRule.NEVER) {
+@@ -3603,6 +_,7 @@
+                 }
+ 
+                 // Paper start - Cap entity collisions
++                weft.area.Gate.outside(weft.area.Cause.TOUCHED); // Weft - areas
+                 this.numCollisions = Math.max(0, this.numCollisions - this.level().paperConfig().collisions.maxEntityCollisions);
+                 for (Entity entity1 : entities) {
+                     if (this.numCollisions >= this.level().paperConfig().collisions.maxEntityCollisions) {
+@@ -3618,6 +_,63 @@
+         }
+     }
+ 
++    // Weft start - push
++    /** The rest of pushEntities() once it is known who touches this entity. */
++    private void weft$push(ServerLevel level, weft.entity.PushScan scan) {
++        net.minecraft.world.scores.Team team = this.getTeam();
++        if (team != null && team.getCollisionRule() == net.minecraft.world.scores.Team.CollisionRule.NEVER) {
++            return;
++        }
++
++        final int maxCramming = level.getGameRules().getInt(GameRules.RULE_MAX_ENTITY_CRAMMING);
++        final int maxCollisions = level.paperConfig().collisions.maxEntityCollisions;
++        if (maxCramming <= 0 && maxCollisions <= 0) {
++            return;
++        }
++
++        weft.area.Gate.outside(weft.area.Cause.TOUCHED); // Weft - areas
++        final boolean ignoreClimbing = level.paperConfig().collisions.fixClimbingBypassingCrammingRule;
++        final Predicate<Entity> pushable = EntitySelector.pushable(this, ignoreClimbing);
++        final int collisions = Math.max(0, this.numCollisions - maxCollisions);
++        // enough to know whether there is one, whether there are too many (never if fewer than that touch), and whom to push
++        final int cramped = scan.touching() < maxCramming ? 0 : maxCramming;
++        final List<Entity> entities = scan.first(Math.max(1, Math.max(cramped, maxCollisions - collisions)), pushable);
++        final boolean drawn = maxCramming > 0 && entities.size() > maxCramming - 1 && this.random.nextInt(4) == 0;
++        final boolean cramming = drawn && scan.hasNonPassengers(maxCramming, pushable);
++        scan.finish(pushable, ignoreClimbing);
++        if (weft.Weft.VERIFY) {
++            this.weft$verifyPush(level, entities, maxCramming, maxCollisions - collisions, drawn, cramming, pushable);
++        }
++        if (entities.isEmpty()) {
++            return;
++        }
++
++        if (cramming) {
++            this.hurtServer(level, this.damageSources().cramming(), 6.0F);
++        }
++
++        this.numCollisions = Math.max(0, this.numCollisions - maxCollisions);
++        for (Entity entity : entities) {
++            if (this.numCollisions >= maxCollisions) {
++                break;
++            }
++
++            entity.numCollisions++;
++            this.numCollisions++;
++            this.doPush(entity);
++        }
++    }
++
++    private void weft$verifyPush(ServerLevel level, List<Entity> entities, int maxCramming, int pushes, boolean drawn, boolean cramming, Predicate<Entity> pushable) {
++        final List<Entity> all = level.getEntities(this, this.getBoundingBox(), pushable);
++        final int count = Math.max(pushes, 0);
++        weft.Verify.check("push.none", all.isEmpty() == entities.isEmpty(), this::toString);
++        weft.Verify.check("push.list", all.stream().limit(count).toList().equals(entities.stream().limit(count).toList()), this::toString);
++        weft.Verify.check("push.size", all.size() > maxCramming - 1 == entities.size() > maxCramming - 1, this::toString);
++        if (drawn) weft.Verify.check("push.cramming", cramming == all.stream().filter(entity -> !entity.isPassenger()).count() > maxCramming - 1, this::toString);
++    }
++    // Weft end - push
++
+     protected void checkAutoSpinAttack(AABB boundingBoxBeforeSpin, AABB boundingBoxAfterSpin) {
+         AABB aabb = boundingBoxBeforeSpin.minmax(boundingBoxAfterSpin);
+         List<Entity> entities = this.level().getEntities(this, aabb);
+@@ -3649,7 +_,7 @@
+     }
+ 
+     public boolean isAutoSpinAttack() {
+-        return (this.entityData.get(DATA_LIVING_ENTITY_FLAGS) & 4) != 0;
++        return (this.weft$livingFlags() & 4) != 0; // Weft - data mirror
+     }
+ 
+     @Override
+@@ -3843,7 +_,7 @@
+     public abstract HumanoidArm getMainArm();
+ 
+     public boolean isUsingItem() {
+-        return (this.entityData.get(DATA_LIVING_ENTITY_FLAGS) & 1) > 0;
++        return (this.weft$livingFlags() & 1) > 0; // Weft - data mirror
+     }
+ 
+     public InteractionHand getUsedItemHand() {
+@@ -4282,6 +_,7 @@
+     }
+ 
+     public Optional<BlockPos> getSleepingPos() {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, SLEEPING_POS_ID, this.weft$sleepingPos); return this.weft$sleepingPos; } // Weft - data mirror
+         return this.entityData.get(SLEEPING_POS_ID);
+     }
+ 
+@@ -4503,7 +_,7 @@
+ 
+     @Override
+     public float maxUpStep() {
+-        float f = (float)this.getAttributeValue(Attributes.STEP_HEIGHT);
++        float f = this.weft$knowsAttributes() ? this.weft$stepHeight : (float)this.getAttributeValue(Attributes.STEP_HEIGHT); // Weft - attribute values
+         return this.getControllingPassenger() instanceof Player ? Math.max(f, 1.0F) : f;
+     }
+ 

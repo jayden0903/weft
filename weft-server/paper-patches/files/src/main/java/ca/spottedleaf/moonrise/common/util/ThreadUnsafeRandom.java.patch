@@ -1,0 +1,71 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/ThreadUnsafeRandom.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/ThreadUnsafeRandom.java
+@@ -30,9 +_,52 @@
+     }
+ 
+     private long advanceSeed() {
++        if (weft.Weft.VERIFY && weft.engine.WeftEngine.inLoop()) throw new IllegalStateException("A parallel loop drew a random number"); // Weft - engine - the order of the numbers would depend on the threads
++        // Weft start - foreign draws
++        if (weft.Weft.VERIFY && this == net.minecraft.world.entity.Entity.SHARED_RANDOM && !TickThread.isTickThread()) {
++            weft.entity.ForeignDraws.start();
++            final long drawn = this.value = ((this.value * MULTIPLIER) + ADDEND) & MASK;
++            weft.entity.ForeignDraws.finish();
++            return drawn;
++        }
++        // Weft end - foreign draws
+         return this.value = ((this.value * MULTIPLIER) + ADDEND) & MASK;
+     }
+ 
++    // Weft start - village columns - for the verify mode
++    public ThreadUnsafeRandom weft$copy() {
++        final ThreadUnsafeRandom copy = new ThreadUnsafeRandom(0L);
++        copy.weft$set(this);
++        return copy;
++    }
++
++    public void weft$set(final ThreadUnsafeRandom other) {
++        this.value = other.value;
++        this.gaussianSource.weft$set(other.gaussianSource.weft$hasNext(), other.gaussianSource.weft$next()); // Weft - random state
++    }
++
++    public boolean weft$sameState(final ThreadUnsafeRandom other) {
++        return this.weft$state().isSame(other.weft$state()); // Weft - random state
++    }
++    // Weft end - village columns
++
++    // Weft start - random state
++    /** A subclass that takes its numbers from somewhere else has to override both. */
++    public weft.entity.RandomState weft$state() {
++        final boolean hasGaussian = this.gaussianSource.weft$hasNext();
++        return new weft.entity.RandomState(this, this.value, hasGaussian, hasGaussian ? this.gaussianSource.weft$next() : 0.0);
++    }
++
++    /** Not through {@link #setSeed}, which the generator of the entities ignores. */
++    public void weft$restore(final weft.entity.RandomState state) {
++        if (state.generator() != this) {
++            throw new IllegalArgumentException("The state of another generator");
++        }
++        this.value = state.value();
++        this.gaussianSource.weft$set(state.hasGaussian(), state.gaussian());
++    }
++    // Weft end - random state
++
+     @Override
+     public int next(final int bits) {
+         return (int)(this.advanceSeed() >>> (BITS - bits));
+@@ -91,4 +_,15 @@
+             stringBuilder.append("ThreadUnsafeRandomPositionalFactory{").append(this.seed).append('}');
+         }
+     }
++
++    // Weft start - goal draws - for the verify mode
++    /** The state of {@link #next}, without what {@link #nextGaussian} has in reserve. For a subclass the same as for {@link #weft$state}. */
++    public long weft$value() {
++        return this.value;
++    }
++
++    public void weft$value(final long value) {
++        this.value = value;
++    }
++    // Weft end - goal draws
+ }

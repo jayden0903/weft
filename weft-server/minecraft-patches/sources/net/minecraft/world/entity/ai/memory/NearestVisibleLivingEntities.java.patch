@@ -1,0 +1,34 @@
+--- a/net/minecraft/world/entity/ai/memory/NearestVisibleLivingEntities.java
++++ b/net/minecraft/world/entity/ai/memory/NearestVisibleLivingEntities.java
+@@ -33,6 +_,7 @@
+ 
+     public Optional<LivingEntity> findClosest(Predicate<LivingEntity> predicate) {
+         for (LivingEntity livingEntity : this.nearbyEntities) {
++            weft.area.Gate.looksAt(livingEntity); // Weft - areas
+             if (predicate.test(livingEntity) && this.lineOfSightTest.test(livingEntity)) {
+                 return Optional.of(livingEntity);
+             }
+@@ -42,19 +_,20 @@
+     }
+ 
+     public Iterable<LivingEntity> findAll(Predicate<LivingEntity> predicate) {
+-        return Iterables.filter(this.nearbyEntities, target -> predicate.test(target) && this.lineOfSightTest.test(target));
++        return Iterables.filter(this.nearbyEntities, target -> weft.area.Gate.looksAt(target) && predicate.test(target) && this.lineOfSightTest.test(target));
+     }
+ 
+     public Stream<LivingEntity> find(Predicate<LivingEntity> predicate) {
+-        return this.nearbyEntities.stream().filter(target -> predicate.test(target) && this.lineOfSightTest.test(target));
++        return this.nearbyEntities.stream().filter(target -> weft.area.Gate.looksAt(target) && predicate.test(target) && this.lineOfSightTest.test(target));
+     }
+ 
+     public boolean contains(LivingEntity entity) {
+-        return this.nearbyEntities.contains(entity) && this.lineOfSightTest.test(entity);
++        return this.nearbyEntities.contains(entity) && weft.area.Gate.looksAt(entity) && this.lineOfSightTest.test(entity);
+     }
+ 
+     public boolean contains(Predicate<LivingEntity> predicate) {
+         for (LivingEntity livingEntity : this.nearbyEntities) {
++            weft.area.Gate.looksAt(livingEntity); // Weft - areas
+             if (predicate.test(livingEntity) && this.lineOfSightTest.test(livingEntity)) {
+                 return true;
+             }

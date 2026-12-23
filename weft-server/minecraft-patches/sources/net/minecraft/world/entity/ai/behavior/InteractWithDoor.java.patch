@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/behavior/InteractWithDoor.java
++++ b/net/minecraft/world/entity/ai/behavior/InteractWithDoor.java
+@@ -140,7 +_,7 @@
+         return !nearestLivingEntities.isEmpty()
+             && nearestLivingEntities.get()
+                 .stream()
+-                .filter(nearEntity -> nearEntity.getType() == entity.getType())
++                .filter(nearEntity -> nearEntity.getType() == entity.getType() && weft.area.Gate.looksAt(nearEntity)) // Weft - areas
+                 .filter(nearEntity -> pos.closerToCenterThan(nearEntity.position(), 2.0))
+                 .anyMatch(nearEntity -> isMobComingThroughDoor(nearEntity.getBrain(), pos));
+     }

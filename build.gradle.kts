@@ -53,6 +53,7 @@ subprojects {
         options.encoding = Charsets.UTF_8.name()
         options.release = 21
         options.isFork = true
+        options.forkOptions.memoryMaximumSize = "3g" // the default of 512 MB is too little for the server
     }
     tasks.withType<Javadoc> {
         options.encoding = Charsets.UTF_8.name()

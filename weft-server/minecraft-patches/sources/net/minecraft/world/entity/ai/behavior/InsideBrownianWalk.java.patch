@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/behavior/InsideBrownianWalk.java
++++ b/net/minecraft/world/entity/ai/behavior/InsideBrownianWalk.java
+@@ -23,7 +_,7 @@
+                             List<BlockPos> list = BlockPos.betweenClosedStream(blockPos.offset(-1, -1, -1), blockPos.offset(1, 1, 1))
+                                 .map(BlockPos::immutable)
+                                 .collect(Util.toMutableList());
+-                            Collections.shuffle(list);
++                            weft.turn.Turns.shuffle(list); // Weft - areas
+                             list.stream()
+                                 .filter(pos -> !level.canSeeSky(pos))
+                                 .filter(pos -> level.loadedAndEntityCanStandOn(pos, mob))

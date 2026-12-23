@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/entity/PathfinderMob.java
++++ b/net/minecraft/world/entity/PathfinderMob.java
+@@ -40,6 +_,14 @@
+         if (this.brain.hasMemoryValue(MemoryModuleType.IS_PANICKING)) {
+             return this.brain.getMemory(MemoryModuleType.IS_PANICKING).isPresent();
+         } else {
++            // Weft start - goal draws
++            final weft.ai.GoalDraws draws = weft.ai.GoalDraws.SWITCH.on() ? weft.ai.GoalDraws.of(this) : null;
++            if (draws != null) {
++                final boolean panics = draws.isPanicking();
++                if (weft.Weft.VERIFY) weft.Verify.check("goaldraws.panic", panics == this.goalSelector.weft$set().stream().anyMatch(goal -> goal.isRunning() && goal.getGoal() instanceof PanicGoal), this::toString);
++                return panics;
++            }
++            // Weft end - goal draws
+             for (WrappedGoal wrappedGoal : this.goalSelector.getAvailableGoals()) {
+                 if (wrappedGoal.isRunning() && wrappedGoal.getGoal() instanceof PanicGoal) {
+                     return true;

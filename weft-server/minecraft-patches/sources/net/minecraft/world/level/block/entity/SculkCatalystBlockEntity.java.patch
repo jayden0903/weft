@@ -1,0 +1,29 @@
+--- a/net/minecraft/world/level/block/entity/SculkCatalystBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SculkCatalystBlockEntity.java
+@@ -42,10 +_,24 @@
+     }
+     // Paper end - Fix NPE in SculkBloomEvent world access
+ 
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return this.catalystListener.sculkSpreader.weft$isIdle();
++    }
++    // Weft end - skip idle block entities
++    // Weft start - sleeping block entities
++    @Override
++    public boolean weft$fallAsleep() {
++        this.catalystListener.sculkSpreader.weft$sleeper = this;
++        return true;
++    }
++    // Weft end - sleeping block entities
++
+     public static void serverTick(Level level, BlockPos pos, BlockState state, SculkCatalystBlockEntity sculkCatalyst) {
+-        org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverride = sculkCatalyst.getBlockPos(); // CraftBukkit - SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPosition up to five methods deep.
++        weft.state.TurnState.now().spreadSource = sculkCatalyst.getBlockPos(); // CraftBukkit - SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPosition up to five methods deep.
+         sculkCatalyst.catalystListener.getSculkSpreader().updateCursors(level, pos, level.getRandom(), true);
+-        org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverride = null; // CraftBukkit
++        weft.state.TurnState.now().spreadSource = null; // CraftBukkit
+     }
+ 
+     @Override

@@ -1,0 +1,37 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask.java
+@@ -85,7 +_,7 @@
+ 
+         // NOTE: it is IMPOSSIBLE for getOrLoadEntityData/getOrLoadPoiData to complete synchronously, because
+         // they must schedule a task to off main or to on main to complete
+-        final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             if (this.scheduled) {
+                 throw new IllegalStateException("schedule() called twice");
+@@ -111,7 +_,7 @@
+             this.entityLoadTask = entityLoadTask;
+             this.poiLoadTask = poiLoadTask;
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+ 
+         if (entityLoadTask != null) {
+@@ -129,14 +_,14 @@
+     public void cancel() {
+         // must be before load task access, so we can synchronise with the writes to the fields
+         final boolean scheduled;
+-        final ReentrantAreaLock.Node schedulingLock = this.scheduler.schedulingLockArea.lock(this.chunkX, this.chunkZ);
++        final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.scheduler.schedulingLockArea, this.chunkX, this.chunkZ); // Weft - lane
+         try {
+             // must read field here, as it may be written later conucrrently -
+             // we need to know if we scheduled _before_ cancellation
+             scheduled = this.scheduled;
+             this.cancelled = true;
+         } finally {
+-            this.scheduler.schedulingLockArea.unlock(schedulingLock);
++            weft.lane.Locks.unlock(this.scheduler.schedulingLockArea, schedulingLock); // Weft - lane
+         }
+ 
+         /*

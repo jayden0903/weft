@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/ServerExplosion.java
++++ b/net/minecraft/world/level/ServerExplosion.java
+@@ -653,6 +_,7 @@
+             return;
+         }
+         // CraftBukkit end
++        weft.area.Gate.outside(weft.area.Cause.EXPLOSION, this.level, BlockPos.containing(this.center)); // Weft - areas
+         // Paper start - collision optimisations
+         this.blockCache = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+         this.chunkPosCache = new long[CHUNK_CACHE_WIDTH * CHUNK_CACHE_WIDTH];

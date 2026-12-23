@@ -1,0 +1,11 @@
+--- a/src/main/java/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendSuggestionsEvent.java
++++ b/src/main/java/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendSuggestionsEvent.java
+@@ -25,7 +_,7 @@
+ 
+     @ApiStatus.Internal
+     public AsyncPlayerSendSuggestionsEvent(final Player player, final Suggestions suggestions, final String buffer) {
+-        super(player, !Bukkit.isPrimaryThread());
++        super(player, !weft.api.TickThreads.isTickThread()); // Weft - lane
+         this.suggestions = suggestions;
+         this.buffer = buffer;
+     }

@@ -1,0 +1,886 @@
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -147,7 +_,7 @@
+     // Paper start - Share random for entities to make them more random
+     public static RandomSource SHARED_RANDOM = new RandomRandomSource();
+     // Paper start - replace random
+-    private static final class RandomRandomSource extends ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom {
++    private static final class RandomRandomSource extends weft.turn.TurnRandom { // Weft - areas - was ThreadUnsafeRandom
+         public RandomRandomSource() {
+             this(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
+         }
+@@ -172,6 +_,22 @@
+         // Paper - replace random
+     }
+     // Paper end - Share random for entities to make them more random
++    // Weft start - random state
++    /** SHARED_RANDOM is public and not final: a plugin can put in another generator, whose state nobody knows. */
++    private static final RandomSource weft$OWN_RANDOM = SHARED_RANDOM;
++
++    /** The state of the generator that this entity draws from, or null if it is not the server's own. */
++    @Nullable
++    public final weft.entity.RandomState weft$randomState() {
++        return this.random == weft$OWN_RANDOM ? ((ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom) this.random).weft$state() : null;
++    }
++
++    /** The next draws will be the same as after {@link #weft$randomState}. Fails if the entity has another generator than the state. */
++    public final void weft$restoreRandom(final weft.entity.RandomState state) {
++        if (this.random != state.generator()) throw new IllegalArgumentException("The state of another generator");
++        ((ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom) this.random).weft$restore(state);
++    }
++    // Weft end - random state
+     public org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason spawnReason; // Paper - Entity#getEntitySpawnReason
+ 
+     public boolean collisionLoadChunks = false; // Paper
+@@ -216,7 +_,7 @@
+     public static final String UUID_TAG = "UUID";
+     private static double viewScale = 1.0;
+     private final EntityType<?> type;
+-    private int id = ENTITY_COUNTER.incrementAndGet();
++    private int id = nextEntityId(); // Weft - areas
+     public boolean blocksBuilding;
+     public ImmutableList<Entity> passengers = ImmutableList.of();
+     protected int boardingCooldown;
+@@ -260,11 +_,40 @@
+     private int remainingFireTicks = -this.getFireImmuneTicks();
+     public boolean wasTouchingWater;
+     protected Object2DoubleMap<TagKey<Fluid>> fluidHeight = new Object2DoubleArrayMap<>(2);
++    private boolean weft$noFluids; // Weft - surroundings - fluidHeight has the entries that a search without a result leaves
+     protected boolean wasEyeInWater;
+     private final Set<TagKey<Fluid>> fluidOnEyes = new HashSet<>();
++    private boolean weft$eyesInWater; // Weft - surroundings - whether fluidOnEyes contains the tag
++    private boolean weft$noLava; // Weft - surroundings - fluidHeight has 0.0 for lava
+     public int invulnerableTime;
+     protected boolean firstTick = true;
+     protected final SynchedEntityData entityData;
++    // Weft start - data mirror - no initial values, they would overwrite what the constructor has already reported
++    private byte weft$sharedFlags;
++    private boolean weft$noGravity;
++    private int weft$airSupply;
++    private int weft$ticksFrozen;
++    private net.minecraft.world.entity.Pose weft$pose;
++
++    /** Weft - carts and items at rest - false after a change of the entity data, the fire or the like: a turn could do something about it. */
++    public boolean weft$quiet;
++
++    @Override
++    public void weft$dataChanged(final int id, final Object value) {
++        this.weft$quiet = false; // Weft - carts and items at rest
++        if (id == DATA_SHARED_FLAGS_ID.id()) {
++            this.weft$sharedFlags = (Byte) value;
++        } else if (id == DATA_AIR_SUPPLY_ID.id()) {
++            this.weft$airSupply = (Integer) value;
++        } else if (id == DATA_NO_GRAVITY.id()) {
++            this.weft$noGravity = (Boolean) value;
++        } else if (id == DATA_POSE.id()) {
++            this.weft$pose = (net.minecraft.world.entity.Pose) value;
++        } else if (id == DATA_TICKS_FROZEN.id()) {
++            this.weft$ticksFrozen = (Integer) value;
++        }
++    }
++    // Weft end - data mirror
+     protected static final EntityDataAccessor<Byte> DATA_SHARED_FLAGS_ID = SynchedEntityData.defineId(Entity.class, EntityDataSerializers.BYTE);
+     protected static final int FLAG_ONFIRE = 0;
+     private static final int FLAG_SHIFT_KEY_DOWN = 1;
+@@ -306,9 +_,11 @@
+     public boolean hasVisualFire;
+     @Nullable
+     private BlockState inBlockState = null;
++    private boolean weft$asksInBlockState; // Weft - rest - the field above has to be found out again
+     private final List<Entity.Movement> movementThisTick = new ArrayList<>();
+     private final Set<BlockState> blocksInside = new ReferenceArraySet<>();
+     private final LongSet visitedBlocks = new LongOpenHashSet();
++    private boolean weft$hasTraces; // Weft - passive blocks - one of the collections above can have something in it
+     // CraftBukkit start
+     public boolean forceDrops;
+     public boolean persist = true;
+@@ -322,6 +_,54 @@
+     public boolean lastDamageCancelled; // SPIGOT-5339, SPIGOT-6252, SPIGOT-6777: Keep track if the event was canceled
+     public boolean persistentInvisibility = false;
+     public BlockPos lastLavaContact;
++    public final weft.entity.ClassInfo weft$classInfo = weft.entity.ClassInfo.of(this.getClass()); // Weft - class info
++    /** To whom this entity belongs, see {@code AreaMap.placed}. Null until it is in a level for the first time: then it belongs to whoever created it. Stays after its removal. */
++    @Nullable public weft.area.Area weft$area; // Weft - areas
++    @Nullable public weft.entity.PlayerIndex.Slot weft$playerSlot; // Weft - player index
++    @Nullable public weft.entity.Surroundings weft$surroundings; // Weft - surroundings
++    // Weft start - crowd - where this entity is counted, only for the class of that name
++    @Nullable public weft.entity.Crowd weft$crowd;
++    public int weft$cellX;
++    public int weft$cellY;
++    public int weft$cellZ;
++    public int weft$cells;
++    // Weft end - crowd
++    public int weft$place; // Weft - surroundings - grows with every change of the position, the box and the eye height
++    public double weft$way; // Weft - distance clock - at least the way this entity has made, only grows
++    // Weft start - read ahead
++    /** Reads a field of every cache line of this class, see {@link weft.entity.EntityAhead}. */
++    public final int weft$readLines() {
++        return this.numCollisions + this.id + this.tickCount + this.sectionX + (this.vehicle == null ? 1 : 0) + (this.inBlockState == null ? 1 : 0)
++            + (this.commandSource == null ? 1 : 0);
++    }
++
++    /** Reads from the objects of this class that every turn needs. */
++    public final int weft$readParts() {
++        return (int) this.position.x + (int) this.deltaMovement.x + (int) this.bb.minX + (int) this.bb.maxZ + this.blockPosition.getX() + this.fluidHeight.size()
++            + this.entityData.weft$size();
++    }
++
++    public final int weft$readBox() {
++        return (int) this.bb.minX + (int) this.bb.maxZ;
++    }
++
++    /** The same for an entity that stays where it is. */
++    public final int weft$readRestingParts() {
++        return (int) this.position.x + (int) this.deltaMovement.x + (int) this.bb.minX + (int) this.bb.maxZ + this.blockPosition.getX()
++            + (this.weft$surroundings == null ? 0 : this.weft$surroundings.weft$read());
++    }
++
++    public final int weft$readData() {
++        return this.entityData.weft$readItems();
++    }
++    // Weft end - read ahead
++    // Weft start - lazy activation
++    public int weft$activationTick = -1; // the last tick for which Activation has decided
++    public double weft$farUntil; // no player can have come into activation range before the clock of Activation shows this
++    public int weft$activator; // the player who was close enough the last time
++    // Weft end - lazy activation
++    public int weft$moves; // Weft - skip idle entities in the tracker; changes with the position
++    public boolean weft$dataDirty; // Weft - skip idle entities in the tracker; true if entityData.isDirty() is, so that nobody has to look there
+     // Marks an entity, that it was removed by a plugin via Entity#remove
+     // Main use case currently is for SPIGOT-7487, preventing dropping of leash when leash is removed
+     public boolean pluginRemoved = false;
+@@ -610,10 +_,12 @@
+     }
+ 
+     public boolean addTag(String tag) {
++        weft.area.Gate.changes(this, weft.area.Cause.TAG); // Weft - areas
+         return this.tags.add(tag); // Paper - fully limit tag size - replace set impl
+     }
+ 
+     public boolean removeTag(String tag) {
++        weft.area.Gate.changes(this, weft.area.Cause.TAG); // Weft - areas
+         return this.tags.remove(tag);
+     }
+ 
+@@ -722,6 +_,7 @@
+     }
+ 
+     public Pose getPose() {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_POSE, this.weft$pose); return this.weft$pose; } // Weft - data mirror
+         return this.entityData.get(DATA_POSE);
+     }
+ 
+@@ -829,6 +_,7 @@
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push("entityBaseTick");
+         if (firstTick && this instanceof net.minecraft.world.entity.NeutralMob neutralMob) neutralMob.tickInitialPersistentAnger(level); // Paper - Prevent entity loading causing async lookups
++        if (weft.entity.Rest.SWITCH.on()) this.weft$asksInBlockState = true; else // Weft - rest - most of the time it is the same again
+         this.inBlockState = null;
+         if (this.isPassenger() && this.getVehicle().isRemoved()) {
+             this.stopRiding();
+@@ -991,6 +_,8 @@
+     }
+ 
+     public void setRemainingFireTicks(int remainingFireTicks) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
++        if (remainingFireTicks != this.remainingFireTicks) this.weft$quiet = false; // Weft - carts and items at rest
+         this.remainingFireTicks = remainingFireTicks;
+     }
+ 
+@@ -1035,6 +_,13 @@
+ 
+     protected void checkSupportingBlock(boolean onGround, @Nullable Vec3 movement) {
+         if (onGround) {
++            // Weft start - standing
++            if (weft.entity.Standing.isStillSupported(this)) {
++                if (weft.Weft.VERIFY) weft.entity.Standing.verifySupport(this);
++                this.onGroundNoBlocks = false;
++                return;
++            }
++            // Weft end - standing
+             AABB boundingBox = this.getBoundingBox();
+             AABB aabb = new AABB(boundingBox.minX, boundingBox.minY - 1.0E-6, boundingBox.minZ, boundingBox.maxX, boundingBox.minY, boundingBox.maxZ);
+             Optional<BlockPos> optional = this.level.findSupportingBlock(this, aabb);
+@@ -1084,7 +_,87 @@
+     }
+     // Paper end - detailed watchdog information
+ 
++    // Weft start - rest
++    /** What has to be true for an entity to stay where it is, apart from the blocks and the movement. See weft.entity.Rest. */
++    public final boolean weft$isUnhindered() {
++        return this.vehicle == null && this.passengers.isEmpty() && this.fallDistance == 0.0F && this.stuckSpeedMultiplier == Vec3.ZERO
++            && !this.noPhysics && !this.isTemporarilyActive && this.moveDist <= this.nextStep;
++    }
++
++    /** The same for an item on the ground, see weft.entity.ItemRest. */
++    public final boolean weft$lies() {
++        return this.onGround && this.removalReason == null && this.vehicle == null && this.passengers.isEmpty() && this.fallDistance == 0.0F && this.stuckSpeedMultiplier == Vec3.ZERO && !this.noPhysics
++            && this.boardingCooldown == 0 && this.despawnTime < 0 && !this.isInPowderSnow && !this.wasInPowderSnow && !this.hasVisualFire && !this.firstTick;
++    }
++
++    // Weft start - bat turn - see weft.entity.BatTurn
++    /** After a turn of the original code: whether it has left everything as a turn in the air does, so that only a change from outside can make a difference. */
++    protected boolean weft$isSettled() {
++        return this.weft$isAfloat() && this.weft$isUndisturbed() && !this.firstTick && !this.isInPowderSnow && !this.wasInPowderSnow && this.weft$noFluids && !this.wasTouchingWater
++            && !this.wasEyeInWater && this.fluidOnEyes.isEmpty() && this.lastLavaContact == null && !this.weft$hasTraces && !this.wasOnFire
++            && this.despawnTime < 0 && this.remainingFireTicks == -this.getFireImmuneTicks()
++            && this.entityData.get(DATA_SHARED_FLAGS_ID) == 0 && this.getTicksFrozen() == 0 && this.getPose() == Pose.STANDING && this.type != EntityType.PLAYER;
++    }
++
++    /** What may have changed since without a change of the entity data. */
++    protected boolean weft$isUndisturbed() {
++        return this.weft$quiet && this.removalReason == null && this.vehicle == null && this.passengers.isEmpty() && this.stuckSpeedMultiplier == Vec3.ZERO && !this.noPhysics
++            && this.boardingCooldown == 0 && !this.hasVisualFire && this.invulnerableTime == 0 && !this.onGround && this.weft$airSupply == this.maxAirTicks;
++    }
++
++    /** Whether checkBelowWorld() does nothing. */
++    protected final boolean weft$isAboveVoid(final ServerLevel level) {
++        return level.getWorld().getEnvironment() != org.bukkit.World.Environment.NETHER && this.position.y >= level.getMinY() + Math.max(level.getWorld().getVoidDamageMinBuildHeightOffset(), 0.0);
++    }
++
++    /** What move() does with an entity in the air that nothing stops, apart from the position. The movement events come from processFlappingMovement(). */
++    protected final void weft$glide(final Vec3 movement) {
++        this.horizontalCollision = false;
++        this.minorHorizontalCollision = false;
++        this.moveDist += (float) (movement.horizontalDistance() * 0.6F);
++        this.flyDist += (float) (movement.length() * 0.6F);
++    }
++
++    /** The block at the feet before the movement was asked for in this turn. */
++    protected final void weft$setInBlockState(final BlockState state) {
++        this.inBlockState = state;
++        this.weft$asksInBlockState = false;
++    }
++    // Weft end - bat turn
++
++    protected final void weft$askInBlockState() {
++        this.weft$asksInBlockState = true;
++    }
++
++    /** What move() does with an entity that stays where it is. */
++    protected void weft$stay() {
++        this.wasOnFire = this.isOnFire();
++        this.horizontalCollision = this.minorHorizontalCollision = false;
++    }
++
++    /** What move() without a movement up or down leaves in these fields if no player controls the entity. */
++    public final boolean weft$isAfloat() {
++        return !this.onGround && !this.verticalCollision && !this.verticalCollisionBelow && !this.onGroundNoBlocks && this.mainSupportingBlockPos.isEmpty();
++    }
++
++    public final AABB weft$boxAtPosition() {
++        return this.makeBoundingBox();
++    }
++    // Weft end - rest
++
+     public void move(MoverType type, Vec3 movement) {
++        // Weft start - rest
++        if (type != MoverType.SELF) weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
++        if (type != MoverType.SELF) this.weft$quiet = false; // a piston or shulker box can change the collision flags and nothing else
++        final boolean weftStays = weft.entity.Rest.SWITCH.on() && weft.entity.Rest.staysInPlace(this, type, movement);
++        if (weftStays && !weft.Weft.VERIFY) {
++            ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot move an entity off-main");
++            this.weft$stay();
++            return;
++        }
++        final int weftPlace = this.weft$place;
++        final float weftMoveDist = this.moveDist;
++        // Weft end - rest
+         final Vec3 originalMovement = movement; // Paper - Expose pre-collision velocity
+         // Paper start - detailed watchdog information
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot move an entity off-main");
+@@ -1159,7 +_,7 @@
+             }
+ 
+             BlockPos onPosLegacy = this.getOnPosLegacy();
+-            BlockState blockState = this.level().getBlockState(onPosLegacy);
++            BlockState blockState = this.weft$blockState(onPosLegacy); // Weft - surroundings
+             if ((!this.level().isClientSide() || this.isControlledByLocalInstance()) && !this.isControlledByClient()) {
+                 this.checkFallDamage(vec3.y, this.onGround(), blockState, onPosLegacy);
+             }
+@@ -1220,6 +_,7 @@
+             } // Paper
+         }
+         // Paper end - detailed watchdog information
++        if (weftStays) weft.entity.Rest.verifyInPlace(this, weftPlace, weftMoveDist, originalMovement); // Weft - rest
+     }
+ 
+     private void applyMovementEmissionAndPlaySound(Entity.MovementEmission movementEmission, Vec3 movement, BlockPos pos, BlockState state) {
+@@ -1227,7 +_,7 @@
+         float f1 = (float)(movement.length() * 0.6F);
+         float f2 = (float)(movement.horizontalDistance() * 0.6F);
+         BlockPos onPos = this.getOnPos();
+-        BlockState blockState = this.level().getBlockState(onPos);
++        BlockState blockState = this.weft$blockState(onPos); // Weft - surroundings
+         boolean isStateClimbable = this.isStateClimbable(blockState);
+         this.moveDist += isStateClimbable ? f1 : f2;
+         this.flyDist += f1;
+@@ -1261,18 +_,26 @@
+ 
+     public void applyEffectsFromBlocks(Vec3 oldPosition, Vec3 position) {
+         if (this.isAffectedByBlocks()) {
+-            if (this.onGround()) {
++            if (this.onGround() && !(weft.entity.Rest.SWITCH.on() && weft.entity.Rest.isOnPlainGround(this))) { // Weft - rest - stepOn does nothing
+                 BlockPos onPosLegacy = this.getOnPosLegacy();
+-                BlockState blockState = this.level().getBlockState(onPosLegacy);
++                BlockState blockState = this.weft$blockState(onPosLegacy); // Weft - surroundings
+                 blockState.getBlock().stepOn(this.level(), onPosLegacy, blockState, this);
+             }
+ 
++            // Weft start - passive blocks
++            boolean flag = false;
++            if (!weft.entity.InsideBlocks.SWITCH.on() || !this.weft$classInfo.plainInside() || this.weft$hasTraces
++                || !weft.entity.InsideBlocks.isStillPassive(this, oldPosition, position) && !weft.entity.InsideBlocks.allPassive(this, oldPosition, position, this.makeBoundingBox(position))) {
++            this.weft$hasTraces = true;
++            // Weft end - passive blocks
+             this.movementThisTick.add(new Entity.Movement(oldPosition, position));
+             List<Entity.Movement> list = List.copyOf(this.movementThisTick);
+             this.movementThisTick.clear();
+             this.checkInsideBlocks(list, this.blocksInside);
+-            boolean flag = Iterables.any(this.blocksInside, state -> state.is(BlockTags.FIRE) || state.is(Blocks.LAVA));
++            flag = Iterables.any(this.blocksInside, state -> state.is(BlockTags.FIRE) || state.is(Blocks.LAVA)); // Weft - passive blocks
+             this.blocksInside.clear();
++            this.weft$hasTraces = !this.visitedBlocks.isEmpty(); // Weft - passive blocks
++            } // Weft - passive blocks
+             if (!flag && this.isAlive()) {
+                 if (this.remainingFireTicks <= 0) {
+                     this.setRemainingFireTicks(-this.getFireImmuneTicks());
+@@ -1294,6 +_,12 @@
+     }
+ 
+     private boolean isStateClimbable(BlockState state) {
++        // Weft start - surroundings
++        if (weft.entity.Surroundings.SWITCH.on() && weft.entity.Surroundings.isNotClimbable(state)) {
++            if (weft.Weft.VERIFY) weft.Verify.check("surroundings.climb", !state.is(BlockTags.CLIMBABLE) && !state.is(Blocks.POWDER_SNOW), state::toString);
++            return false;
++        }
++        // Weft end - surroundings
+         return state.is(BlockTags.CLIMBABLE) || state.is(Blocks.POWDER_SNOW);
+     }
+ 
+@@ -1357,12 +_,13 @@
+     }
+ 
+     protected BlockPos getOnPos(float yOffset) {
+-        if (this.mainSupportingBlockPos.isPresent() && this.level().getChunkIfLoadedImmediately(this.mainSupportingBlockPos.get()) != null) { // Paper - ensure no loads
++        if (this.mainSupportingBlockPos.isPresent() && (weft.entity.Surroundings.SWITCH.on() && weft.entity.Surroundings.isLoaded(this, this.mainSupportingBlockPos.get()) || this.level().getChunkIfLoadedImmediately(this.mainSupportingBlockPos.get()) != null)) { // Paper - ensure no loads // Weft - surroundings
+             BlockPos blockPos = this.mainSupportingBlockPos.get();
+             if (!(yOffset > 1.0E-5F)) {
+                 return blockPos;
+             } else {
+-                BlockState blockState = this.level().getBlockState(blockPos);
++                if (blockPos.getY() == Mth.floor(this.position.y - yOffset) && weft.entity.Standing.SWITCH.on()) return blockPos; // Weft - standing - the block does not matter, both ways give this position
++                BlockState blockState = this.weft$blockState(blockPos); // Weft - surroundings
+                 return (!(yOffset <= 0.5) || !blockState.is(BlockTags.FENCES))
+                         && !blockState.is(BlockTags.WALLS)
+                         && !(blockState.getBlock() instanceof FenceGateBlock)
+@@ -1378,16 +_,16 @@
+     }
+ 
+     protected float getBlockJumpFactor() {
+-        float jumpFactor = this.level().getBlockState(this.blockPosition()).getBlock().getJumpFactor();
+-        float jumpFactor1 = this.level().getBlockState(this.getBlockPosBelowThatAffectsMyMovement()).getBlock().getJumpFactor();
++        float jumpFactor = this.weft$blockState(this.blockPosition()).getBlock().getJumpFactor(); // Weft - surroundings
++        float jumpFactor1 = this.weft$blockState(this.getBlockPosBelowThatAffectsMyMovement()).getBlock().getJumpFactor(); // Weft - surroundings
+         return jumpFactor == 1.0 ? jumpFactor1 : jumpFactor;
+     }
+ 
+     protected float getBlockSpeedFactor() {
+-        BlockState blockState = this.level().getBlockState(this.blockPosition());
++        BlockState blockState = this.weft$blockState(this.blockPosition()); // Weft - surroundings
+         float speedFactor = blockState.getBlock().getSpeedFactor();
+         if (!blockState.is(Blocks.WATER) && !blockState.is(Blocks.BUBBLE_COLUMN)) {
+-            return speedFactor == 1.0 ? this.level().getBlockState(this.getBlockPosBelowThatAffectsMyMovement()).getBlock().getSpeedFactor() : speedFactor;
++            return speedFactor == 1.0 ? this.weft$blockState(this.getBlockPosBelowThatAffectsMyMovement()).getBlock().getSpeedFactor() : speedFactor; // Weft - surroundings
+         } else {
+             return speedFactor;
+         }
+@@ -1439,11 +_,14 @@
+             return movement;
+         }
+ 
++        // Weft start - standing
++        final boolean weftStands = xZero & zZero && weft.entity.Standing.SWITCH.on() && this.weft$classInfo.serverClass() && weft.entity.Standing.stopsFall(this, movement.y);
++        if (weftStands && !weft.Weft.VERIFY) {
++            return new Vec3(movement.x, 0.0, movement.z);
++        }
++        // Weft end - standing
+         final AABB currentBox = this.getBoundingBox();
+ 
+-        final List<VoxelShape> potentialCollisionsVoxel = new ArrayList<>();
+-        final List<AABB> potentialCollisionsBB = new ArrayList<>();
+-
+         final AABB initialCollisionBox;
+         if (xZero & zZero) {
+             // note: xZero & zZero -> collision on x/z == 0 -> no step height calculation
+@@ -1454,18 +_,38 @@
+             initialCollisionBox = currentBox.expandTowards(movement);
+         }
+ 
++        // Weft start - crowd
++        final boolean weftFree = weft.entity.Crowd.hasNoObstacle(this, initialCollisionBox);
++        Vec3 weftSimple = weftFree && weft.entity.Surroundings.SWITCH.on()
++            ? weft.entity.Surroundings.collide(this, currentBox, movement, initialCollisionBox) : null;
++        if (weftSimple != null && !weft.Weft.VERIFY) {
++            return weftSimple;
++        }
++        // Weft end - crowd
++        final List<VoxelShape> potentialCollisionsVoxel = new ArrayList<>();
++        final List<AABB> potentialCollisionsBB = new ArrayList<>();
+         final List<AABB> entityAABBs = new ArrayList<>();
++        if (!weftFree || weft.Weft.VERIFY) // Weft - crowd
+         ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getEntityHardCollisions(
+             this.level, (Entity)(Object)this, initialCollisionBox, entityAABBs, 0, null
+         );
++        // Weft start - surroundings
++        if (weftFree && weft.Weft.VERIFY) weft.Verify.check("crowd.obstacle", entityAABBs.isEmpty(), this::toString);
++        if (!weftFree && entityAABBs.isEmpty() && weft.entity.Surroundings.SWITCH.on()) {
++            weftSimple = weft.entity.Surroundings.collide(this, currentBox, movement, initialCollisionBox);
++            if (weftSimple != null && !weft.Weft.VERIFY) {
++                return weftSimple;
++            }
++        }
++        // Weft end - surroundings
+ 
+-        ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getCollisionsForBlocksOrWorldBorder(
+-            this.level, (Entity)(Object)this, initialCollisionBox, potentialCollisionsVoxel, potentialCollisionsBB,
+-            ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER, null
+-        );
++        weft.entity.Surroundings.getCollisions(this, initialCollisionBox, potentialCollisionsVoxel, potentialCollisionsBB); // Weft - surroundings
+         potentialCollisionsBB.addAll(entityAABBs);
+         final Vec3 collided = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.performCollisions(movement, currentBox, potentialCollisionsVoxel, potentialCollisionsBB);
+ 
++        if (weftStands) weft.Verify.check("standing.fall", collided.equals(new Vec3(movement.x, 0.0, movement.z)), this::toString); // Weft - standing
++        if (weftSimple != null) weft.Verify.check("surroundings.collide", collided.equals(weftSimple), () -> this + " " + movement + " " + collided); // Weft - surroundings
++
+         final boolean collidedX = collided.x != movement.x;
+         final boolean collidedY = collided.y != movement.y;
+         final boolean collidedZ = collided.z != movement.z;
+@@ -1487,10 +_,7 @@
+         final List<VoxelShape> stepVoxels = new ArrayList<>();
+         final List<AABB> stepAABBs = entityAABBs;
+ 
+-        ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getCollisionsForBlocksOrWorldBorder(
+-            this.level, (Entity)(Object)this, stepRetrievalBox, stepVoxels, stepAABBs,
+-            ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER, null
+-        );
++        weft.entity.Surroundings.getCollisions(this, stepRetrievalBox, stepVoxels, stepAABBs); // Weft - surroundings
+ 
+         for (final float step : calculateStepHeights(collidedYBox, stepVoxels, stepAABBs, (float)stepHeight, (float)collided.y)) {
+             final Vec3 stepResult = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.performCollisions(new Vec3(movement.x, (double)step, movement.z), collidedYBox, stepVoxels, stepAABBs);
+@@ -1614,6 +_,7 @@
+ 
+     public void recordMovementThroughBlocks(Vec3 oldPosition, Vec3 position) {
+         this.movementThisTick.add(new Entity.Movement(oldPosition, position));
++        this.weft$hasTraces = true; // Weft - passive blocks
+     }
+ 
+     private void checkInsideBlocks(List<Entity.Movement> movements, Set<BlockState> blocksInside) {
+@@ -1767,6 +_,7 @@
+     }
+ 
+     public boolean isNoGravity() {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_NO_GRAVITY, this.weft$noGravity); return this.weft$noGravity; } // Weft - data mirror
+         return this.entityData.get(DATA_NO_GRAVITY);
+     }
+ 
+@@ -1889,13 +_,104 @@
+     }
+ 
+     protected boolean updateInWaterStateAndDoFluidPushing() {
++        if (weft.entity.Surroundings.SWITCH.on() && this.vehicle == null) return this.weft$updateFluids(); // Weft - surroundings
++        weft.entity.Surroundings.forget(this); // Weft - surroundings
++        this.weft$noFluids = this.weft$noLava = false; // Weft - surroundings
+         this.fluidHeight.clear();
++        // Weft start - fluid mask
++        if (this.weft$updateDry()) {
++            this.fluidHeight.put(FluidTags.LAVA, 0.0);
++            return this.isInWater();
++        }
++        // Weft end - fluid mask
+         this.updateInWaterStateAndDoWaterCurrentPushing();
+         double d = this.level().dimensionType().ultraWarm() ? 0.007 : 0.0023333333333333335;
+         boolean flag = this.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, d);
+         return this.isInWater() || flag;
+     }
+ 
++    // Weft start - surroundings
++    /** updateInWaterStateAndDoFluidPushing() without a vehicle, and without a search if the entity or the water around it stands still. */
++    private boolean weft$updateFluids() {
++        final int known = weft.entity.Fluids.known(this);
++        if (known >= 0 && !weft.Weft.VERIFY) {
++            this.weft$setInWater(known == 1);
++            return this.isInWater();
++        }
++        final Object2DoubleMap<TagKey<Fluid>> last = known >= 0 ? new Object2DoubleArrayMap<>(this.fluidHeight) : null;
++        if (weft.entity.Fluids.SWITCH.on() && weft.entity.Fluids.isDry(this)) {
++            if (!this.weft$noFluids) {
++                this.fluidHeight.clear();
++                this.fluidHeight.put(FluidTags.WATER, 0.0);
++                this.fluidHeight.put(FluidTags.LAVA, 0.0);
++                this.weft$noFluids = this.weft$noLava = true;
++            }
++            this.wasTouchingWater = false;
++            weft.entity.Fluids.rememberDry(this);
++            if (last != null) weft.Verify.check("fluid.known", known == 0 && last.equals(this.fluidHeight), this::toString);
++            return false;
++        }
++        final int observed = weft.entity.Fluids.observe(this);
++        final Vec3 movement = this.getDeltaMovement();
++        boolean lava = false;
++        this.weft$noFluids = false;
++        final double water = weft.entity.Fluids.stillWater(this);
++        if (this.fluidHeight.size() != 2 || Double.isNaN(water) || weft.Weft.VERIFY) {
++            this.fluidHeight.clear(); // otherwise both values are replaced
++        }
++        if (!Double.isNaN(water) && !weft.Weft.VERIFY) {
++            this.fluidHeight.put(FluidTags.WATER, Math.max(water, 0.0));
++            this.fluidHeight.put(FluidTags.LAVA, 0.0);
++            this.weft$setInWater(water >= 0.0);
++        } else {
++            this.updateInWaterStateAndDoWaterCurrentPushing();
++            lava = this.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, this.level().dimensionType().ultraWarm() ? 0.007 : 0.0023333333333333335);
++            if (!Double.isNaN(water)) {
++                weft.Verify.check("fluid.still", !lava && movement == this.getDeltaMovement() && this.fluidHeight.getDouble(FluidTags.WATER) == Math.max(water, 0.0)
++                    && this.isInWater() == water >= 0.0, () -> this + " " + water + " " + this.fluidHeight);
++            }
++        }
++        this.weft$noLava = this.weft$classInfo.serverClass() && this.fluidHeight.getDouble(FluidTags.LAVA) == 0.0;
++        if (!lava && movement == this.getDeltaMovement()) {
++            weft.entity.Fluids.remember(this, observed);
++        }
++        if (last != null) {
++            weft.Verify.check("fluid.known", last.equals(this.fluidHeight) && !lava && movement == this.getDeltaMovement() && this.isInWater() == (known == 1), this::toString);
++        }
++        return this.isInWater() || lava;
++    }
++
++    private void weft$setInWater(boolean inWater) {
++        if (inWater) {
++            if (!this.wasTouchingWater && !this.firstTick) {
++                this.doWaterSplashEffect();
++            }
++
++            this.resetFallDistance();
++            this.wasTouchingWater = true;
++            this.clearFire();
++        } else {
++            this.wasTouchingWater = false;
++        }
++    }
++    // Weft end - surroundings
++
++    // Weft start - fluid mask
++    /** Does what updateInWaterStateAndDoWaterCurrentPushing() does if there is no fluid around, otherwise nothing and returns false. */
++    final boolean weft$updateDry() {
++        if (!weft.entity.Fluids.SWITCH.on() || !weft.entity.Fluids.isDry(this)) {
++            return false;
++        }
++        if (this.weft$noFluids) {
++            if (weft.Weft.VERIFY) weft.Verify.check("fluid.none", this.fluidHeight.size() == 2 && this.fluidHeight.getDouble(FluidTags.WATER) == 0.0 && this.fluidHeight.getDouble(FluidTags.LAVA) == 0.0, this::toString);
++        } else if (!(this.getVehicle() instanceof AbstractBoat abstractBoat && !abstractBoat.isUnderWater())) {
++            this.fluidHeight.put(FluidTags.WATER, 0.0);
++        }
++        this.wasTouchingWater = false;
++        return true;
++    }
++    // Weft end - fluid mask
++
+     void updateInWaterStateAndDoWaterCurrentPushing() {
+         if (this.getVehicle() instanceof AbstractBoat abstractBoat && !abstractBoat.isUnderWater()) {
+             this.wasTouchingWater = false;
+@@ -1914,6 +_,13 @@
+ 
+     private void updateFluidOnEyes() {
+         this.wasEyeInWater = this.isEyeInFluid(FluidTags.WATER);
++        // Weft start - surroundings
++        if (weft.entity.Surroundings.SWITCH.on() && this.vehicle == null) {
++            if (weft.entity.Fluids.updateEyes(this, this.fluidOnEyes)) this.weft$eyesInWater = this.fluidOnEyes.contains(FluidTags.WATER);
++            return;
++        }
++        weft.entity.Surroundings.forget(this);
++        // Weft end - surroundings
+         this.fluidOnEyes.clear();
+         double eyeY = this.getEyeY();
+         if (!(
+@@ -1929,6 +_,7 @@
+                 fluidState.getTags().forEach(this.fluidOnEyes::add);
+             }
+         }
++        this.weft$eyesInWater = this.fluidOnEyes.contains(FluidTags.WATER); // Weft - surroundings
+     }
+ 
+     protected void doWaterSplashEffect() {
+@@ -1972,11 +_,11 @@
+ 
+     @Deprecated
+     protected BlockState getBlockStateOnLegacy() {
+-        return this.level().getBlockState(this.getOnPosLegacy());
++        return this.weft$blockState(this.getOnPosLegacy()); // Weft - surroundings
+     }
+ 
+     public BlockState getBlockStateOn() {
+-        return this.level().getBlockState(this.getOnPos());
++        return this.weft$blockState(this.getOnPos()); // Weft - surroundings
+     }
+ 
+     public boolean canSpawnSprintParticle() {
+@@ -2007,10 +_,22 @@
+     }
+ 
+     public boolean isEyeInFluid(TagKey<Fluid> fluidTag) {
++        // Weft start - surroundings
++        if (fluidTag == FluidTags.WATER && weft.entity.Surroundings.SWITCH.on()) {
++            if (weft.Weft.VERIFY) weft.Verify.check("fluid.eyeswater", this.weft$eyesInWater == this.fluidOnEyes.contains(fluidTag), this::toString);
++            return this.weft$eyesInWater;
++        }
++        // Weft end - surroundings
+         return this.fluidOnEyes.contains(fluidTag);
+     }
+ 
+     public boolean isInLava() {
++        // Weft start - surroundings
++        if (this.weft$noLava && weft.entity.Surroundings.SWITCH.on()) {
++            if (weft.Weft.VERIFY) weft.Verify.check("fluid.lava", this.fluidHeight.getDouble(FluidTags.LAVA) == 0.0, this::toString);
++            return false;
++        }
++        // Weft end - surroundings
+         return !this.firstTick && this.fluidHeight.getDouble(FluidTags.LAVA) > 0.0;
+     }
+ 
+@@ -2033,6 +_,7 @@
+ 
+     @Deprecated
+     public float getLightLevelDependentMagicValue() {
++        if (weft.entity.EntityLight.SWITCH.on() && this.level() instanceof ServerLevel serverLevel) return weft.entity.EntityLight.magicValue(serverLevel, this); // Weft - entity light
+         return this.level().hasChunkAt(this.getBlockX(), this.getBlockZ())
+             ? this.level().getLightLevelDependentMagicValue(BlockPos.containing(this.getX(), this.getEyeY(), this.getZ()))
+             : 0.0F;
+@@ -2210,6 +_,7 @@
+     }
+ 
+     protected void markHurt() {
++        weft.area.Gate.writes(this, weft.area.Cause.DAMAGE); // Weft - areas
+         this.hurtMarked = true;
+     }
+ 
+@@ -2671,6 +_,7 @@
+                 freezeLocked = compound.getBoolean("Paper.FreezeLock");
+             }
+             // Paper end
++            if (this instanceof Mob mob) weft.spawn.MobLedger.changed(mob); // Weft - mob ledger
+         } catch (Throwable var17) {
+             CrashReport crashReport = CrashReport.forThrowable(var17, "Loading entity NBT");
+             CrashReportCategory crashReportCategory = crashReport.addCategory("Entity being loaded");
+@@ -2811,6 +_,7 @@
+         if (this.noPhysics) {
+             return false;
+         }
++        if (weft.entity.Surroundings.SWITCH.on() && weft.entity.Surroundings.isOutsideWalls(this)) return false; // Weft - surroundings
+ 
+         final double reducedWith = (double)(this.dimensions.width() * 0.8F);
+         final AABB boundingBox = AABB.ofSize(this.getEyePosition(), reducedWith, 1.0E-6D, reducedWith);
+@@ -3021,6 +_,8 @@
+     }
+ 
+     public boolean startRiding(Entity vehicle, boolean force) {
++        weft.area.Gate.changes(vehicle, weft.area.Cause.RIDING); // Weft - areas
++        weft.area.Gate.changes(this, weft.area.Cause.RIDING); // Weft - areas
+         if (vehicle == this.vehicle || vehicle.level != this.level) { // Paper - Ensure entity passenger world matches ridden entity (bad plugins)
+             return false;
+         } else if (!vehicle.couldAcceptPassenger()) {
+@@ -3062,6 +_,7 @@
+ 
+                 this.setPose(Pose.STANDING);
+                 this.vehicle = vehicle;
++                if (this instanceof Mob mob) weft.spawn.MobLedger.changed(mob); // Weft - mob ledger
+                 this.vehicle.addPassenger(this);
+                 vehicle.getIndirectPassengersStream()
+                     .filter(entity1 -> entity1 instanceof ServerPlayer)
+@@ -3090,9 +_,12 @@
+     public void removeVehicle(boolean suppressCancellation) {
+         // Paper end - Force entity dismount during teleportation
+         if (this.vehicle != null) {
++            weft.area.Gate.changes(this, weft.area.Cause.RIDING); // Weft - areas
++            weft.area.Gate.changes(this.vehicle, weft.area.Cause.RIDING); // Weft - areas
+             Entity entity = this.vehicle;
+             this.vehicle = null;
+             if (!entity.removePassenger(this, suppressCancellation)) this.vehicle = entity; // CraftBukkit // Paper - Force entity dismount during teleportation
++            if (this instanceof Mob mob) weft.spawn.MobLedger.changed(mob); // Weft - mob ledger
+         }
+     }
+ 
+@@ -3259,6 +_,7 @@
+         if (this.level() instanceof ServerLevel serverLevel) {
+             this.processPortalCooldown();
+             if (this.portalProcess != null) {
++                weft.area.Gate.outside(weft.area.Cause.TELEPORT); // Weft - areas
+                 if (this.portalProcess.processPortalTeleportation(serverLevel, this, this.canUsePortal(false))) {
+                     ProfilerFiller profilerFiller = Profiler.get();
+                     profilerFiller.push("portal");
+@@ -3442,10 +_,12 @@
+     }
+ 
+     public boolean getSharedFlag(int flag) {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_SHARED_FLAGS_ID, this.weft$sharedFlags); return (this.weft$sharedFlags & 1 << flag) != 0; } // Weft - data mirror
+         return (this.entityData.get(DATA_SHARED_FLAGS_ID) & 1 << flag) != 0;
+     }
+ 
+     public void setSharedFlag(int flag, boolean set) {
++        if (weft.entity.DataMirror.SWITCH.on() && (this.weft$sharedFlags & 1 << flag) != 0 == set) return; // Weft - data mirror - nothing is sent for the same value
+         byte b = this.entityData.get(DATA_SHARED_FLAGS_ID);
+         if (set) {
+             this.entityData.set(DATA_SHARED_FLAGS_ID, (byte)(b | 1 << flag));
+@@ -3459,10 +_,12 @@
+     }
+ 
+     public int getAirSupply() {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_AIR_SUPPLY_ID, this.weft$airSupply); return this.weft$airSupply; } // Weft - data mirror
+         return this.entityData.get(DATA_AIR_SUPPLY_ID);
+     }
+ 
+     public void setAirSupply(int air) {
++        if (weft.entity.DataMirror.SWITCH.on() && org.bukkit.event.entity.EntityAirChangeEvent.getHandlerList().getRegisteredListeners().length == 0) { if (this.weft$airSupply != air) this.entityData.set(Entity.DATA_AIR_SUPPLY_ID, air); return; } // Weft - data mirror - squids and fish set the same value in every tick
+         // CraftBukkit start
+         org.bukkit.event.entity.EntityAirChangeEvent event = new org.bukkit.event.entity.EntityAirChangeEvent(this.getBukkitEntity(), air);
+         // Suppress during worldgen
+@@ -3478,10 +_,12 @@
+     }
+ 
+     public int getTicksFrozen() {
++        if (weft.entity.DataMirror.SWITCH.on()) { if (weft.Weft.VERIFY) weft.entity.DataMirror.verify(this.entityData, DATA_TICKS_FROZEN, this.weft$ticksFrozen); return this.weft$ticksFrozen; } // Weft - data mirror
+         return this.entityData.get(DATA_TICKS_FROZEN);
+     }
+ 
+     public void setTicksFrozen(int ticksFrozen) {
++        if (weft.entity.DataMirror.SWITCH.on() && this.weft$ticksFrozen == ticksFrozen) return; // Weft - data mirror
+         this.entityData.set(DATA_TICKS_FROZEN, ticksFrozen);
+     }
+ 
+@@ -3725,6 +_,7 @@
+ 
+     @Nullable
+     public Entity teleport(TeleportTransition teleportTransition) {
++        weft.area.Gate.changes(this, weft.area.Cause.TELEPORT); // Weft - areas
+         // Paper start - Fix item duplication and teleport issues
+         if ((!this.isAlive() || !this.valid) && (teleportTransition.newLevel() != this.level)) {
+             LOGGER.warn("Illegal Entity Teleport " + this + " to " + teleportTransition.newLevel() + ":" + teleportTransition.position(), new Throwable());
+@@ -4117,6 +_,7 @@
+         EntityDimensions dimensions = this.getDimensions(pose);
+         this.dimensions = dimensions;
+         this.eyeHeight = dimensions.eyeHeight();
++        ++this.weft$place; // Weft - surroundings
+     }
+ 
+     public void refreshDimensions() {
+@@ -4125,6 +_,7 @@
+         EntityDimensions dimensions = this.getDimensions(pose);
+         this.dimensions = dimensions;
+         this.eyeHeight = dimensions.eyeHeight();
++        ++this.weft$place; // Weft - surroundings
+         this.reapplyPosition();
+         boolean flag = dimensions.width() <= 4.0F && dimensions.height() <= 4.0F;
+         if (!this.level.isClientSide
+@@ -4201,8 +_,19 @@
+         len = bb.maxZ - bb.minZ;
+         if (len < 0) maxZ = minZ;
+         if (len > 64) maxZ = minZ + 64.0;
++        // Weft start - surroundings - most calls come from a movement by nothing
++        final AABB last = this.bb;
++        if (last.minX == minX && last.minY == minY && last.minZ == minZ && last.maxX == maxX && last.maxY == maxY && last.maxZ == maxZ && weft.entity.Surroundings.SWITCH.on()) {
++            return;
++        }
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
++        if (this.weft$activationTick != MinecraftServer.currentTick && this.valid && this.level instanceof ServerLevel weftLevel) weftLevel.weft$activation.decide(this); // Weft - lazy activation
++        this.weft$farUntil -= Math.max(Math.max(Math.abs(minX - last.minX), Math.abs(maxX - last.maxX)), Math.max(Math.abs(minZ - last.minZ), Math.abs(maxZ - last.maxZ))) + 0x1p-16; // Weft - lazy activation - and more than the rounding can take away
++        ++this.weft$place;
++        // Weft end - surroundings
+         this.bb = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+         // CraftBukkit end
++        if (this.weft$crowd != null) this.weft$crowd.moved(this, this.bb); // Weft - crowd
+     }
+ 
+     public final float getEyeHeight(Pose pose) {
+@@ -4502,6 +_,7 @@
+         final int maxBlockY = Math.min((ca.spottedleaf.moonrise.common.util.WorldUtil.getMaxSection(world) << 4) | 15, Mth.ceil(boundingBox.maxY) - 1);
+         final int maxBlockZ = Mth.ceil(boundingBox.maxZ) - 1;
+ 
++        this.weft$noFluids = this.weft$noLava = false; // Weft - surroundings
+         final boolean isPushable = this.isPushedByFluid();
+         final BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
+ 
+@@ -4664,8 +_,12 @@
+     }
+ 
+     public BlockState getInBlockState() {
+-        if (this.inBlockState == null) {
+-            this.inBlockState = this.level().getBlockState(this.blockPosition());
++        if (this.inBlockState == null || this.weft$asksInBlockState) { // Weft - rest
++            // Weft start - surroundings, rest - a reference that does not change is not written, that would be work for the garbage collector
++            final BlockState state = this.weft$blockState(this.blockPosition());
++            if (state != this.inBlockState) this.inBlockState = state;
++            this.weft$asksInBlockState = false;
++            // Weft end - surroundings, rest
+         }
+ 
+         return this.inBlockState;
+@@ -4680,6 +_,7 @@
+     }
+ 
+     public void setDeltaMovement(Vec3 deltaMovement) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         synchronized (this.posLock) { // Paper - detailed watchdog information
+         this.deltaMovement = deltaMovement;
+         } // Paper - detailed watchdog information
+@@ -4787,10 +_,15 @@
+             }
+         }
+         // Paper end - Fix MC-4
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - whoever moves it
++        this.weft$way += Math.abs(x - this.position.x) + Math.abs(y - this.position.y) + Math.abs(z - this.position.z) + 0x1p-24; // Weft - distance clock - the last term is more than the rounding
+         if (this.position.x != x || this.position.y != y || this.position.z != z) {
+             synchronized (this.posLock) { // Paper - detailed watchdog information
+             this.position = new Vec3(x, y, z);
+             } // Paper - detailed watchdog information
++            ++this.weft$place; // Weft - surroundings
++            ++this.weft$moves; // Weft - skip idle entities in the tracker
++            if (this.weft$playerSlot != null) this.weft$playerSlot.moved(x, y, z); // Weft - player index
+             int floor = Mth.floor(x);
+             int floor1 = Mth.floor(y);
+             int floor2 = Mth.floor(z);
+@@ -4903,6 +_,7 @@
+ 
+     @Override
+     public final void setRemoved(Entity.RemovalReason removalReason, org.bukkit.event.entity.EntityRemoveEvent.Cause cause) {
++        weft.area.Gate.changes(this, weft.area.Cause.REMOVAL); // Weft - areas
+         // Paper start - rewrite chunk system
+         if (!((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this.level).moonrise$getEntityLookup().canRemoveEntity((Entity)(Object)this)) {
+             LOGGER.warn("Entity " + this + " is currently prevented from being removed from the world since it is processing section status updates", new Throwable());
+@@ -4971,8 +_,18 @@
+     }
+ 
+     public void setLevel(Level level) {
++        if (this instanceof Mob mob) mob.weft$forgetPlayers(); // Weft - distance clock - every level has its own
+         this.level = level;
+-    }
++        this.weft$surroundings = null; // Weft - surroundings
++    }
++
++    // Weft start - surroundings
++    /** The same as {@code level().getBlockState(pos)}, faster for the blocks close to this entity. */
++    public final BlockState weft$blockState(BlockPos pos) {
++        final BlockState state = weft.entity.Surroundings.SWITCH.on() ? weft.entity.Surroundings.state(this, pos.getX(), pos.getY(), pos.getZ()) : null;
++        return state != null ? state : this.level().getBlockState(pos);
++    }
++    // Weft end - surroundings
+ 
+     public DamageSources damageSources() {
+         return this.level().damageSources();
+@@ -5071,6 +_,7 @@
+ 
+     // Paper start - Expose entity id counter
+     public static int nextEntityId() {
++        weft.area.Gate.outside(weft.area.Cause.NEW_ENTITY); // Weft - areas - ids are given out in the order of the turns
+         return ENTITY_COUNTER.incrementAndGet();
+     }
+ 

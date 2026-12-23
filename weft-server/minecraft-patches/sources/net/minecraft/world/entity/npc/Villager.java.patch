@@ -1,0 +1,43 @@
+--- a/net/minecraft/world/entity/npc/Villager.java
++++ b/net/minecraft/world/entity/npc/Villager.java
+@@ -745,6 +_,7 @@
+     }
+ 
+     public void eatAndDigestFood() {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - both parents eat in the turn of one
+         this.eatUntilFull();
+         this.digestFood(12);
+     }
+@@ -910,6 +_,8 @@
+     public void gossip(ServerLevel serverLevel, Villager target, long gameTime) {
+         if ((gameTime < this.lastGossipTime || gameTime >= this.lastGossipTime + 1200L)
+             && (gameTime < target.lastGossipTime || gameTime >= target.lastGossipTime + 1200L)) {
++            weft.area.Gate.changes(this, weft.area.Cause.GOSSIP); // Weft - areas
++            weft.area.Gate.changes(target, weft.area.Cause.GOSSIP); // Weft - areas
+             this.gossips.transferFrom(target.gossips, this.random, 10);
+             this.lastGossipTime = gameTime;
+             target.lastGossipTime = gameTime;
+@@ -922,6 +_,7 @@
+         if (this.lastGossipDecayTime == 0L) {
+             this.lastGossipDecayTime = gameTime;
+         } else if (gameTime >= this.lastGossipDecayTime + 24000L) {
++            weft.area.Gate.changes(this, weft.area.Cause.GOSSIP); // Weft - areas
+             this.gossips.decay();
+             this.lastGossipDecayTime = gameTime;
+         }
+@@ -959,6 +_,7 @@
+ 
+     @Override
+     public void onReputationEventFrom(ReputationEventType type, Entity target) {
++        weft.area.Gate.changes(this, weft.area.Cause.GOSSIP); // Weft - areas
+         if (type == ReputationEventType.ZOMBIE_VILLAGER_CURED) {
+             this.gossips.add(target.getUUID(), GossipType.MAJOR_POSITIVE, 20);
+             this.gossips.add(target.getUUID(), GossipType.MINOR_POSITIVE, 25);
+@@ -990,6 +_,7 @@
+     }
+ 
+     public void setGossips(Tag gossip) {
++        weft.area.Gate.changes(this, weft.area.Cause.GOSSIP); // Weft - areas
+         this.gossips.update(new Dynamic<>(NbtOps.INSTANCE, gossip));
+     }
+ 

@@ -1,0 +1,47 @@
+--- a/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
+@@ -71,6 +_,7 @@
+     private net.minecraft.server.level.ServerPlayer player; // CraftBukkit
+     public boolean iKnowThisMayNotBeTheBestIdeaButPleaseDisableUsernameValidation = false; // Paper - username validation overriding
+     private int velocityLoginMessageId = -1; // Paper - Add Velocity IP Forwarding Support
++    public long weft$readySince; // Weft - join queue
+ 
+     public ServerLoginPacketListenerImpl(MinecraftServer server, Connection connection, boolean transferred) {
+         this.server = server;
+@@ -112,7 +_,9 @@
+ 
+         if (this.state == ServerLoginPacketListenerImpl.State.VERIFYING) {
+             if (this.connection.isConnected()) { // Paper - prevent logins to be processed even though disconnect was called
++            final long weftStart = System.nanoTime(); // Weft - join queue
+             this.verifyLoginAndFinishConnectionSetup(Objects.requireNonNull(this.authenticatedProfile));
++            weft.net.JoinQueue.loginDone(weftStart); // Weft - join queue
+             } // Paper - prevent logins to be processed even though disconnect was called
+         }
+ 
+@@ -219,6 +_,7 @@
+ 
+     void startClientVerification(GameProfile authenticatedProfile) {
+         this.authenticatedProfile = authenticatedProfile;
++        this.weft$readySince = System.nanoTime(); // Weft - join queue - before the state, which the main thread reads
+         this.state = ServerLoginPacketListenerImpl.State.VERIFYING;
+     }
+ 
+@@ -441,6 +_,10 @@
+     public void handleLoginAcknowledgement(ServerboundLoginAcknowledgedPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.server); // CraftBukkit
+         Validate.validState(this.state == ServerLoginPacketListenerImpl.State.PROTOCOL_SWITCHING, "Unexpected login acknowledgement packet");
++        // Weft start - one wait per protocol change
++        final io.netty.channel.ChannelFuture weftOutbound = Connection.weft$ONE_WAIT.on() ? this.connection.weft$setupOutboundProtocolLater(ConfigurationProtocols.CLIENTBOUND) : null;
++        if (weftOutbound == null)
++        // Weft end - one wait per protocol change
+         this.connection.setupOutboundProtocol(ConfigurationProtocols.CLIENTBOUND);
+         CommonListenerCookie commonListenerCookie = CommonListenerCookie.createInitial(Objects.requireNonNull(this.authenticatedProfile), this.transferred);
+         ServerConfigurationPacketListenerImpl serverConfigurationPacketListenerImpl = new ServerConfigurationPacketListenerImpl(
+@@ -448,6 +_,7 @@
+         );
+ 
+         this.connection.setupInboundProtocol(ConfigurationProtocols.SERVERBOUND, serverConfigurationPacketListenerImpl);
++        if (weftOutbound != null) Connection.weft$await(weftOutbound); // Weft - one wait per protocol change - done, the event loop did it before the inbound side
+         serverConfigurationPacketListenerImpl.startConfiguration();
+         this.state = ServerLoginPacketListenerImpl.State.ACCEPTED;
+     }

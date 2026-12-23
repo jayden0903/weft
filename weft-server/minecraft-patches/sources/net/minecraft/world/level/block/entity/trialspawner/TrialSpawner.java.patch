@@ -1,0 +1,31 @@
+--- a/net/minecraft/world/level/block/entity/trialspawner/TrialSpawner.java
++++ b/net/minecraft/world/level/block/entity/trialspawner/TrialSpawner.java
+@@ -306,6 +_,28 @@
+         }
+     }
+ 
++    // Weft start - read ahead
++    public final int weft$read() {
++        return this.data.currentMobs == null ? 1 : 0;
++    }
++    // Weft end - read ahead
++    // Weft start - skip idle block entities
++    /** Whether {@link #tickServer} would do nothing: no mobs or players to look after, no search for players due, and the state stays. */
++    public final boolean weft$isIdle(final ServerLevel level, final BlockPos pos, final boolean isOminous) {
++        final TrialSpawnerData data = this.data;
++        if (this.isOminous != isOminous || !data.currentMobs.isEmpty() || !data.detectedPlayers.isEmpty()
++            || (pos.asLong() + level.getGameTime()) % 20L == 0L) {
++            return false;
++        }
++        return switch (this.getState()) {
++            case WAITING_FOR_PLAYERS -> data.nextSpawnData.isPresent() && this.canSpawnInLevel(level)
++                && (data.nextSpawnData.get().getEntityToSpawn().contains("id", 8) || !this.getConfig().spawnPotentialsDefinition().isEmpty());
++            case COOLDOWN -> !data.isCooldownFinished(level);
++            default -> false;
++        };
++    }
++    // Weft end - skip idle block entities
++
+     public void tickServer(ServerLevel level, BlockPos pos, boolean isOminous) {
+         this.isOminous = isOminous;
+         TrialSpawnerState state = this.getState();

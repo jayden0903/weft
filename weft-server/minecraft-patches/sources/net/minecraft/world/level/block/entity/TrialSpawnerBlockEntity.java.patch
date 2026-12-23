@@ -1,0 +1,21 @@
+--- a/net/minecraft/world/level/block/entity/TrialSpawnerBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/TrialSpawnerBlockEntity.java
+@@ -73,6 +_,18 @@
+         }
+     }
+ 
++    // Weft start - read ahead
++    final int weft$readSpawner() {
++        return this.trialSpawner == null ? 0 : this.trialSpawner.weft$read();
++    }
++    // Weft end - read ahead
++    // Weft start - skip idle block entities
++    @Override
++    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        return this.trialSpawner.weft$isIdle(level, this.worldPosition, this.getBlockState().getOptionalValue(BlockStateProperties.OMINOUS).orElse(false));
++    }
++    // Weft end - skip idle block entities
++
+     public TrialSpawner getTrialSpawner() {
+         return this.trialSpawner;
+     }

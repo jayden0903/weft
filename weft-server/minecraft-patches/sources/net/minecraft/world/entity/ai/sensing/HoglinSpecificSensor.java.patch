@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/ai/sensing/HoglinSpecificSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/HoglinSpecificSensor.java
+@@ -60,6 +_,7 @@
+     }
+ 
+     private Optional<BlockPos> findNearestRepellent(ServerLevel level, Hoglin hoglin) {
++        if (weft.ai.AiSwitches.BLOCK_SCAN.on() && weft.ai.BlockScans.none(level, hoglin.blockPosition(), 8, 4, weft.ai.SectionInterest.HOGLIN_REPELLENT)) return Optional.empty(); // Weft - block scans
+         return BlockPos.findClosestMatch(hoglin.blockPosition(), 8, 4, pos -> level.getBlockState(pos).is(BlockTags.HOGLIN_REPELLENTS));
+     }
+ }

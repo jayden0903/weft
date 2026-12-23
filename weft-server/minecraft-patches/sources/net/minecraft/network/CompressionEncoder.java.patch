@@ -1,0 +1,23 @@
+--- a/net/minecraft/network/CompressionEncoder.java
++++ b/net/minecraft/network/CompressionEncoder.java
+@@ -67,6 +_,20 @@
+         }
+     }
+ 
++    // Weft start - write the same bytes to several players
++    /** {@link #encode} into a new buffer. On the event loop only, the compressor has a state. */
++    public ByteBuf weft$encode(ChannelHandlerContext context, ByteBuf from) throws Exception {
++        ByteBuf into = this.allocateBuffer(context, from, true); // large enough: the compressor starts over if it is not
++        try {
++            this.encode(context, from, into);
++            return into;
++        } catch (Throwable e) {
++            into.release();
++            throw e;
++        }
++    }
++    // Weft end - write the same bytes to several players
++
+     public int getThreshold() {
+         return this.threshold;
+     }

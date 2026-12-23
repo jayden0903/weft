@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/ai/goal/target/TargetGoal.java
++++ b/net/minecraft/world/entity/ai/goal/target/TargetGoal.java
+@@ -88,6 +_,7 @@
+     }
+ 
+     protected boolean canAttack(@Nullable LivingEntity potentialTarget, TargetingConditions targetPredicate) {
++        if (potentialTarget != null) weft.area.Gate.looksAt(potentialTarget); // Weft - areas - may come from the owner
+         if (potentialTarget == null) {
+             return false;
+         } else if (!targetPredicate.test(getServerLevel(this.mob), this.mob, potentialTarget)) {

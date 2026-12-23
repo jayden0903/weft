@@ -1,0 +1,63 @@
+--- a/net/minecraft/world/RandomSequences.java
++++ b/net/minecraft/world/RandomSequences.java
+@@ -34,8 +_,14 @@
+     }
+ 
+     public RandomSource get(ResourceLocation location) {
+-        RandomSource randomSource = this.sequences.computeIfAbsent(location, this::createSequence).random();
+-        return new RandomSequences.DirtyMarkingRandomSource(randomSource);
++        // Weft start - state
++        final RandomSource randomSource;
++        synchronized (this) {
++            randomSource = this.sequences.computeIfAbsent(location, this::createSequence).random();
++        }
++        final RandomSource marking = new RandomSequences.DirtyMarkingRandomSource(randomSource);
++        return weft.state.Shared.isShared() ? new weft.state.LockedRandom(marking, this) : marking; // all areas draw from the same sequence
++        // Weft end - state
+     }
+ 
+     private RandomSequence createSequence(ResourceLocation location) {
+@@ -47,7 +_,8 @@
+         return new RandomSequence(l, includeSequenceId ? Optional.of(location) : Optional.empty());
+     }
+ 
+-    public void forAllSequences(BiConsumer<ResourceLocation, RandomSequence> action) {
++    // Weft - state - synchronized
++    public synchronized void forAllSequences(BiConsumer<ResourceLocation, RandomSequence> action) {
+         this.sequences.forEach(action);
+     }
+ 
+@@ -58,7 +_,8 @@
+     }
+ 
+     @Override
+-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
++    // Weft - state - synchronized
++    public synchronized CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+         tag.putInt("salt", this.salt);
+         tag.putBoolean("include_world_seed", this.includeWorldSeed);
+         tag.putBoolean("include_sequence_id", this.includeSequenceId);
+@@ -96,17 +_,20 @@
+         return randomSequences;
+     }
+ 
+-    public int clear() {
++    // Weft - state - synchronized
++    public synchronized int clear() {
+         int size = this.sequences.size();
+         this.sequences.clear();
+         return size;
+     }
+ 
+-    public void reset(ResourceLocation sequence) {
++    // Weft - state - synchronized
++    public synchronized void reset(ResourceLocation sequence) {
+         this.sequences.put(sequence, this.createSequence(sequence));
+     }
+ 
+-    public void reset(ResourceLocation sequence, int seed, boolean includeWorldSeed, boolean includeSequenceId) {
++    // Weft - state - synchronized
++    public synchronized void reset(ResourceLocation sequence, int seed, boolean includeWorldSeed, boolean includeSequenceId) {
+         this.sequences.put(sequence, this.createSequence(sequence, seed, includeWorldSeed, includeSequenceId));
+     }
+ 

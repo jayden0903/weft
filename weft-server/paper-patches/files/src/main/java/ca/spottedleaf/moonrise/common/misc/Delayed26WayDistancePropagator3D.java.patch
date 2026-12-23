@@ -1,0 +1,69 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed26WayDistancePropagator3D.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed26WayDistancePropagator3D.java
+@@ -30,6 +_,42 @@
+ 
+     protected final LevelChangeCallback changeCallback;
+ 
++    // Weft start - state
++    /** Of the levels and of what the callback keeps, while several threads tick. */
++    public final weft.state.Version weft$version = new weft.state.Version();
++    /** There are updated sources. */
++    private volatile boolean weft$waiting;
++
++    /** Everybody else sees the levels before or after. */
++    public void weft$propagateShared() {
++        if (!this.weft$waiting) {
++            return;
++        }
++        synchronized (this) {
++            if (!this.weft$waiting) {
++                return;
++            }
++            this.weft$version.begin();
++            try {
++                this.propagateUpdates();
++            } finally {
++                this.weft$version.end();
++            }
++        }
++    }
++
++    public int weft$getLevelShared(final long pos) {
++        while (true) {
++            final int before = this.weft$version.before();
++            final int level = this.levels.weft$look(pos);
++            if (this.weft$version.still(before)) {
++                return level;
++            }
++            Thread.onSpinWait();
++        }
++    }
++    // Weft end - state
++
+     public Delayed26WayDistancePropagator3D() {
+         this(null);
+     }
+@@ -64,6 +_,7 @@
+ 
+         // queue to update later
+         this.updatedSources.add(coordinate);
++        this.weft$waiting = true; // Weft - state
+     }
+ 
+     public void removeSource(final int x, final int y, final int z) {
+@@ -73,6 +_,7 @@
+     public void removeSource(final long coordinate) {
+         if (this.sources.remove(coordinate) != 0) {
+             this.updatedSources.add(coordinate);
++            this.weft$waiting = true; // Weft - state
+         }
+     }
+ 
+@@ -146,6 +_,7 @@
+         }
+ 
+         this.updatedSources.clear();
++        this.weft$waiting = false; // Weft - state - whoever sees it waits for the version
+ 
+         // propagate source level increases first for performance reasons (in crowded areas hopefully the additions
+         // make the removes remove less)

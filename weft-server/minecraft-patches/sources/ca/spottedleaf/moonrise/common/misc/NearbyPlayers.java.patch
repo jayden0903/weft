@@ -1,0 +1,345 @@
+--- a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
++++ b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
+@@ -8,7 +_,6 @@
+ import ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData;
+ import ca.spottedleaf.moonrise.patches.chunk_tick_iteration.ChunkTickConstants;
+ import ca.spottedleaf.moonrise.patches.chunk_tick_iteration.ChunkTickServerLevel;
+-import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
+ import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.server.level.ServerLevel;
+@@ -59,20 +_,84 @@
+     public static final int GENERAL_REALLY_SMALL_AREA_VIEW_DISTANCE_BLOCKS = (GENERAL_REALLY_SMALL_VIEW_DISTANCE << 4);
+ 
+     private final ServerLevel world;
++    // Weft start - state
++    // A player is in the lists of chunks far away, so all areas read here while one changes something. Whoever does holds the lock of the level's tables. The tables
++    // by chunk can be read without it, and while several threads tick a list is not changed but replaced. The players need the lock or no areas that run.
+     private final Reference2ReferenceOpenHashMap<ServerPlayer, TrackedPlayer[]> players = new Reference2ReferenceOpenHashMap<>();
+-    private final Long2ReferenceOpenHashMap<TrackedChunk> byChunk = new Long2ReferenceOpenHashMap<>();
+-    private final Long2ReferenceOpenHashMap<ReferenceList<ServerPlayer>>[] directByChunk = new Long2ReferenceOpenHashMap[TOTAL_MAP_TYPES];
++    private final ca.spottedleaf.concurrentutil.map.SWMRLong2ObjectHashTable<TrackedChunk> byChunk = new ca.spottedleaf.concurrentutil.map.SWMRLong2ObjectHashTable<>();
++    private final ca.spottedleaf.concurrentutil.map.SWMRLong2ObjectHashTable<ReferenceList<ServerPlayer>>[] directByChunk = new ca.spottedleaf.concurrentutil.map.SWMRLong2ObjectHashTable[TOTAL_MAP_TYPES];
+     {
+         for (int i = 0; i < this.directByChunk.length; ++i) {
+-            this.directByChunk[i] = new Long2ReferenceOpenHashMap<>();
++            this.directByChunk[i] = new ca.spottedleaf.concurrentutil.map.SWMRLong2ObjectHashTable<>();
+         }
+     }
++
++    private Object weft$lock() {
++        return ((ChunkSystemLevel)this.world).moonrise$getEntityLookup();
++    }
++    // Weft end - state
+ 
+     public NearbyPlayers(final ServerLevel world) {
+         this.world = world;
+     }
+ 
++    // Weft start - skip idle block entities
++    public int weft$trackedPlayers() {
++        return this.players.size();
++    }
++    // Weft end - skip idle block entities
++    // Weft start - lazy area maps
++    // Nothing in the server reads GENERAL and GENERAL_SMALL, but they make up most of the chunks below. They stay empty
++    // until a plugin asks for them.
++    private static final weft.Switch WEFT_LAZY = weft.Switch.of("lazynearby", true);
++    private final boolean[] weft$unused = new boolean[TOTAL_MAP_TYPES];
++    private volatile boolean weft$requested; // by another thread, which may not change the maps
++    {
++        this.weft$unused[NearbyMapType.GENERAL.ordinal()] = this.weft$unused[NearbyMapType.GENERAL_SMALL.ordinal()] = WEFT_LAZY.enabled();
++    }
++
++    private void weft$use(final NearbyMapType type) {
++        if (!this.weft$unused[type.ordinal()]) {
++            return;
++        }
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
++            this.weft$requested = true;
++            return;
++        }
++        synchronized (this.weft$lock()) { // Weft - state
++        if (!this.weft$unused[type.ordinal()]) return; // Weft - state - another thread was faster
++        for (final TrackedPlayer[] trackers : this.players.values()) {
++            final TrackedPlayer current = trackers[NearbyMapType.VIEW_DISTANCE.ordinal()];
++            trackers[type.ordinal()].add(
++                current.getLastChunkX(), current.getLastChunkZ(),
++                type == NearbyMapType.GENERAL ? GENERAL_AREA_VIEW_DISTANCE : GENERAL_SMALL_VIEW_DISTANCE
++            );
++        }
++        java.lang.invoke.VarHandle.releaseFence(); // Weft - state - others skip the lock when they see this
++        this.weft$unused[type.ordinal()] = false;
++        } // Weft - state
++    }
++
++    private void weft$useAll() {
++        this.weft$use(NearbyMapType.GENERAL);
++        this.weft$use(NearbyMapType.GENERAL_SMALL);
++    }
++
++    /** Like {@link #getChunk(int, int)}, but null if only the unused types would have players here. For Weft's own code. */
++    public TrackedChunk weft$getChunkRaw(final int chunkX, final int chunkZ) {
++        return this.byChunk.get(CoordinateUtils.getChunkKey(chunkX, chunkZ));
++    }
++    // Weft end - lazy area maps
++
++    // Weft start - skip unchanged viewers in the entity tracker
++    /** The players in the maps, not a copy. */
++    public java.util.Set<ServerPlayer> weft$players() {
++        return this.players.keySet();
++    }
++    // Weft end - skip unchanged viewers in the entity tracker
++
+     public void addPlayer(final ServerPlayer player) {
++        synchronized (this.weft$lock()) { // Weft - state
+         final TrackedPlayer[] newTrackers = new TrackedPlayer[TOTAL_MAP_TYPES];
+         if (this.players.putIfAbsent(player, newTrackers) != null) {
+             throw new IllegalStateException("Already have player " + player);
+@@ -82,25 +_,31 @@
+ 
+         for (int i = 0; i < TOTAL_MAP_TYPES; ++i) {
+             // use 0 for default, will be updated by tickPlayer
++            if (this.weft$unused[i]) { newTrackers[i] = new TrackedPlayer(player, MAP_TYPES[i]); continue; } // Weft - lazy area maps; update and remove ignore a map that was never added
+             (newTrackers[i] = new TrackedPlayer(player, MAP_TYPES[i])).add(chunk.x, chunk.z, 0);
+         }
+ 
+         // update view distances
+         this.tickPlayer(player);
++        } // Weft - state
+     }
+ 
+     public void removePlayer(final ServerPlayer player) {
++        synchronized (this.weft$lock()) { // Weft - state
+         final TrackedPlayer[] players = this.players.remove(player);
+         if (players == null) {
+             return; // May be called during teleportation before the player is actually placed
+         }
+ 
++        if (this.world.weft$tickTable != null) this.world.weft$tickTable.remove(players[NearbyMapType.SPAWN_RANGE.ordinal()].weft$around); // Weft - tick table
+         for (final TrackedPlayer tracker : players) {
+             tracker.remove();
+         }
++        } // Weft - state
+     }
+ 
+     public void clear() {
++        synchronized (this.weft$lock()) { // Weft - state
+         if (this.players.isEmpty()) {
+             return;
+         }
+@@ -108,13 +_,16 @@
+         for (final ServerPlayer player : new ArrayList<>(this.players.keySet())) {
+             this.removePlayer(player);
+         }
++        } // Weft - state
+     }
+ 
+     public void tickPlayer(final ServerPlayer player) {
++        synchronized (this.weft$lock()) { // Weft - state
+         final TrackedPlayer[] players = this.players.get(player);
+         if (players == null) {
+             throw new IllegalStateException("Don't have player " + player);
+         }
++        if (this.weft$requested) { this.weft$requested = false; this.weft$useAll(); } // Weft - lazy area maps
+ 
+         final ChunkPos chunk = player.chunkPosition();
+ 
+@@ -124,33 +_,65 @@
+         players[NearbyMapType.TICK_VIEW_DISTANCE.ordinal()].update(chunk.x, chunk.z, PlatformHooks.get().getTickViewDistance(player));
+         players[NearbyMapType.VIEW_DISTANCE.ordinal()].update(chunk.x, chunk.z, PlatformHooks.get().getViewDistance(player));
+         players[NearbyMapType.SPAWN_RANGE.ordinal()].update(chunk.x, chunk.z, ChunkTickConstants.PLAYER_SPAWN_TRACK_RANGE); // Moonrise - chunk tick iteration
+-    }
++        } // Weft - state
++    }
++
++    // Weft start - player grid
++    /** Visits every player with the squares of chunks in whose SPAWN_RANGE and TICK_VIEW_DISTANCE lists he is. */
++    public void weft$forEachPlayer(final weft.spawn.PlayerSquares visitor) {
++        synchronized (this.weft$lock()) { // Weft - state
++        for (final TrackedPlayer[] trackers : this.players.values()) {
++            final TrackedPlayer near = trackers[NearbyMapType.SPAWN_RANGE.ordinal()];
++            final TrackedPlayer count = trackers[NearbyMapType.TICK_VIEW_DISTANCE.ordinal()];
++            visitor.accept(near.getParameter(), near.getLastChunkX(), near.getLastChunkZ(), near.getLastDistance(), count.getLastChunkX(), count.getLastChunkZ(), count.getLastDistance());
++        }
++        } // Weft - state
++    }
++    // Weft end - player grid
++    // Weft start - tick table
++    public void weft$forEachAround(final weft.world.TickTable.AroundVisitor visitor) {
++        synchronized (this.weft$lock()) { // Weft - state
++        for (final TrackedPlayer[] trackers : this.players.values()) {
++            final TrackedPlayer near = trackers[NearbyMapType.SPAWN_RANGE.ordinal()];
++            final TrackedPlayer count = trackers[NearbyMapType.TICK_VIEW_DISTANCE.ordinal()];
++            visitor.accept(near.getParameter(), near.weft$around, near.getLastChunkX(), near.getLastChunkZ(), near.getLastDistance(), count.getLastChunkX(), count.getLastChunkZ(), count.getLastDistance());
++        }
++        } // Weft - state
++    }
++    // Weft end - tick table
+ 
+     public TrackedChunk getChunk(final ChunkPos pos) {
++        this.weft$useAll(); // Weft - lazy area maps
+         return this.byChunk.get(CoordinateUtils.getChunkKey(pos));
+     }
+ 
+     public TrackedChunk getChunk(final BlockPos pos) {
++        this.weft$useAll(); // Weft - lazy area maps
+         return this.byChunk.get(CoordinateUtils.getChunkKey(pos));
+     }
+ 
+     public TrackedChunk getChunk(final int chunkX, final int chunkZ) {
++        this.weft$useAll(); // Weft - lazy area maps
+         return this.byChunk.get(CoordinateUtils.getChunkKey(chunkX, chunkZ));
+     }
+ 
+     public ReferenceList<ServerPlayer> getPlayers(final BlockPos pos, final NearbyMapType type) {
++        this.weft$use(type); // Weft - lazy area maps
+         return this.directByChunk[type.ordinal()].get(CoordinateUtils.getChunkKey(pos));
+     }
+ 
+     public ReferenceList<ServerPlayer> getPlayers(final ChunkPos pos, final NearbyMapType type) {
++        this.weft$use(type); // Weft - lazy area maps
+         return this.directByChunk[type.ordinal()].get(CoordinateUtils.getChunkKey(pos));
+     }
+ 
+     public ReferenceList<ServerPlayer> getPlayersByChunk(final int chunkX, final int chunkZ, final NearbyMapType type) {
++        this.weft$use(type); // Weft - lazy area maps
+         return this.directByChunk[type.ordinal()].get(CoordinateUtils.getChunkKey(chunkX, chunkZ));
+     }
+ 
+     public ReferenceList<ServerPlayer> getPlayersByBlock(final int blockX, final int blockZ, final NearbyMapType type) {
++        this.weft$use(type); // Weft - lazy area maps
+         return this.directByChunk[type.ordinal()].get(CoordinateUtils.getChunkKey(blockX >> 4, blockZ >> 4));
+     }
+ 
+@@ -163,6 +_,17 @@
+         private final ReferenceList<ServerPlayer>[] players = new ReferenceList[TOTAL_MAP_TYPES];
+         private int nonEmptyLists;
+         private long updateCount;
++        // Weft start - skip unchanged viewers in the entity tracker
++        /**
++         * Changes when this chunk is sent to a player or unloaded for a player, with the list for
++         * {@link NearbyMapType#VIEW_DISTANCE}, and when this object is not used any more.
++         */
++        public int weft$version;
++
++        public boolean weft$contains(final double x, final double z) {
++            return this.chunkKey == CoordinateUtils.getChunkKey(net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4);
++        }
++        // Weft end - skip unchanged viewers in the entity tracker
+ 
+         public TrackedChunk(final long chunkKey, final NearbyPlayers nearbyPlayers) {
+             this.chunkKey = chunkKey;
+@@ -178,35 +_,57 @@
+         }
+ 
+         public ReferenceList<ServerPlayer> getPlayers(final NearbyMapType type) {
++            this.nearbyPlayers.weft$use(type); // Weft - lazy area maps
+             return this.players[type.ordinal()];
+         }
+ 
++        // Weft start - state
++        /** After a change: whoever has read the number before the list looks again. */
++        private void weft$changed(final NearbyMapType type) {
++            java.lang.invoke.VarHandle.releaseFence();
++            ++this.updateCount;
++            if (type == NearbyMapType.VIEW_DISTANCE) ++this.weft$version; // Weft - skip unchanged viewers in the entity tracker
++        }
++
++        /** The list itself, or a copy that has to be {@link #weft$put} in its place. */
++        private static ReferenceList<ServerPlayer> weft$toChange(final ReferenceList<ServerPlayer> list) {
++            return weft.state.Shared.isShared() ? list.copy() : list;
++        }
++
++        private void weft$put(final int idx, final ReferenceList<ServerPlayer> list) {
++            java.lang.invoke.VarHandle.releaseFence();
++            this.players[idx] = list;
++            this.nearbyPlayers.directByChunk[idx].put(this.chunkKey, list);
++        }
++        // Weft end - state
++
+         public void addPlayer(final ServerPlayer player, final NearbyMapType type) {
+-            ++this.updateCount;
+-
+             final int idx = type.ordinal();
+-            final ReferenceList<ServerPlayer> list = this.players[idx];
+-            if (list == null) {
++            final ReferenceList<ServerPlayer> old = this.players[idx]; // Weft - state
++            if (old == null) { // Weft - state
+                 ++this.nonEmptyLists;
+-                final ReferenceList<ServerPlayer> players = (this.players[idx] = new ReferenceList<>(EMPTY_PLAYERS_ARRAY));
+-                this.nearbyPlayers.directByChunk[idx].put(this.chunkKey, players);
++                final ReferenceList<ServerPlayer> players = new ReferenceList<>(EMPTY_PLAYERS_ARRAY); // Weft - state
+                 players.add(player);
++                this.weft$put(idx, players); // Weft - state
++                this.weft$changed(type); // Weft - state
+                 return;
+             }
+ 
++            final ReferenceList<ServerPlayer> list = weft$toChange(old); // Weft - state
+             if (!list.add(player)) {
+                 throw new IllegalStateException("Already contains player " + player);
+             }
++            if (list != old) this.weft$put(idx, list); // Weft - state
++            this.weft$changed(type); // Weft - state
+         }
+ 
+         public void removePlayer(final ServerPlayer player, final NearbyMapType type) {
+-            ++this.updateCount;
+-
+             final int idx = type.ordinal();
+-            final ReferenceList<ServerPlayer> list = this.players[idx];
+-            if (list == null) {
++            final ReferenceList<ServerPlayer> old = this.players[idx]; // Weft - state
++            if (old == null) { // Weft - state
+                 throw new IllegalStateException("Does not contain player " + player);
+             }
++            final ReferenceList<ServerPlayer> list = weft$toChange(old); // Weft - state
+ 
+             if (!list.remove(player)) {
+                 throw new IllegalStateException("Does not contain player " + player);
+@@ -216,17 +_,20 @@
+                 this.players[idx] = null;
+                 this.nearbyPlayers.directByChunk[idx].remove(this.chunkKey);
+                 --this.nonEmptyLists;
+-            }
++            } else if (list != old) this.weft$put(idx, list); // Weft - state
++            this.weft$changed(type); // Weft - state
+         }
+     }
+ 
+     private final class TrackedPlayer extends SingleUserAreaMap<ServerPlayer> {
+ 
+         private final NearbyMapType type;
++        final weft.world.TickTable.Around weft$around; // Weft - tick table - null except for SPAWN_RANGE
+ 
+         public TrackedPlayer(final ServerPlayer player, final NearbyMapType type) {
+             super(player);
+             this.type = type;
++            this.weft$around = type == NearbyMapType.SPAWN_RANGE ? new weft.world.TickTable.Around() : null; // Weft - tick table
+         }
+ 
+         @Override
+@@ -246,6 +_,7 @@
+ 
+                 ((ChunkSystemLevel)NearbyPlayers.this.world).moonrise$requestChunkData(chunkKey).nearbyPlayers = created;
+             }
++            if (type == NearbyMapType.TICK_VIEW_DISTANCE && NearbyPlayers.this.world.weft$mobLedger != null) NearbyPlayers.this.world.weft$mobLedger.playerArea(parameter, chunkX, chunkZ, 1); // Weft - mob ledger
+         }
+ 
+         @Override
+@@ -260,12 +_,14 @@
+             final NearbyMapType type = this.type;
+             chunk.removePlayer(parameter, type);
+             type.removeFrom(parameter, NearbyPlayers.this.world, chunkX, chunkZ);
++            if (type == NearbyMapType.TICK_VIEW_DISTANCE && NearbyPlayers.this.world.weft$mobLedger != null) NearbyPlayers.this.world.weft$mobLedger.playerArea(parameter, chunkX, chunkZ, -1); // Weft - mob ledger
+ 
+             if (chunk.isEmpty()) {
+                 NearbyPlayers.this.byChunk.remove(chunkKey);
+                 final ChunkData chunkData = ((ChunkSystemLevel)NearbyPlayers.this.world).moonrise$releaseChunkData(chunkKey);
+                 if (chunkData != null) {
+                     chunkData.nearbyPlayers = null;
++                    ++chunk.weft$version; // Weft - skip idle entities in the entity tracker
+                 }
+             }
+         }

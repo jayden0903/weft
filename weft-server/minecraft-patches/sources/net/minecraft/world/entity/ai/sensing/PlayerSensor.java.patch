@@ -1,0 +1,63 @@
+--- a/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
+@@ -22,6 +_,12 @@
+ 
+     @Override
+     protected void doTick(ServerLevel level, LivingEntity entity) {
++        // Weft start - sensor loops
++        if (weft.ai.AiSwitches.SENSOR_LOOPS.on() && this.weft$serverClass && entity.weft$classInfo.serverClass()) {
++            this.weft$tick(level, entity);
++            return;
++        }
++        // Weft end - sensor loops
+         List<Player> list = level.players()
+             .stream()
+             .filter(EntitySelector.NO_SPECTATORS)
+@@ -35,6 +_,47 @@
+         Optional<Player> optional = list1.stream().filter(player -> isEntityAttackable(level, entity, player)).findFirst();
+         brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_ATTACKABLE_PLAYER, optional);
+     }
++
++    // Weft start - sensor loops
++    private final boolean weft$serverClass = weft.entity.ClassInfo.isVanilla(this.getClass());
++
++    /** doTick without the streams. */
++    private void weft$tick(final ServerLevel level, final LivingEntity entity) {
++        final List<Player> near = new java.util.ArrayList<>(); // plugins get this list, it has to be mutable
++        final double distance = this.getFollowDistance(entity);
++        for (final Player player : level.players()) {
++            if (!player.isSpectator() && entity.closerThan(player, distance)) {
++                near.add(player);
++            }
++        }
++        if (near.size() > 1) {
++            near.sort(Comparator.comparingDouble(entity::distanceToSqr));
++        }
++        if (weft.Weft.VERIFY) {
++            weft.Verify.check("sensor.players", near.equals(level.players().stream().filter(EntitySelector.NO_SPECTATORS)
++                .filter(serverPlayer -> entity.closerThan(serverPlayer, this.getFollowDistance(entity)))
++                .sorted(Comparator.comparingDouble(entity::distanceToSqr)).collect(Collectors.toList())), entity::toString);
++        }
++        final Brain<?> brain = entity.getBrain();
++        brain.setMemory(MemoryModuleType.NEAREST_PLAYERS, near);
++        // first the visible ones, then the attackable ones: both ask for the line of sight, which is remembered
++        final List<Player> visible = new java.util.ArrayList<>(near.size());
++        for (final Player player : near) {
++            if (isEntityTargetable(level, entity, player)) {
++                visible.add(player);
++            }
++        }
++        brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_PLAYER, visible.isEmpty() ? null : visible.get(0));
++        Player attackable = null;
++        for (final Player player : visible) {
++            if (isEntityAttackable(level, entity, player)) {
++                attackable = player;
++                break;
++            }
++        }
++        brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_ATTACKABLE_PLAYER, attackable);
++    }
++    // Weft end - sensor loops
+ 
+     protected double getFollowDistance(LivingEntity entity) {
+         return entity.getAttributeValue(Attributes.FOLLOW_RANGE);

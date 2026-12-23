@@ -1,0 +1,47 @@
+--- a/net/minecraft/world/entity/ai/sensing/TemptingSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/TemptingSensor.java
+@@ -30,11 +_,23 @@
+ 
+     public TemptingSensor(Predicate<ItemStack> temptations) {
+         this.temptations = temptations;
++        this.weft$plain = weft.entity.ClassInfo.isVanilla(this.getClass()) && weft.entity.ClassInfo.isVanilla(temptations.getClass()); // Weft - sensor loops
+     }
+ 
+     @Override
+     protected void doTick(ServerLevel level, PathfinderMob entity) {
+         Brain<?> brain = entity.getBrain();
++        // Weft start - sensor loops
++        if (weft.ai.AiSwitches.SENSOR_LOOPS.on() && this.weft$plain && entity.weft$classInfo.serverClass() && !this.weft$anyoneTempting(level)) {
++            if (weft.Weft.VERIFY) {
++                final TargetingConditions conditions = TEMPT_TARGETING.copy().range((float)entity.getAttributeValue(Attributes.TEMPT_RANGE));
++                weft.Verify.check("sensor.tempting", level.players().stream().noneMatch(player -> !player.isSpectator()
++                    && conditions.test(level, entity, player) && this.playerHoldingTemptation(player) && !entity.hasPassenger(player)), entity::toString);
++            }
++            brain.eraseMemory(MemoryModuleType.TEMPTING_PLAYER); // as below when the list is empty
++            return;
++        }
++        // Weft end - sensor loops
+         TargetingConditions targetingConditions = TEMPT_TARGETING.copy().range((float)entity.getAttributeValue(Attributes.TEMPT_RANGE));
+         List<Player> list = level.players()
+             .stream()
+@@ -61,6 +_,20 @@
+             brain.eraseMemory(MemoryModuleType.TEMPTING_PLAYER);
+         }
+     }
++
++    // Weft start - sensor loops
++    private final boolean weft$plain;
++
++    /** What a player holds is cheaper to ask than whether the mob could see them, and mostly the answer is no. */
++    private boolean weft$anyoneTempting(final ServerLevel level) {
++        for (final Player player : level.players()) {
++            if (this.playerHoldingTemptation(player)) {
++                return true;
++            }
++        }
++        return false;
++    }
++    // Weft end - sensor loops
+ 
+     private boolean playerHoldingTemptation(Player player) {
+         return this.isTemptation(player.getMainHandItem()) || this.isTemptation(player.getOffhandItem());

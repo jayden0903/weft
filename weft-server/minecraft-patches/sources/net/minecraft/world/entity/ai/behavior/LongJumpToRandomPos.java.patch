@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java
++++ b/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java
+@@ -191,7 +_,7 @@
+     @Nullable
+     protected Vec3 calculateOptimalJumpVector(Mob mob, Vec3 target) {
+         List<Integer> list = Lists.newArrayList(ALLOWED_ANGLES);
+-        Collections.shuffle(list);
++        weft.turn.Turns.shuffle(list); // Weft - areas
+         float f = (float)(mob.getAttributeValue(Attributes.JUMP_STRENGTH) * this.maxJumpVelocityMultiplier);
+ 
+         for (int i : list) {

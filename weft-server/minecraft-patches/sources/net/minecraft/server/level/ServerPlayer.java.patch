@@ -1,0 +1,131 @@
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -195,6 +_,8 @@
+     private static final AttributeModifier CREATIVE_ENTITY_INTERACTION_RANGE_MODIFIER = new AttributeModifier(
+         ResourceLocation.withDefaultNamespace("creative_mode_entity_range"), 2.0, AttributeModifier.Operation.ADD_VALUE
+     );
++    private static final weft.Switch weft$HELD_MAPS = weft.Switch.of("heldmaps", true); // Weft - look for maps without searching for the list of every slot
++    public final weft.net.ViewerState weft$viewerState = new weft.net.ViewerState(); // Weft - skip unchanged viewers in the entity tracker
+     public ServerGamePacketListenerImpl connection;
+     public final MinecraftServer server;
+     public final ServerPlayerGameMode gameMode;
+@@ -248,7 +_,7 @@
+     private BlockPos raidOmenPosition;
+     private Vec3 lastKnownClientMovement = Vec3.ZERO;
+     private Input lastClientInput = Input.EMPTY;
+-    private final Set<ThrownEnderpearl> enderPearls = new HashSet<>();
++    private final Set<ThrownEnderpearl> enderPearls = new HashSet<>(); // Weft - state - locked, a pearl can be in another area than its player
+     public final ContainerSynchronizer containerSynchronizer = new ContainerSynchronizer() {
+         @Override
+         public void sendInitialData(AbstractContainerMenu container, NonNullList<ItemStack> items, ItemStack carriedItem, int[] initialData) {
+@@ -373,6 +_,8 @@
+     public final int[] mobCounts = new int[MOBCATEGORY_TOTAL_ENUMS];
+     // Paper end - Optional per player mob spawns
+     public final int[] mobBackoffCounts = new int[MOBCATEGORY_TOTAL_ENUMS]; // Paper - per player mob count backoff
++    public final int[] weft$mobsAround = new int[MOBCATEGORY_TOTAL_ENUMS]; // Weft - mob ledger - the mobs in the chunks where this player is in the TICK_VIEW_DISTANCE list
++    public int weft$fullCategories; // Weft - spawn caps - bit per mob category that may not spawn near this player, only valid inside weft.spawn.SpawnLoop
+     // CraftBukkit start
+     public org.bukkit.craftbukkit.entity.CraftPlayer.TransferCookieConnection transferCookieConnection;
+     public String displayName;
+@@ -671,10 +_,11 @@
+     }
+ 
+     private void saveEnderPearls(CompoundTag tag) {
+-        if (!this.enderPearls.isEmpty()) {
++        final Set<ThrownEnderpearl> enderPearls = this.weft$enderPearls(); // Weft - state
++        if (!enderPearls.isEmpty()) { // Weft - state
+             ListTag listTag = new ListTag();
+ 
+-            for (ThrownEnderpearl thrownEnderpearl : this.enderPearls) {
++            for (ThrownEnderpearl thrownEnderpearl : enderPearls) { // Weft - state
+                 if (thrownEnderpearl.level().paperConfig().misc.legacyEnderPearlBehavior) continue; // Paper - Allow using old ender pearl behavior
+                 if (thrownEnderpearl.isRemoved()) {
+                     LOGGER.warn("Trying to save removed ender pearl, skipping");
+@@ -865,7 +_,22 @@
+                 super.tick();
+             }
+ 
+-            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
++            // Weft start - look for maps without searching for the list of every slot
++            final boolean weftPlain = weft$HELD_MAPS.on() && this.getInventory().getClass() == net.minecraft.world.entity.player.Inventory.class;
++            if (weftPlain) {
++                int slot = 0;
++                for (final net.minecraft.core.NonNullList<ItemStack> items : this.getInventory().compartments) {
++                    for (int i = 0, size = items.size(); i < size; ++i, ++slot) {
++                        final ItemStack item = items.get(i);
++                        if (weft.Weft.VERIFY) weft.Verify.check("heldmaps", item == this.getInventory().getItem(slot), item::toString);
++                        if (item != ItemStack.EMPTY && !item.isEmpty()) {
++                            this.synchronizeSpecialItemUpdates(item);
++                        }
++                    }
++                }
++            }
++            // Weft end - look for maps without searching for the list of every slot
++            for (int i = 0; !weftPlain && i < this.getInventory().getContainerSize(); i++) { // Weft - look for maps without searching for the list of every slot
+                 ItemStack item = this.getInventory().getItem(i);
+                 if (!item.isEmpty()) {
+                     this.synchronizeSpecialItemUpdates(item);
+@@ -1223,6 +_,7 @@
+                 && !(entity instanceof AbstractArrow abstractArrow && abstractArrow.getOwner() instanceof Player player1 && !this.canHarmPlayer(player1))
+             )) return false; // Paper - split the if statement. If below statement is false, hurtServer would not have been evaluated. Return false.
+             // Paper start - cancellable death events
++            weft.area.Gate.writes(this, weft.area.Cause.DAMAGE); // Weft - areas
+             this.queueHealthUpdatePacket = true;
+             boolean damaged = super.hurtServer(level, damageSource, amount);
+             this.queueHealthUpdatePacket = false;
+@@ -1361,6 +_,7 @@
+     @Nullable
+     @Override
+     public ServerPlayer teleport(TeleportTransition teleportTransition) {
++        weft.area.Gate.changes(this, weft.area.Cause.TELEPORT); // Weft - areas
+         if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
+         if (this.isRemoved()) {
+             return null;
+@@ -1941,12 +_,14 @@
+ 
+     @Override
+     public void awardStat(Stat<?> stat, int amount) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.stats.increment(this, stat, amount);
+         this.level().getCraftServer().getScoreboardManager().forAllObjectives(stat, this, score -> score.add(amount)); // CraftBukkit - Get our scores instead
+     }
+ 
+     @Override
+     public void resetStat(Stat<?> stat) {
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
+         this.stats.setValue(this, stat, 0);
+         this.level().getCraftServer().getScoreboardManager().forAllObjectives(stat, this, ScoreAccess::reset); // CraftBukkit - Get our scores instead
+     }
+@@ -2897,16 +_,30 @@
+     }
+ 
+     public void registerEnderPearl(ThrownEnderpearl enderPearl) {
+-        this.enderPearls.add(enderPearl);
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
++        synchronized (this.enderPearls) { this.enderPearls.add(enderPearl); } // Weft - state
+     }
+ 
+     public void deregisterEnderPearl(ThrownEnderpearl enderPearl) {
+-        this.enderPearls.remove(enderPearl);
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas
++        synchronized (this.enderPearls) { this.enderPearls.remove(enderPearl); } // Weft - state
+     }
+ 
+     public Set<ThrownEnderpearl> getEnderPearls() {
+         return this.enderPearls;
+     }
++
++    // Weft start - state
++    /** To look at all of them. While several threads tick it is a copy. */
++    public Set<ThrownEnderpearl> weft$enderPearls() {
++        if (!weft.state.Shared.isShared()) {
++            return this.enderPearls;
++        }
++        synchronized (this.enderPearls) {
++            return new HashSet<>(this.enderPearls);
++        }
++    }
++    // Weft end - state
+ 
+     public long registerAndUpdateEnderPearlTicket(ThrownEnderpearl enderPearl) {
+         if (enderPearl.level() instanceof ServerLevel serverLevel) {

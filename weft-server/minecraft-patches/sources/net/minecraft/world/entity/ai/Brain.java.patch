@@ -1,0 +1,269 @@
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -55,6 +_,34 @@
+     private final Set<Activity> activeActivities = Sets.newHashSet();
+     private Activity defaultActivity = Activity.IDLE;
+     private long lastScheduleUpdate = -9999L;
++    public final boolean weft$serverClass = weft.entity.ClassInfo.isVanilla(this.getClass()); // Weft - memory masks, behaviour lists - a brain of a plugin is asked as in Paper
++    @Nullable public weft.ai.MemoryBits weft$bits; // Weft - memory masks - what memories holds; null if only the map can be asked
++    @Nullable private weft.ai.BehaviorLists<E> weft$lists; // Weft - behaviour lists - null after a behaviour was added
++    // Weft start - brain plan
++    @Nullable private weft.ai.BrainPlan<E> weft$plan;
++    @Nullable private weft.ai.SensorClock<E> weft$clock;
++    public int weft$activityChanges; // how often activeActivities changed
++    private boolean weft$hasNoPlan; // too many behaviours, or somebody has the set of the activities
++    // Weft end - brain plan
++    // Weft start - areas
++    /** Most mobs have a brain that nobody ever asks. */
++    public boolean weft$isUsed() {
++        return !this.memories.isEmpty() || !this.sensors.isEmpty() || !this.availableBehaviorsByPriority.isEmpty();
++    }
++
++    public Map<MemoryModuleType<?>, Optional<? extends ExpirableValue<?>>> weft$memories() {
++        return this.memories;
++    }
++    // Weft end - areas
++    // Weft start - job site competitors
++    /** Changes when any brain gets a job site. World generation creates villagers on other threads. */
++    public static final java.util.concurrent.atomic.AtomicInteger weft$jobSites = new java.util.concurrent.atomic.AtomicInteger();
++    /** Somebody has the map of a brain and can change it without telling. */
++    public static volatile boolean weft$mapEscaped;
++    /** The last scan of this brain's neighbours, see {@link weft.ai.Competitors}; null after its job site or neighbours changed. */
++    @Nullable
++    public weft.ai.Competitors.CleanScan weft$cleanScan;
++    // Weft end - job site competitors
+ 
+     public static <E extends LivingEntity> Brain.Provider<E> provider(
+         Collection<? extends MemoryModuleType<?>> memoryTypes, Collection<? extends SensorType<? extends Sensor<? super E>>> sensorTypes
+@@ -143,6 +_,8 @@
+             }
+         }
+ 
++        if (weft.ai.AiSwitches.BRAIN_MASKS.enabled() && this.weft$serverClass) this.weft$bits = weft.ai.MemoryBits.of(this.memories); // Weft - memory masks
++
+         for (Brain.MemoryValue<?> memoryValue : memoryValues) {
+             memoryValue.setMemoryInternal(this);
+         }
+@@ -162,6 +_,7 @@
+ 
+     public void clearMemories() {
+         this.memories.keySet().forEach(memoryModuleType -> this.memories.put((MemoryModuleType<?>)memoryModuleType, Optional.empty()));
++        if (this.weft$bits != null) this.weft$bits.clearValues(); // Weft - memory masks
+     }
+ 
+     public <U> void eraseMemory(MemoryModuleType<U> type) {
+@@ -185,7 +_,17 @@
+             if (memory.isPresent() && this.isEmptyCollection(memory.get().getValue())) {
+                 this.eraseMemory(memoryType);
+             } else {
++                if (memoryType == MemoryModuleType.JOB_SITE) weft.area.Gate.outside(weft.area.Cause.POI); // Weft - areas - others count on weft$jobSites
+                 this.memories.put(memoryType, memory);
++                if (this.weft$bits != null) this.weft$bits.set(memoryType, memory); // Weft - memory masks
++                // Weft start - job site competitors
++                if (memoryType == MemoryModuleType.JOB_SITE) {
++                    this.weft$cleanScan = null;
++                    if (memory.isPresent()) weft$jobSites.incrementAndGet();
++                } else if (memoryType == MemoryModuleType.NEAREST_LIVING_ENTITIES) {
++                    this.weft$cleanScan = null;
++                }
++                // Weft end - job site competitors
+             }
+         }
+     }
+@@ -213,6 +_,8 @@
+     @Deprecated
+     @VisibleForDebug
+     public Map<MemoryModuleType<?>, Optional<? extends ExpirableValue<?>>> getMemories() {
++        weft$mapEscaped = true; // Weft - job site competitors
++        this.weft$bits = null; // Weft - memory masks
+         return this.memories;
+     }
+ 
+@@ -245,6 +_,10 @@
+     @Deprecated
+     @VisibleForDebug
+     public Set<Activity> getActiveActivities() {
++        // Weft start - brain plan
++        this.weft$hasNoPlan = true;
++        this.weft$plan = null;
++        // Weft end - brain plan
+         return this.activeActivities;
+     }
+ 
+@@ -294,6 +_,7 @@
+             this.activeActivities.clear();
+             this.activeActivities.addAll(this.coreActivities);
+             this.activeActivities.add(activity);
++            ++this.weft$activityChanges; // Weft - brain plan
+         }
+     }
+ 
+@@ -321,12 +_,22 @@
+     }
+ 
+     public void setActiveActivityToFirstValid(List<Activity> activities) {
++        // Weft start - brain plan
++        final weft.ai.BrainPlan<E> plan = weft.ai.AiSwitches.BRAIN_PLAN.on() && this.weft$bits != null ? this.weft$plan : null;
++        final boolean settled = plan != null && plan.isSettled(this, activities);
++        if (settled && !weft.Weft.VERIFY) return;
++        final int changes = this.weft$activityChanges;
++        // Weft end - brain plan
+         for (Activity activity : activities) {
+             if (this.activityRequirementsAreMet(activity)) {
+                 this.setActiveActivity(activity);
+                 break;
+             }
+         }
++        // Weft start - brain plan
++        if (settled) weft.Verify.check("brain.plan.settled", changes == this.weft$activityChanges, activities::toString);
++        if (plan != null && !settled && changes == this.weft$activityChanges && this.weft$bits != null) plan.settle(this, activities);
++        // Weft end - brain plan
+     }
+ 
+     public void setDefaultActivity(Activity newFallbackActivity) {
+@@ -363,6 +_,7 @@
+         Set<Pair<MemoryModuleType<?>, MemoryStatus>> memorieStatuses,
+         Set<MemoryModuleType<?>> memoryTypes
+     ) {
++        weft.area.Gate.outside(weft.area.Cause.GOALS); // Weft - areas
+         this.activityRequirements.put(activity, memorieStatuses);
+         if (!memoryTypes.isEmpty()) {
+             this.activityMemoriesToEraseWhenStopped.put(activity, memoryTypes);
+@@ -374,11 +_,16 @@
+                 .computeIfAbsent(activity, activity1 -> Sets.newLinkedHashSet())
+                 .add((BehaviorControl<? super E>)pair.getSecond());
+         }
++        this.weft$lists = null; // Weft - behaviour lists
++        this.weft$plan = null; // Weft - brain plan
+     }
+ 
+     @VisibleForTesting
+     public void removeAllBehaviors() {
++        weft.area.Gate.outside(weft.area.Cause.GOALS); // Weft - areas
+         this.availableBehaviorsByPriority.clear();
++        this.weft$lists = null; // Weft - behaviour lists
++        this.weft$plan = null; // Weft - brain plan
+     }
+ 
+     public boolean isActive(Activity activity) {
+@@ -394,24 +_,54 @@
+                 brain.memories.put(memoryModuleType, entry.getValue());
+             }
+         }
++        if (brain.weft$bits != null) brain.weft$bits = weft.ai.MemoryBits.of(brain.memories); // Weft - memory masks
++        if (brain.hasMemoryValue(MemoryModuleType.JOB_SITE)) weft$jobSites.incrementAndGet(); // Weft - job site competitors - the copy may be for another villager
+ 
+         return brain;
+     }
+ 
+     public void tick(ServerLevel level, E entity) {
++        final long weftBrain = weft.Timings.startDetail(); // Weft - timings
+         this.forgetOutdatedMemories();
+         this.tickSensors(level, entity);
+         this.startEachNonRunningBehavior(level, entity);
+         this.tickEachRunningBehavior(level, entity);
++        weft.Timings.endDetail(weft.Timings.Phase.BRAINS, weftBrain); // Weft - timings
+     }
+ 
+     private void tickSensors(ServerLevel level, E brainHolder) {
++        // Weft start - brain plan
++        if (weft.ai.AiSwitches.BRAIN_PLAN.on() && this.weft$serverClass) {
++            if (this.weft$clock == null || this.weft$clock.outdated()) {
++                if (this.weft$clock != null) this.weft$clock.stop();
++                this.weft$clock = new weft.ai.SensorClock<>(this.sensors);
++            }
++            this.weft$clock.tick(level, brainHolder);
++            return;
++        }
++        if (this.weft$clock != null) {
++            this.weft$clock.stop();
++            this.weft$clock = null;
++        }
++        // Weft end - brain plan
+         for (Sensor<? super E> sensor : this.sensors.values()) {
+             sensor.tick(level, brainHolder);
+         }
+     }
+ 
+     private void forgetOutdatedMemories() {
++        // Weft start - memory masks
++        if (this.weft$bits != null) {
++            if (weft.Weft.VERIFY) this.weft$bits.verify(this.memories);
++            if (this.weft$bits.old()) this.weft$bits = weft.ai.MemoryBits.of(this.memories); // a plugin may have changed the map by reflection
++            // Weft start - brain plan
++            if (weft.ai.AiSwitches.BRAIN_PLAN.on() && this.weft$bits != null) {
++                this.weft$bits.age(this, this.memories);
++                return;
++            }
++            // Weft end - brain plan
++        }
++        // Weft end - memory masks
+         for (Entry<MemoryModuleType<?>, Optional<? extends ExpirableValue<?>>> entry : this.memories.entrySet()) {
+             if (entry.getValue().isPresent()) {
+                 ExpirableValue<?> expirableValue = (ExpirableValue<?>)entry.getValue().get();
+@@ -432,8 +_,46 @@
+         }
+     }
+ 
++    // Weft start - behaviour lists
++    private weft.ai.BehaviorLists<E> weft$lists() {
++        if (this.weft$lists == null || this.weft$lists.outdated(this.availableBehaviorsByPriority)) {
++            this.weft$lists = new weft.ai.BehaviorLists<>(this.availableBehaviorsByPriority);
++        }
++        if (weft.Weft.VERIFY) this.weft$lists.verify(this.availableBehaviorsByPriority);
++        return this.weft$lists;
++    }
++    // Weft end - behaviour lists
++
++    // Weft start - brain plan
++    /** Null if the brain has to be asked as before. */
++    @Nullable
++    private weft.ai.BrainPlan<E> weft$plan() {
++        if (!weft.ai.AiSwitches.BRAIN_PLAN.on() || !this.weft$serverClass || this.weft$hasNoPlan || this.weft$bits == null) {
++            return null;
++        }
++        if (this.weft$plan == null || this.weft$plan.outdated(this, this.availableBehaviorsByPriority)) {
++            this.weft$plan = weft.ai.BrainPlan.of(this, this.availableBehaviorsByPriority);
++            this.weft$hasNoPlan = this.weft$plan == null;
++        }
++        return this.weft$plan;
++    }
++    // Weft end - brain plan
++
+     private void startEachNonRunningBehavior(ServerLevel level, E entity) {
+         long gameTime = level.getGameTime();
++        // Weft start - brain plan
++        final weft.ai.BrainPlan<E> plan = this.weft$plan();
++        if (plan != null) {
++            plan.start(this, this.activeActivities, level, entity, gameTime);
++            return;
++        }
++        // Weft end - brain plan
++        // Weft start - behaviour lists
++        if (weft.ai.AiSwitches.BRAIN_LISTS.on() && this.weft$serverClass) {
++            this.weft$lists().start(this.activeActivities, level, entity, gameTime);
++            return;
++        }
++        // Weft end - behaviour lists
+ 
+         for (Map<Activity, Set<BehaviorControl<? super E>>> map : this.availableBehaviorsByPriority.values()) {
+             for (Entry<Activity, Set<BehaviorControl<? super E>>> entry : map.entrySet()) {
+@@ -451,6 +_,18 @@
+ 
+     private void tickEachRunningBehavior(ServerLevel level, E entity) {
+         long gameTime = level.getGameTime();
++        // Weft start - brain plan
++        if (weft.ai.AiSwitches.BRAIN_PLAN.on() && this.weft$plan != null) { // made or checked when the behaviours were started
++            this.weft$plan.tickRunning(level, entity, gameTime);
++            return;
++        }
++        // Weft end - brain plan
++        // Weft start - behaviour lists
++        if (weft.ai.AiSwitches.BRAIN_LISTS.on() && this.weft$serverClass) {
++            this.weft$lists().tickRunning(level, entity, gameTime);
++            return;
++        }
++        // Weft end - behaviour lists
+ 
+         for (BehaviorControl<? super E> behaviorControl : this.getRunningBehaviors()) {
+             behaviorControl.tickOrStop(level, entity, gameTime);

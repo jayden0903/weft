@@ -1,0 +1,22 @@
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
+@@ -324,6 +_,10 @@
+         this.updatingDirty = true;
+     }
+ 
++    /** Changes whenever the visible data does. Read it before the data. */
++    public volatile int weft$version; // Weft - share chunk data between players
++    public final int weft$slot = weft.entity.EntityLight.nextSlot(); // Weft - entity light
++
+     // operation type: updating
+     public boolean updateVisible() {
+         if (!this.isDirty()) {
+@@ -349,6 +_,8 @@
+             }
+             this.updatingDirty = false;
+             this.stateVisible = this.stateUpdating;
++            ++this.weft$version; // Weft - share chunk data between players
++            weft.entity.EntityLight.changed(this.weft$slot); // Weft - entity light
+         }
+ 
+         return true;

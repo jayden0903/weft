@@ -1,0 +1,18 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftSoundGroup.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftSoundGroup.java
+@@ -1,6 +_,5 @@
+ package org.bukkit.craftbukkit;
+ 
+-import java.util.HashMap;
+ import net.minecraft.world.level.block.SoundType;
+ import org.bukkit.Sound;
+ import org.bukkit.SoundGroup;
+@@ -8,7 +_,7 @@
+ public class CraftSoundGroup implements SoundGroup {
+ 
+     private final net.minecraft.world.level.block.SoundType handle;
+-    private static final HashMap<SoundType, CraftSoundGroup> SOUND_GROUPS = new HashMap<>();
++    private static final java.util.Map<SoundType, CraftSoundGroup> SOUND_GROUPS = new java.util.concurrent.ConcurrentHashMap<>(); // Weft - state
+ 
+     public static SoundGroup getSoundGroup(SoundType soundEffectType) {
+         return CraftSoundGroup.SOUND_GROUPS.computeIfAbsent(soundEffectType, CraftSoundGroup::new);

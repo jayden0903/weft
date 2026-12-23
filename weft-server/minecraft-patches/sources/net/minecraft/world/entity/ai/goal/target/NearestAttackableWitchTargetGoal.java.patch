@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/entity/ai/goal/target/NearestAttackableWitchTargetGoal.java
++++ b/net/minecraft/world/entity/ai/goal/target/NearestAttackableWitchTargetGoal.java
+@@ -18,6 +_,13 @@
+         this.canAttack = canAttack;
+     }
+ 
++    // Weft start - goal draws
++    @Override
++    public int weft$ask() {
++        return this.canAttack ? super.weft$ask() : weft.ai.GoalDraws.REFUSES;
++    }
++    // Weft end - goal draws
++
+     @Override
+     public boolean canUse() {
+         return this.canAttack && super.canUse();

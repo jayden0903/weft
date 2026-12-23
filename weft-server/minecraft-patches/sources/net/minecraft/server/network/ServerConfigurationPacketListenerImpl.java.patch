@@ -1,0 +1,61 @@
+--- a/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
+@@ -135,6 +_,11 @@
+         if (this.synchronizeRegistriesTask == null) {
+             throw new IllegalStateException("Unexpected response from client: received pack selection, but no negotiation ongoing");
+         } else {
++            // Weft start - registry cache
++            if (weft.net.RegistryCache.SWITCH.on() && weft.net.RegistryCache.isStock(this.connection)) {
++                this.synchronizeRegistriesTask.weft$handleResponse(packet.knownPacks(), this::send);
++            } else
++            // Weft end - registry cache
+             this.synchronizeRegistriesTask.handleResponse(packet.knownPacks(), this::send);
+             this.finishCurrentTask(SynchronizeRegistriesTask.TYPE);
+         }
+@@ -144,7 +_,37 @@
+     public void handleConfigurationFinished(ServerboundFinishConfigurationPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.server);
+         this.finishCurrentTask(JoinWorldTask.TYPE);
+-        this.connection.setupOutboundProtocol(GameProtocols.CLIENTBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(this.server.registryAccess())));
++        // Weft start - join queue, one wait per protocol change
++        if (Connection.weft$ONE_WAIT.on()) {
++            this.weft$protocolChange = this.connection.weft$setupOutboundProtocolLater(this.weft$playProtocol());
++        } else
++        // Weft end - join queue, one wait per protocol change
++        this.connection.setupOutboundProtocol(this.weft$playProtocol()); // Weft - write the same bytes to several players
++        // Weft start - join queue, one wait per protocol change
++        if (weft.net.JoinQueue.SWITCH.enabled()) {
++            weft.net.JoinQueue.placeOrWait(this.server, this, packet);
++        } else {
++            this.weft$place();
++        }
++    }
++
++    /** The client only reads again once the inbound protocol is set up while it is placed, and gets no keep alive packets until then. */
++    public boolean weft$waitingToJoin;
++    @Nullable
++    private io.netty.channel.ChannelFuture weft$protocolChange;
++
++    // Weft start - write the same bytes to several players, see weft.net.StockPipeline
++    private net.minecraft.network.ProtocolInfo<?> weft$playProtocol() {
++        return this.connection.weft$playProtocol = GameProtocols.CLIENTBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(this.server.registryAccess()));
++    }
++    // Weft end - write the same bytes to several players
++
++    /** The rest of {@link #handleConfigurationFinished}. */
++    public void weft$place() {
++        if (this.weft$protocolChange != null) {
++            Connection.weft$await(this.weft$protocolChange); // before any event, a plugin may look for the new handlers
++        }
++        // Weft end - join queue, one wait per protocol change
+ 
+         try {
+             PlayerList playerList = this.server.getPlayerList();
+@@ -175,6 +_,7 @@
+ 
+     @Override
+     public void tick() {
++        if (this.weft$waitingToJoin) return; // Weft - join queue
+         this.keepConnectionAlive();
+     }
+ 

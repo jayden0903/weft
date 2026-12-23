@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
++++ b/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
+@@ -160,7 +_,15 @@
+ 
+         public void setCurrentVibration(@Nullable VibrationInfo currentVibration) {
+             this.currentVibration = currentVibration;
+-        }
++            // Weft start - sleeping block entities
++            if (this.selectionStrategy.weft$sleeper != null) this.selectionStrategy.weft$sleeper.weft$wake();
++        }
++
++        /** The sensor or shrieker with this data sleeps until there is a vibration or a candidate for one. */
++        public void weft$wakes(final net.minecraft.world.level.block.entity.BlockEntity sleeper) {
++            this.selectionStrategy.weft$sleeper = sleeper;
++        }
++        // Weft end - sleeping block entities
+ 
+         public int getTravelTimeInTicks() {
+             return this.travelTimeInTicks;

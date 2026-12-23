@@ -1,0 +1,14 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlockEntityState.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlockEntityState.java
+@@ -34,8 +_,9 @@
+ 
+         try { // Paper - Show blockstate location if we failed to read it
+         // Paper start
+-        this.snapshotDisabled = DISABLE_SNAPSHOT;
+-        if (DISABLE_SNAPSHOT) {
++        final Boolean withoutSnapshot = weft.state.TurnState.now().withoutSnapshot; // Weft - state
++        this.snapshotDisabled = withoutSnapshot != null ? withoutSnapshot : DISABLE_SNAPSHOT; // Weft - state
++        if (this.snapshotDisabled) { // Weft - state
+             this.snapshot = this.tileEntity;
+         } else {
+             this.snapshot = this.createSnapshot(tileEntity);
