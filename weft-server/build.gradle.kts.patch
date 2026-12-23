@@ -69,3 +69,26 @@
              "Build-Number" to (build ?: ""),
              "Build-Time" to buildTime.toString(),
              "Git-Branch" to gitBranch,
+@@ -236,8 +_,22 @@
+     })
+ }
+ 
++// Weft's own tests, in a process of their own: some of them need area threads, and Paper's tests must run without
++val weftTest = tasks.register<Test>("weftTest") {
++    group = "verification"
++    description = "Runs the tests of the classes of Weft"
++    testClassesDirs = sourceSets.test.get().output.classesDirs
++    classpath = sourceSets.test.get().runtimeClasspath
++    include("weft/WeftTestSuite.class")
++    workingDir = temporaryDir
++    useJUnitPlatform()
++    systemProperty("weft.areas", "true")
++}
++
+ tasks.test {
++    dependsOn(weftTest)
+     include("**/**TestSuite.class")
++    exclude("weft/**")
+     workingDir = temporaryDir
+     useJUnitPlatform {
+         forkEvery = 1
