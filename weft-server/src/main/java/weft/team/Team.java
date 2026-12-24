@@ -1188,7 +1188,7 @@ public final class Team implements Watcher {
     /** The member whose turn this is, or null if there is nothing to ask: between two turns, and while nobody else runs. */
     @Nullable
     private Member turnOf(final Here here) {
-        return here.turn.entity == null || this.stopped ? null : here.turn.member;
+        return here.turn.entity == null || this.stopped && !here.ofAreaThread ? null : here.turn.member;
     }
 
     @Override
