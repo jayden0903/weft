@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.ticks.LevelTicks;
+import weft.lane.Lane;
 import weft.state.AreaState;
 import weft.world.SleepingBlockEntities;
 import weft.world.TickTable;
@@ -80,6 +81,8 @@ public final class AreaMap {
     int rows;
     /** Of this tick: it is not frozen. */
     boolean runsNormally;
+    /** The tick of the last {@link #front}. */
+    int lastFront;
     /** Of this tick: entities tick, because somebody is there or has been not long ago. */
     boolean isAwake;
     private int lastId;
@@ -93,6 +96,8 @@ public final class AreaMap {
     private final ArrayList<Area> poorer = new ArrayList<>();
     /** Whether there is a new cell since the last front. */
     private boolean landCame;
+    /** Land that came since the last front where no cell was. */
+    private final ArrayList<Cell> newCells = new ArrayList<>();
     /** Entities that came into land of another area in the turn of their own one. */
     private final ArrayList<Entity> strays = new ArrayList<>();
     private boolean listChanged;
@@ -197,6 +202,24 @@ public final class AreaMap {
 
     // ---- where land and entities change
 
+    /**
+     * A chunk is about to come, to go or to change what ticks in it, in the middle of a tick, by a lane turn. Its scheduled ticks, block entities and rows are in the lists of the area
+     * it lies in, or of one beside it if it is the first of its cell: they rest until the lane turn is over. Main thread, without a lock.
+     */
+    public void reachAround(final int chunkX, final int chunkZ) {
+        if (!this.divided || !Areas.isAsking()) {
+            return;
+        }
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                final Cell cell = this.cells.get(key((chunkX >> 2) + dx, (chunkZ >> 2) + dz));
+                if (cell != null) {
+                    Lane.reach(cell.area);
+                }
+            }
+        }
+    }
+
     /** A chunk became FULL: before anybody else can find it. Main thread. */
     public void added(final LevelChunk chunk) {
         if (!Areas.ENABLED) {
@@ -213,6 +236,7 @@ public final class AreaMap {
                 cell.area.cells.add(cell);
                 cell.area.landChanged = true;
                 this.landCame = true;
+                this.newCells.add(cell);
             }
             this.cells.put(key(x, z), cell);
         }
@@ -239,6 +263,10 @@ public final class AreaMap {
 
     /** The scheduled ticks of a chunk. */
     private void moveTicks(final int chunkX, final int chunkZ, final Area from, final Area to) {
+        if (Areas.VERIFY) {
+            Witness.lists(from, "scheduled ticks of a chunk");
+            Witness.lists(to, "scheduled ticks of a chunk");
+        }
         final long key = CoordinateUtils.getChunkKey(chunkX, chunkZ);
         to.blockTicks().weft$take(from.blockTicks(), key);
         to.fluidTicks().weft$take(from.fluidTicks(), key);
@@ -290,6 +318,9 @@ public final class AreaMap {
         }
         final Area own = old != null && old.level == this.level ? old.current() : null;
         final Here here = Here.now();
+        if (old != null && old.level != this.level && AreaRun.isBeside() && !here.ofAreaThread) {
+            AreaRun.leaves(entity, old.level);
+        }
         if (here.ofAreaThread || here.area != null && here.area.team != null && !here.area.team.isStopped()) {
             final Area home = own != null && own.ownsLists() ? own : here.area.current(); // of a new one: that of its maker
             entity.weft$area = home;
@@ -306,7 +337,9 @@ public final class AreaMap {
         entity.weft$area = area;
         if (own != null && own != area && own.ownsLists()) {
             area.take(entity, own);
-            this.playersChanged |= entity instanceof ServerPlayer;
+            if (entity instanceof final ServerPlayer player) {
+                this.leaves(player, own);
+            }
             if (AreaRun.isBeside()) {
                 AreaRun.arrived(entity, false);
             }
@@ -339,10 +372,18 @@ public final class AreaMap {
     public void playerLeft(final ServerPlayer player) {
         this.playersChanged = true;
         final Area area = player.weft$area;
-        if (area != null && area.ownsLists() && area.current().players.contains(player)) {
-            final List<ServerPlayer> left = new ArrayList<>(area.current().players);
+        if (area != null && area.ownsLists()) {
+            this.leaves(player, area.current());
+        }
+    }
+
+    /** The area does no more for him in this tick, the other one begins with him in the next. Whoever goes through its list has to look at each one himself. */
+    private void leaves(final ServerPlayer player, final Area area) {
+        this.playersChanged = true;
+        if (area.players.contains(player)) {
+            final List<ServerPlayer> left = new ArrayList<>(area.players);
             left.remove(player);
-            area.current().players = left;
+            area.players = left;
         }
     }
 
@@ -368,6 +409,7 @@ public final class AreaMap {
         if (!Areas.ENABLED) {
             return;
         }
+        this.lastFront = MinecraftServer.currentTick;
         for (final Cell cell : this.emptied) {
             if (cell.chunks == 0 && this.cells.get(key(cell.x, cell.z)) == cell) {
                 this.cells.remove(key(cell.x, cell.z));
@@ -396,6 +438,11 @@ public final class AreaMap {
             this.joinAround(cell);
         }
         this.contacts.clear();
+        for (final Area area : this.poorer) {
+            if (area.cells.isEmpty() && area.current() == area && area != this.nowhere && area.ownsLists()) {
+                this.drop(area); // at once: its land can come back in this tick, as another area
+            }
+        }
         if (MinecraftServer.currentTick % LOOK_EVERY == 0) {
             this.lookForParts();
         }
@@ -442,7 +489,9 @@ public final class AreaMap {
         if (this.landCame) {
             this.landCame = false;
             this.nowhere.tickers.sweep();
-            this.sortOutTickers(this.nowhere); // a chunk registers its block entities before it is FULL
+            this.sortOut(this.nowhere, true); // a chunk registers its block entities before it is FULL
+            this.newCells.forEach(this::settle);
+            this.newCells.clear();
         }
         int count = 0;
         for (final ServerPlayer player : this.level.players()) {
@@ -596,13 +645,7 @@ public final class AreaMap {
                 continue;
             }
             if (area.cells.isEmpty()) {
-                this.end(area, this.nowhere);
-                for (final Entity entity : entitiesOf(area)) { // on their way through land that is not loaded
-                    entity.weft$area = this.nowhere;
-                    this.nowhere.take(entity, area);
-                }
-                this.nowhere.tickers.addAll(area.tickers.takeAll());
-                this.nowhere.blockEvents().addAll(area.blockEvents());
+                this.drop(area);
                 continue;
             }
             if (!area.mayHaveParts) {
@@ -618,6 +661,38 @@ public final class AreaMap {
                 area.mayHaveParts = false;
                 area.partsSince = -1;
                 this.part(area, parts);
+            }
+        }
+    }
+
+    /** An area that has lost all its land. */
+    private void drop(final Area area) {
+        this.sortOut(area, true); // some of the land may be there again
+        this.end(area, this.nowhere);
+        for (final Entity entity : entitiesOf(area)) { // on their way through land that is not loaded
+            entity.weft$area = this.nowhere;
+            this.nowhere.take(entity, area);
+        }
+        this.nowhere.tickers.addAll(area.tickers.takeAll());
+        this.nowhere.blockEvents().addAll(area.blockEvents());
+        this.nowhere.waitingEvents.addAll(area.waitingEvents);
+        this.nowhere.changedChunks().addAll(area.changedChunks()); // a chunk says only once that it has changes
+    }
+
+    /** Who stands in land that went and came back has the area that it belonged to before, and is not asked for his place until he moves. */
+    private void settle(final Cell cell) {
+        if (this.cells.get(key(cell.x, cell.z)) != cell) {
+            return;
+        }
+        final EntityLookup lookup = this.level.moonrise$getEntityLookup();
+        for (int i = 0; i < 16; ++i) {
+            final ChunkEntitySlices slices = lookup.getChunk((cell.x << 2) + (i & 3), (cell.z << 2) + (i >> 2));
+            if (slices != null) {
+                for (final Entity entity : slices.getAllEntities()) {
+                    if (entity.weft$area != cell.area) {
+                        this.place(entity);
+                    }
+                }
             }
         }
     }
@@ -796,6 +871,7 @@ public final class AreaMap {
         ((TickerList)this.level.blockEntityTickers).addOwn(tickers);
         this.level.weft$sleepingBlockEntities.forget();
         this.poorer.clear();
+        this.newCells.clear();
         this.landCame = false;
         this.lastNumber = Math.max(this.lastNumber, (long)MinecraftServer.currentTick << 24);
         this.whole.cells.clear();

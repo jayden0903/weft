@@ -86,6 +86,9 @@ public final class Lane {
     private static boolean inLane;
     /** All areas rest already, until the first of them is released. A plugin that uses classes of the server asks for it thousands of times in a tick. Main thread only. */
     private static boolean everything;
+    /** What the main thread does for others just now, the innermost one. */
+    @Nullable
+    private static Call serving;
     /** Grows when a call comes soon after the last one was answered. */
     private static int streak;
     private static int heard;
@@ -110,6 +113,9 @@ public final class Lane {
         Throwable thrown;
         volatile boolean done;
         volatile boolean sleeps;
+        /** The one that the main thread was at when this one came. */
+        @Nullable
+        private Call outer;
 
         Call(final Here here, @Nullable final Runnable task, @Nullable final Area wanted) {
             this.here = here;
@@ -331,6 +337,19 @@ public final class Lane {
         ++here.calls;
         here.waited += waited;
         LaneStats.waited(waited);
+        if (call.wanted == null) {
+            follow(here);
+        }
+    }
+
+    /**
+     * A listener can have taken the entity whose turn it is to another area, his own one or that of another call. The rest of the turn writes it, and not every write asks a gate: so
+     * the turn borrows that area now.
+     */
+    private static void follow(final Here here) {
+        for (Entity entity; (entity = here.turn.entity) != null && !entity.isRemoved() && !isOwn(here, entity.weft$area) && !Here.holds(entity.weft$area); ) {
+            touches(here, entity.weft$area, Cause.TELEPORT);
+        }
     }
 
     private static boolean isOf(@Nullable final Loan loan, final Area area) {
@@ -615,6 +634,8 @@ public final class Lane {
         final boolean outerEverything = everything; // for the call its own area is at rest, and goes on after it
         inLane = true;
         final TurnState state = ((ca.spottedleaf.moonrise.common.util.TickThread)call.here.thread).weft$turnState.lend();
+        call.outer = serving;
+        serving = call;
         try {
             if (call.wanted != null) {
                 reach(call.wanted);
@@ -635,6 +656,7 @@ public final class Lane {
         if (call.wanted != null && call.thrown == null) {
             lend(call);
         }
+        serving = call.outer;
         here.area = area;
         over();
         if (team != null) {
@@ -647,6 +669,21 @@ public final class Lane {
         if (!call.done) {
             answer(call);
         }
+    }
+
+    /** Whether what this thread has begun is still going on around the caller: it is the same thread, or the main thread does something that this one waits for. */
+    public static boolean isInside(@Nullable final Thread thread) {
+        if (thread == null || thread == Thread.currentThread()) {
+            return thread != null;
+        }
+        if (Here.onServerThread()) {
+            for (Call call = serving; call != null; call = call.outer) {
+                if (call.here.thread == thread) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void answer(final Call call) {
@@ -746,6 +783,11 @@ public final class Lane {
         }
         floor = 0;
         inLane = false;
+        final Here here = Here.now();
+        final Entity entity = here.area == null ? null : here.turn.entity;
+        if (entity != null && !isOwn(here, entity.weft$area)) {
+            reach(entity); // as in follow: until the turn is over
+        }
     }
 
     // ---- both

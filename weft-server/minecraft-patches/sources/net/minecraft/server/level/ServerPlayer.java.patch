@@ -155,7 +155,7 @@
          AttributeInstance attribute = this.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
          if (attribute != null) {
              if (this.isCreative()) {
-@@ -859,13 +_,37 @@
+@@ -859,13 +_,38 @@
          }
      }
  
@@ -167,6 +167,7 @@
 +    // Weft end - team
 +
      public void doTick() {
++        if (weft.area.Areas.VERIFY) weft.area.Witness.entity(this, "doTick"); // Weft - areas
          try {
              if (valid && !this.isSpectator() || !this.touchingUnloadedChunk()) { // Paper - don't tick dead players that are not in the world currently (pending respawn)
                  super.tick();

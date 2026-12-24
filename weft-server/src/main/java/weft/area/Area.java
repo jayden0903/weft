@@ -103,6 +103,12 @@ public final class Area {
     /** Until this pass of the {@link Team} one thread runs the turns here. */
     public int teamRestsUntil;
 
+    static final int BEFORE_ENTITIES = 0;
+    static final int ENTITIES = 1;
+    static final int CONNECTIONS = 2;
+    /** How far its tick is. For {@link AreaRun#changedLevel}: whoever runs the area writes it, and the main thread reads it when it does something for that one. */
+    int step;
+
     /** Nanoseconds of the last tick, for one thread: the dearest areas start first. */
     public long cost;
     /** What a team is good for here, for each number of threads. */
@@ -199,7 +205,7 @@ public final class Area {
         this.blockEvents = new ObjectLinkedOpenHashSet<>();
         this.changedChunks = new ReferenceOpenHashSet<>();
         this.simpleRandom = new SimpleThreadUnsafeRandom(id);
-        this.table = level.weft$tickTable == null ? null : new TickTable(level, new RandomTicks(level, this.simpleRandom), true);
+        this.table = level.weft$tickTable == null ? null : new TickTable(level, new RandomTicks(level, this.simpleRandom), this);
         this.caches = new AreaState(level);
         this.idleScan = new IdleScan();
         this.view = new ViewTracker(level.getChunkSource().chunkMap.weft$numbers);

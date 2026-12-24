@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/level/ServerEntity.java
 +++ b/net/minecraft/server/level/ServerEntity.java
-@@ -94,10 +_,68 @@
+@@ -94,10 +_,69 @@
      private boolean forceStateResync;
      public void onPlayerAdd() {
          this.forceStateResync = true;
@@ -65,6 +65,7 @@
 +    // Weft end - skip idle entities
 +
      public void sendChanges() {
++        if (weft.area.Areas.VERIFY) weft.area.Witness.entity(this.entity, "sendChanges"); // Weft - areas
 +        if (this.weft$tracker != null) this.weft$tracker.weft$catchUp(this); // Weft - skip idle entities
          // Paper start - optimise collisions
          if (((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)this.entity).moonrise$isHardColliding()) {

@@ -1,11 +1,14 @@
 package weft.lane;
 
+import com.mojang.logging.LogUtils;
 import io.netty.channel.Channel;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import javax.annotation.Nullable;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.server.MinecraftServer;
+import org.slf4j.Logger;
 import weft.Weft;
 import weft.area.Areas;
 import weft.area.Here;
@@ -21,6 +24,8 @@ import weft.turn.Turn;
  * <p>Packets that nobody listens to go past a ProtocolLib that Weft knows, from every thread. But as long as something for the same connection lies here, they lie down behind it.</p>
  */
 public final class PluginChannels {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     private record Sent(Connection connection, @Nullable Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, int number) {
     }
@@ -125,6 +130,8 @@ public final class PluginChannels {
                 for (Sent sent; count[0] < most && (sent = QUEUE.poll()) != null; ++count[0]) {
                     try {
                         sent.connection.weft$sendKept(sent.packet, sent.listener, sent.flush, sent.number);
+                    } catch (final Exception thrown) { // the turn that has sent it is over
+                        LOGGER.error("The channel of a plugin has thrown at a packet for {}", sent.connection.getLoggableAddress(MinecraftServer.getServer().logIPs()), thrown);
                     } finally {
                         TapeConnection.given(sent.connection);
                     }

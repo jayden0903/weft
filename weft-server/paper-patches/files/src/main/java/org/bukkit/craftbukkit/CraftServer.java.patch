@@ -61,6 +61,14 @@
          this.playerList.reloadRecipes();
      }
      // Paper end - API for updating recipes on clients
+@@ -1509,6 +_,7 @@
+             return false;
+         }
+ 
++        weft.lane.Lane.reachEverything(); // Weft - areas - its own areas may be running
+         try {
+             if (save) {
+                 handle.save(null, true, false); // Paper - Fix saving in unloadWorld
 @@ -1596,18 +_,21 @@
  
      @Override

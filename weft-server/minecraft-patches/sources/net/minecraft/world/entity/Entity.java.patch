@@ -841,6 +841,14 @@
          // Paper start - Fix item duplication and teleport issues
          if ((!this.isAlive() || !this.valid) && (teleportTransition.newLevel() != this.level)) {
              LOGGER.warn("Illegal Entity Teleport " + this + " to " + teleportTransition.newLevel() + ":" + teleportTransition.position(), new Throwable());
+@@ -3835,6 +_,7 @@
+             //entity.bukkitEntity = this.getBukkitEntity(); // Paper - forward CraftEntity in teleport command; moved to Entity#restoreFrom
+             // CraftBukkit end
+             entityx.teleportSetPosition(PositionMoveRotation.of(teleportTransition), teleportTransition.relatives());
++            entityx.weft$area = this.weft$area; entityx.weft$lastTurn = this.weft$lastTurn; // Weft - areas - it is the same one for the number of its turns
+             if (this.inWorld) level.addDuringTeleport(entityx); // CraftBukkit - Don't spawn the new entity if the current entity isn't spawned
+ 
+             for (Entity entity2 : list) {
 @@ -4117,6 +_,7 @@
          EntityDimensions dimensions = this.getDimensions(pose);
          this.dimensions = dimensions;
@@ -908,11 +916,12 @@
          synchronized (this.posLock) { // Paper - detailed watchdog information
          this.deltaMovement = deltaMovement;
          } // Paper - detailed watchdog information
-@@ -4787,10 +_,15 @@
+@@ -4787,10 +_,16 @@
              }
          }
          // Paper end - Fix MC-4
 +        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - whoever moves it
++        if (weft.area.Areas.VERIFY) weft.area.Witness.entity(this, "setPosRaw"); // Weft - areas
 +        this.weft$way += Math.abs(x - this.position.x) + Math.abs(y - this.position.y) + Math.abs(z - this.position.z) + 0x1p-24; // Weft - distance clock - the last term is more than the rounding
          if (this.position.x != x || this.position.y != y || this.position.z != z) {
              synchronized (this.posLock) { // Paper - detailed watchdog information
@@ -924,6 +933,14 @@
              int floor = Mth.floor(x);
              int floor1 = Mth.floor(y);
              int floor2 = Mth.floor(z);
+@@ -4799,6 +_,7 @@
+                 this.inBlockState = null;
+                 if (SectionPos.blockToSectionCoord(floor) != this.chunkPosition.x || SectionPos.blockToSectionCoord(floor2) != this.chunkPosition.z) {
+                     this.chunkPosition = new ChunkPos(this.blockPosition);
++                    weft.area.Gate.comesTo(this.level, this.chunkPosition); // Weft - areas
+                 }
+             }
+ 
 @@ -4903,6 +_,7 @@
  
      @Override

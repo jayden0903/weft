@@ -4,6 +4,7 @@ import ca.spottedleaf.moonrise.common.util.TickThread;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 import weft.lane.Lane;
 import weft.lane.Locks;
@@ -126,6 +127,100 @@ class LaneTest {
             assertEquals(expected, sum);
             assertEquals(calls, ofServer[0]);
             assertTrue(calls > 0L && byMain > 0L);
+        });
+    }
+
+    /** A flag that means "a call inside of a call" is a thread: it stops the listener that this thread waits for, but not another area that comes to the same place. */
+    @Test
+    void whatAThreadHasBegunGoesOnInItsCallOnly() throws InterruptedException {
+        onMain(() -> {
+            Crew.start(2);
+            Areas.begin(true);
+            final Area[] areas = {new Area(null, 0, false), new Area(null, 1, false)};
+            final AtomicReference<Throwable> thrown = new AtomicReference<>();
+            final AtomicReference<Thread> begun = new AtomicReference<>();
+            final AtomicInteger left = new AtomicInteger(2);
+            final Thread main = Thread.currentThread();
+            Crew.publish(new Work() {
+                @Override
+                protected void work() {
+                    final Here here = Here.now();
+                    final int own = Crew.slot() - 1;
+                    if (own > 1) {
+                        return; // a spare thread
+                    }
+                    here.enter(areas[own]);
+                    try {
+                        if (own == 0) {
+                            begun.set(here.thread);
+                            assertTrue(Lane.isInside(here.thread));
+                            Lane.call(here, () -> {
+                                assertTrue(Lane.isInside(here.thread) && Lane.isInside(main));
+                                Lane.reach(areas[1]);
+                                assertTrue(Lane.isInside(here.thread));
+                            });
+                            assertTrue(!Lane.isInside(main));
+                        } else {
+                            while (begun.get() == null) {
+                                Thread.onSpinWait();
+                            }
+                            for (int i = 0; i < 1000; ++i) {
+                                Lane.between(here);
+                                assertTrue(!Lane.isInside(begun.get()));
+                            }
+                            Lane.call(here, () -> assertTrue(!Lane.isInside(begun.get())));
+                        }
+                    } catch (final Throwable failure) {
+                        thrown.compareAndSet(null, failure);
+                    } finally {
+                        here.leave();
+                        left.decrementAndGet();
+                    }
+                }
+            }, 2);
+            while (left.get() != 0) {
+                Lane.serve();
+            }
+            assertTrue(!Lane.isInside(begun.get()) && !Lane.isInside(null));
+            Crew.withdraw();
+            Areas.end();
+            Crew.stop();
+            assertNull(thrown.get(), () -> thrown.get().toString());
+        });
+    }
+
+    /** When the main thread hangs in a listener, those that are kept awake have to go to sleep, and later work still has to reach them. */
+    @Test
+    void heldThreadsSleepWhenNothingComes() throws InterruptedException {
+        onMain(() -> {
+            Crew.start(3);
+            for (int round = 0; round < 50; ++round) {
+                Crew.hold();
+                final long start = System.nanoTime();
+                boolean asleep = false;
+                while (round % 10 == 0 && !asleep && System.nanoTime() - start < 5_000_000_000L) {
+                    LockSupport.parkNanos(1_000_000L);
+                    asleep = true;
+                    for (final AreaThread thread : Crew.threads()) {
+                        asleep &= thread.getState() == Thread.State.WAITING;
+                    }
+                }
+                assertTrue(asleep || round % 10 != 0, "they stay awake");
+                final AtomicInteger came = new AtomicInteger();
+                Crew.publish(new Work() {
+                    @Override
+                    protected void work() {
+                        came.incrementAndGet();
+                    }
+                }, 3);
+                while (came.get() < 3) {
+                    assertTrue(System.nanoTime() - start < 20_000_000_000L, "the work reaches only " + came.get());
+                    Thread.onSpinWait();
+                }
+                Crew.withdraw();
+                Crew.release();
+            }
+            Crew.stop();
         });
     }
 

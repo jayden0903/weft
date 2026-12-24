@@ -97,20 +97,28 @@
      public CompoundTag save() {
          final int len = this.entities.size();
          if (len == 0) {
-@@ -204,17 +_,51 @@
+@@ -204,19 +_,69 @@
      }
  
      private boolean preventStatusUpdates;
 +    // Weft start - areas
 +    /**
 +     * While several areas or a team run: the turns that are in the middle of an update here. One of them can stand at a listener, and then another one may bring or take
-+     * its own entity: in the way is only a turn that is inside of its own update, which is what Paper's flag means when there is one thread.
++     * its own entity, and two areas can be at it at the same time when one has a guest in this chunk. In the way is only a turn that is inside of its own update, which is what
++     * Paper's flag means when there is one thread. Under the lock of the list, which is made by the first one.
 +     */
-+    private java.util.ArrayList<weft.turn.Turn> weft$updating;
++    private volatile java.util.ArrayList<weft.turn.Turn> weft$updating;
 +
 +    private static weft.turn.Turn weft$turn() {
 +        final weft.area.Here here = weft.area.Here.orNull();
 +        return here == null ? null : here.turn;
++    }
++
++    private synchronized java.util.ArrayList<weft.turn.Turn> weft$updating() {
++        if (this.weft$updating == null) {
++            this.weft$updating = new java.util.ArrayList<>(2);
++        }
++        return this.weft$updating;
 +    }
 +    // Weft end - areas
      public boolean startPreventingStatusUpdates() {
@@ -120,10 +128,10 @@
 +            if (this.isPreventingStatusUpdates()) {
 +                return true;
 +            }
-+            if (this.weft$updating == null) {
-+                this.weft$updating = new java.util.ArrayList<>(2);
++            final java.util.ArrayList<weft.turn.Turn> updating = this.weft$updating();
++            synchronized (updating) {
++                updating.add(turn);
 +            }
-+            this.weft$updating.add(turn);
 +            return false;
 +        }
 +        // Weft end - areas
@@ -133,22 +141,32 @@
      }
  
      public boolean isPreventingStatusUpdates() {
-+        if (this.weft$updating != null && this.weft$updating.contains(weft$turn())) return true; // Weft - areas
++        // Weft start - areas
++        final java.util.ArrayList<weft.turn.Turn> updating = this.weft$updating;
++        if (updating != null) {
++            synchronized (updating) {
++                if (!updating.isEmpty() && updating.contains(weft$turn())) return true;
++            }
++        }
++        // Weft end - areas
          return this.preventStatusUpdates;
      }
  
      public void stopPreventingStatusUpdates(final boolean prev) {
 +        // Weft start - areas
-+        if (this.weft$updating != null && this.weft$updating.remove(weft$turn())) {
-+            if (this.weft$updating.isEmpty()) {
-+                this.weft$updating = null;
++        final java.util.ArrayList<weft.turn.Turn> updating = this.weft$updating;
++        if (updating != null) {
++            synchronized (updating) {
++                if (updating.remove(weft$turn())) return;
 +            }
-+            return;
 +        }
 +        // Weft end - areas
          this.preventStatusUpdates = prev;
      }
++    // Weft end - areas
  
+     public void updateStatus(final FullChunkStatus status, final EntityLookup lookup) {
+         this.status = status;
 @@ -238,6 +_,7 @@
          if (!this.entities.add(entity)) {
              return false;

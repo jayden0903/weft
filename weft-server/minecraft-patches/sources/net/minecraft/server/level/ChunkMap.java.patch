@@ -76,7 +76,7 @@
      protected void removeEntity(Entity entity) {
          org.spigotmc.AsyncCatcher.catchOp("entity untrack"); // Spigot
          if (entity instanceof ServerPlayer serverPlayer) {
-@@ -936,24 +_,61 @@
+@@ -936,24 +_,74 @@
          ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null); // Paper - optimise entity tracker
      }
  
@@ -122,17 +122,30 @@
              if (tracker == null) {
                  continue;
              }
-+            if (tracker.getClass() != ChunkMap.TrackedEntity.class && weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> { tracker.weft$begin(weft$view); tracker.moonrise$tick(entity.moonrise$getChunkData().nearbyPlayers); if (tracker.moonrise$hasPlayers() || entity.moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) tracker.serverEntity.sendChanges(); }); continue; } // Weft - lane - a plugin's
++            if (tracker.getClass() != ChunkMap.TrackedEntity.class && weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> { if (entity.moonrise$getTrackedEntity() != tracker || entity.moonrise$getChunkData() == null) return; tracker.weft$begin(weft$view); tracker.moonrise$tick(entity.moonrise$getChunkData().nearbyPlayers); if (entity.moonrise$getTrackedEntity() != tracker) return; weft.lane.Lane.reach(entity); if (tracker.moonrise$hasPlayers() || entity.moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) tracker.serverEntity.sendChanges(); }); continue; } // Weft - lane - a plugin's
 +            if (weftIdle && weft$idleScan.isIdle(tracker, entity)) continue; // Weft - skip idle entities
-+            if (here != null) weft.lane.Lane.between(here); // Weft - areas
++            // Weft start - areas
++            if (here != null) {
++                here.turn.entity = null;
++                weft.lane.Lane.between(here);
++                if (trackerEntitiesRaw[i] != entity) { // the main thread has taken it out, and the last one is in its place
++                    --i;
++                    continue;
++                }
++                if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity() != tracker || !weft.area.Here.runs(entity)) continue; // the same, and the list has another array now
++                here.turn.entity = entity; // if a listener takes it to another area, that one stays at rest until this here is over: its tracker must not come to the same entity meanwhile
++            }
++            // Weft end - areas
 +            tracker.weft$begin(weft$view); // Weft - skip unchanged viewers, one task per player for tracker packets
              ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$tick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers);
++            if (here != null && (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity() != tracker || !weft.area.Here.runs(entity))) continue; // Weft - areas - a listener has taken it to another area, or out of the level
              if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
                  || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
                  tracker.serverEntity.sendChanges();
              }
 +            if (weftIdle) tracker.weft$rest(entity, tracker.serverEntity); // Weft - skip idle entities
          }
++        if (here != null) here.turn.entity = null; // Weft - areas
 +        weft.net.TrackerBatch.finish(); // Weft - one task per player for tracker packets
 +        if (weftIdle) weft$idleScan.finish(); // Weft - skip idle entities
      }
@@ -181,7 +194,7 @@
                  return;
              }
  
-@@ -1108,10 +_,16 @@
+@@ -1108,10 +_,17 @@
  
              final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
  
@@ -190,6 +203,7 @@
 +            // Weft end - tape
              for (int i = 0, len = players.size(); i < len; ++i) {
                  final ServerPlayer player = playersRaw[i];
++                if (player == null) continue; // Weft - areas - while a listener runs the main thread also does what others ask for, and that can take players away from here
                  this.updatePlayer(player);
              }
 +            // Weft start - tape

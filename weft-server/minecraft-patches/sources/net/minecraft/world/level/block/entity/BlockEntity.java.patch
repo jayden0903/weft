@@ -16,11 +16,12 @@
          // Paper start - read persistent data container
          this.persistentDataContainer.clear(); // Paper - clear instead of init
  
-@@ -197,7 +_,7 @@
+@@ -197,7 +_,8 @@
  
      public void setChanged() {
          if (this.level != null) {
 -            if (ignoreBlockEntityUpdates) return; // Paper - Perf: Optimize Hoppers
++            if (weft.area.Areas.VERIFY) weft.area.Witness.place(this.level, this.worldPosition, "setChanged"); // Weft - areas
 +            if (weft.state.TurnState.now().ignoreBlockEntityUpdates) return; // Paper - Perf: Optimize Hoppers // Weft - state
              setChanged(this.level, this.worldPosition, this.blockState);
          }

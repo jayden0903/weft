@@ -222,7 +222,7 @@
      // Paper start - rewrite chunk system
      private final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder viewDistanceHolder = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder();
      private final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader chunkLoader = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader((ServerLevel)(Object)this);
-@@ -506,16 +_,20 @@
+@@ -506,21 +_,25 @@
      @Override
      public final void moonrise$markChunkForPlayerTicking(final LevelChunk chunk) {
          final ChunkPos pos = chunk.getPos();
@@ -245,7 +245,13 @@
      }
  
      @Override
-@@ -536,9 +_,9 @@
+     public final void moonrise$addPlayerTickingRequest(final int chunkX, final int chunkZ) {
+-        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)(Object)this, chunkX, chunkZ, "Cannot add ticking request async");
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot add ticking request async"); // Weft - areas - the chunk can be another area's, see TickTable.isElsewhere
+ 
+         final long chunkKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ);
+ 
+@@ -536,14 +_,14 @@
              return;
          }
  
@@ -257,7 +263,13 @@
      }
  
      @Override
-@@ -564,11 +_,24 @@
+     public final void moonrise$removePlayerTickingRequest(final int chunkX, final int chunkZ) {
+-        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)(Object)this, chunkX, chunkZ, "Cannot remove ticking request async");
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot remove ticking request async"); // Weft - areas
+ 
+         final long chunkKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ);
+         final int val = this.playerTickingRequests.addTo(chunkKey, -1);
+@@ -564,11 +_,25 @@
              return;
          }
  
@@ -276,8 +288,9 @@
 +        }
 +        if (added) {
 +            chunk.weft$area.current().table().add(chunk); // Weft - areas
-+        } else if (chunk.weft$table != null) {
-+            chunk.weft$table.remove(chunk); // Weft - areas
++        } else {
++            final weft.world.TickTable table = weft.world.TickTable.of(chunk); // Weft - areas - it can still be waiting for its row
++            if (table != null) table.remove(chunk);
 +        }
 +    }
 +    // Weft end - tick table
@@ -706,9 +719,12 @@
              ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
          }
          // Paper end - rewrite chunk system
-@@ -1255,7 +_,7 @@
+@@ -1253,9 +_,9 @@
+ 
+     public void tickNonPassenger(Entity entity) {
          // Paper start - log detailed entity tick information
-         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot tick an entity off-main");
+-        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot tick an entity off-main");
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(entity, "Cannot tick an entity off-main"); // Weft - areas - was without the entity
          try {
 -            if (currentlyTickingEntity.get() == null) {
 +            if (!weft.area.Here.onAreaThread() && currentlyTickingEntity.get() == null) { // Weft - areas - it is about the main thread
@@ -735,13 +751,17 @@
                  currentlyTickingEntity.lazySet(null);
              }
          }
-@@ -1287,7 +_,8 @@
+@@ -1285,9 +_,12 @@
+     }
+ 
      private void tickPassenger(Entity ridingEntity, Entity passengerEntity, final boolean isActive) { // Paper - EAR 2
++        weft.area.Gate.writes(passengerEntity, weft.area.Cause.RIDING); // Weft - areas - a listener can have taken it to another area
          if (passengerEntity.isRemoved() || passengerEntity.getVehicle() != ridingEntity) {
              passengerEntity.stopRiding();
 -        } else if (passengerEntity instanceof Player || this.entityTickList.contains(passengerEntity)) {
-+        } else if (passengerEntity instanceof Player || (this.weft$areas.isDivided() ? passengerEntity.weft$area.current().entities() : this.entityTickList).contains(passengerEntity)) {
++        } else if (passengerEntity instanceof Player || (this.weft$areas.isDivided() ? passengerEntity.weft$area != null && passengerEntity.weft$area.current().entities().contains(passengerEntity) : this.entityTickList.contains(passengerEntity))) {
 +            this.weft$activation.decide(passengerEntity); // Weft - lazy activation
++            if (weft.area.Areas.VERIFY) weft.area.Witness.entity(passengerEntity, "tickPassenger"); // Weft - areas
              passengerEntity.setOldPosAndRot();
              passengerEntity.tickCount++;
              passengerEntity.totalEntityAge++; // Paper - age-like counter for all entities
@@ -762,6 +782,14 @@
      }
  
      public void addNewPlayer(ServerPlayer player) {
+@@ -1490,6 +_,7 @@
+ 
+     public void addRespawnedPlayer(ServerPlayer player) {
+         this.addPlayer(player);
++        weft.area.AreaRun.changedLevel(player, this); // Weft - areas - a teleport of a plugin comes this way
+     }
+ 
+     private void addPlayer(ServerPlayer player) {
 @@ -1506,6 +_,7 @@
      // CraftBukkit start
      private boolean addEntity(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason spawnReason) {
@@ -901,7 +929,7 @@
              if (serverPlayer.distanceToSqr(vec3) < 4096.0) {
                  Optional<Vec3> optional = Optional.ofNullable(serverExplosion.getHitPlayers().get(serverPlayer));
                  serverPlayer.connection.send(new ClientboundExplodePacket(vec3, optional, particleOptions, explosionSound));
-@@ -1869,14 +_,22 @@
+@@ -1869,14 +_,23 @@
  
      @Override
      public void blockEvent(BlockPos pos, Block block, int eventID, int eventParam) {
@@ -922,8 +950,9 @@
 +    private void weft$runBlockEvents(@Nullable final weft.area.Here here, final ObjectLinkedOpenHashSet<BlockEventData> blockEvents, final List<BlockEventData> blockEventsToReschedule) {
 +        blockEventsToReschedule.clear();
 +
-+        while (!blockEvents.isEmpty()) {
++        for (;;) { // Weft - areas - the main thread can take them out meanwhile
 +            if (here != null) weft.lane.Lane.between(here);
++            if (blockEvents.isEmpty()) break;
 +            BlockEventData blockEventData = blockEvents.removeFirst();
 +            // Weft end - areas
              if (this.shouldTickBlocksAt(blockEventData.pos())) {

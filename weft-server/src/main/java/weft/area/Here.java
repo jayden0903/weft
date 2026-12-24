@@ -98,6 +98,22 @@ public final class Here {
         return area == null || other == null || other == area || other.current() == area.current();
     }
 
+    /**
+     * Whether nobody else can run this area while the calling thread goes on: it runs the area itself, or that rests for the lane turn of the server thread or for a turn that has
+     * borrowed it. For places that can not wait for it, because they hold a lock: they have to put off what they want to do there.
+     */
+    public static boolean holds(@Nullable final Area area) {
+        final Here here = Areas.isAsking() ? orNull() : null;
+        if (here == null || area == null) {
+            return true;
+        }
+        final Area now = area.current();
+        if (here.area != null && (here.area.current() == now || here.area.team != null)) { // all others are at rest while a team runs
+            return true;
+        }
+        return here.ofAreaThread ? here.loan != null && now.isWanted() && now.isAtRest() : !AreaRun.isBeside() || now.isWanted() && now.isAtRest();
+    }
+
     /** By thread. Not the opposite of "is the server thread": there are other threads as well. */
     public static boolean onAreaThread() {
         return Thread.currentThread() instanceof AreaThread;

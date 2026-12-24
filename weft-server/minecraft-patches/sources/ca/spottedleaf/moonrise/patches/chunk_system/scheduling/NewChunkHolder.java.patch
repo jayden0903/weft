@@ -149,6 +149,14 @@
          }
      }
  
+@@ -1218,6 +_,7 @@
+ 
+     // only to be called on the main thread, no locks need to be held
+     public boolean handleFullStatusChange(final List<NewChunkHolder> changedFullStatus) {
++        this.world.weft$areas.reachAround(this.chunkX, this.chunkZ); // Weft - areas
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot update full status thread off-main");
+ 
+         boolean ret = false;
 @@ -1228,6 +_,7 @@
          }
  

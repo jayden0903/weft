@@ -4,6 +4,7 @@ import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
@@ -79,6 +80,16 @@ public final class Gate {
     /** Somebody asks for an attribute of an entity, and can change it then. */
     public static void givesAttribute(final Entity entity) {
         writes(entity, Cause.ATTRIBUTE);
+    }
+
+    /**
+     * An entity is about to come into this chunk. If an area thread moves it, it stays a guest there until the tick is over, but the server thread puts it into the lists of the area
+     * that has the chunk at once: also in a turn of its own, when something is so fast that it is in other land after one step.
+     */
+    public static void comesTo(final Level level, final ChunkPos chunk) {
+        if (Areas.isAsking() && AreaRun.isBeside() && Here.onServerThread()) {
+            Lane.reach(level, chunk.x, chunk.z);
+        }
     }
 
     /** Before an entity gets into the lists of the level or out of them. */

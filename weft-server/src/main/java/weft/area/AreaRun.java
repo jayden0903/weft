@@ -41,6 +41,13 @@ public final class AreaRun {
 
     /** Entities that came into an area while it ran, or into another level: their turn comes when everybody has had his. Main thread only. */
     private static final List<Entity> ARRIVALS = new ArrayList<>();
+    /** Those that have one more turn, in the level that they have come into. */
+    private static final List<Entity> AGAIN = new ArrayList<>();
+    /** The last one that was put into another level, by its id, where it was, and whether it has had its turn there. */
+    private static int leftId;
+    @Nullable
+    private static ServerLevel left;
+    private static boolean hadTurn;
     /** Between the start of the areas of divided levels and the barrier. Written by the main thread while no area runs. */
     private static boolean beside;
 
@@ -114,7 +121,7 @@ public final class AreaRun {
         for (final ServerLevel level : levels) {
             guard(level, () -> end(level, hasTimeLeft));
         }
-        guard(server.overworld(), () -> arrivals(server));
+        guard(server.overworld(), AreaRun::arrivals);
         Areas.end();
         for (final ServerLevel level : whole) {
             Areas.begin(false);
@@ -262,7 +269,11 @@ public final class AreaRun {
         final long start = Timings.start();
         final List<Area> areas = map.all();
         for (int i = 0; i < areas.size(); ++i) {
-            level.weft$subTicks(areas.get(i).subTicks);
+            final Area area = areas.get(i);
+            level.weft$subTicks(area.subTicks);
+            if (area.table() != null) {
+                area.table().catchUp(); // what others have left there after its loop. At the next front it can be another area
+            }
         }
         Budgets.takeBack(level, areas);
         level.spigotConfig.currentPrimedTnt = 0;
@@ -339,27 +350,64 @@ public final class AreaRun {
         }
     }
 
-    /** The entity of a turn has come into another level. Paper gives it one more turn if that level ticks after its own. */
+    /** An entity gets into the lists of another level. Before {@link #changedLevel}, and before anything is written to {@code weft$lastTurn}. */
+    static void leaves(final Entity entity, final ServerLevel from) {
+        leftId = entity.getId();
+        left = from;
+        hadTurn = entity.weft$lastTurn == MinecraftServer.currentTick;
+        AGAIN.remove(entity);
+    }
+
+    /**
+     * An entity has come into another level, by its own turn or by that of somebody else. In Paper its number of turns in this tick depends on the order of the levels: it has had one if
+     * the level it was in has had its loop, and gets one if the loop of the new level is still to come. Here the areas of both levels may be anywhere in their ticks. So nobody gives
+     * it a turn now, and what it would have in Paper comes at the end. One that it has had too early can not be taken back, only the next one left out.
+     */
     public static void changedLevel(final Entity entity, final ServerLevel to) {
         final Here here = beside ? Here.orNull() : null;
-        if (here == null || here.area == null || here.area.level == to) {
+        if (here == null || here.area == null) {
             return;
         }
-        for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
-            if (level == here.area.level) {
-                arrived(entity, true);
-                return;
-            }
-            if (level == to) {
-                entity.weft$lastTurn = MinecraftServer.currentTick;
-                return;
-            }
+        final ServerLevel from = leftId == entity.getId() ? left : null;
+        left = null;
+        final int now = here.area.step == Area.CONNECTIONS ? Integer.MAX_VALUE : order(here.area.level); // the connections come after all levels
+        final int target = order(to);
+        final boolean missed = from != null && !hadTurn && order(from) < now;
+        final boolean early = from != null && hadTurn && order(from) > now; // counts as the one that it would have here
+        final boolean again = !early && (target > now || target == now && here.area.step == Area.BEFORE_ENTITIES);
+        if (!to.weft$areas.isDivided()) { // it has a loop of its own when all this is over
+            entity.weft$lastTurn = MinecraftServer.currentTick - (missed || again ? 1 : 0);
+            return;
+        }
+        entity.weft$lastTurn = MinecraftServer.currentTick;
+        if (missed) {
+            ARRIVALS.add(entity);
+        }
+        if (again) {
+            AGAIN.add(entity);
         }
     }
 
-    private static void arrivals(final MinecraftServer server) {
-        for (int i = 0; i < ARRIVALS.size(); ++i) { // a turn can bring more
-            final Entity entity = ARRIVALS.get(i);
+    private static int order(final ServerLevel wanted) {
+        int order = 0;
+        for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
+            if (level == wanted) {
+                break;
+            }
+            ++order;
+        }
+        return order;
+    }
+
+    private static void arrivals() {
+        left = null;
+        arrivals(ARRIVALS);
+        arrivals(AGAIN);
+    }
+
+    private static void arrivals(final List<Entity> entities) {
+        for (int i = 0; i < entities.size(); ++i) { // a turn can bring more
+            final Entity entity = entities.get(i);
             if (entity.isRemoved() || !(entity.level() instanceof final ServerLevel level) || !level.weft$areas.isDivided() || entity.weft$area == null
                 || !level.weft$areas.isAwake || !entity.weft$area.current().entities().contains(entity)) {
                 continue;
@@ -375,7 +423,7 @@ public final class AreaRun {
                 here.leave();
             }
         }
-        ARRIVALS.clear();
+        entities.clear();
     }
 
     /** While areas run beside the main thread, it must not let the chunk system change them between two of its own turns. */
@@ -409,11 +457,27 @@ public final class AreaRun {
             Crew.publish(this, this.areas.length - 1);
             try {
                 this.work();
-                final long start = Timings.start();
-                Lane.serveUntil(this::isDone);
-                Timings.end(Timings.Phase.PARALLEL_WAIT, start);
-            } finally {
-                Crew.withdraw();
+            } catch (final Throwable thrown) {
+                this.failed(null, thrown);
+            }
+            final long start = Timings.start();
+            do { // whatever happens here, nobody may go on while an area runs: after an exception everything is saved
+                try {
+                    Lane.serveUntil(this::isDone);
+                } catch (final Throwable thrown) {
+                    this.failed(null, thrown);
+                }
+            } while (!this.isDone());
+            Timings.end(Timings.Phase.PARALLEL_WAIT, start);
+            Crew.withdraw();
+        }
+
+        private synchronized void failed(@Nullable final Area area, final Throwable thrown) {
+            if (this.thrown == null) {
+                this.where = area == null ? MinecraftServer.getServer().overworld() : area.level;
+                this.thrown = thrown;
+            } else {
+                LOGGER.error("One more exception, in {}", area, thrown);
             }
         }
 
@@ -439,14 +503,7 @@ public final class AreaRun {
                 try {
                     AreaRun.run(here, area);
                 } catch (final Throwable thrown) {
-                    synchronized (this) {
-                        if (this.thrown == null) {
-                            this.where = area.level;
-                            this.thrown = thrown;
-                        } else {
-                            LOGGER.error("One more exception, in {}", area, thrown);
-                        }
-                    }
+                    this.failed(area, thrown);
                 } finally {
                     if (this.done.incrementAndGet() == this.areas.length) {
                         Lane.wakeMain();
@@ -488,6 +545,7 @@ public final class AreaRun {
             state.area = area.areaState();
         }
         area.handlingTick = true;
+        area.step = Area.BEFORE_ENTITIES;
         area.seed(map.seed);
         try {
             if (map.runsNormally && !area.level.isDebug()) {
@@ -509,6 +567,7 @@ public final class AreaRun {
             }
             here.turn.end();
             area.handlingTick = false;
+            area.step = Area.ENTITIES;
             if (map.isAwake) {
                 entities(here, area);
                 area.beginWork(here);
@@ -516,6 +575,7 @@ public final class AreaRun {
                 here.turn.end();
             }
             if (!area.connections.isEmpty()) {
+                area.step = Area.CONNECTIONS;
                 connections(here, area);
             }
             save(area);
@@ -556,6 +616,9 @@ public final class AreaRun {
                 continue; // he was kicked or put into the configuration phase meanwhile
             }
             final ServerPlayer player = listener.player;
+            if (!Here.runs(player)) {
+                continue; // a listener has taken him to another area, where somebody else may write him now. The server thread ticks his connection when the levels are done
+            }
             here.turn.begin(player, seed);
             try {
                 connection.weft$tickedAt = MinecraftServer.currentTick;

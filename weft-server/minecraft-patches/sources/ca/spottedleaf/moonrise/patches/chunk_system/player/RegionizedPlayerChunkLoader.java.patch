@@ -8,7 +8,7 @@
          long currTime = System.nanoTime();
          for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
              final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
-@@ -315,6 +_,23 @@
+@@ -315,6 +_,26 @@
          }
      }
  
@@ -19,11 +19,14 @@
 +            return;
 +        }
 +        final long time = System.nanoTime();
++        final weft.area.Here here = weft.area.Here.now();
 +        for (int i = 0; i < players.size(); ++i) {
 +            final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)players.get(i)).moonrise$getChunkLoader();
-+            if (loader != null && !loader.removed && loader.world == this.world) {
++            if (loader != null && !loader.removed && loader.world == this.world && weft.area.Here.runs(players.get(i))) { // else a listener of the one before has taken him to another area
++                here.turn.entity = players.get(i); // if a listener takes him away now, his new area rests until this is over
 +                loader.update();
-+                loader.updateQueues(time);
++                if (!loader.removed && weft.area.Here.runs(players.get(i))) loader.updateQueues(time);
++                here.turn.entity = null;
 +            }
 +        }
 +    }

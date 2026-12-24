@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/level/gameevent/DynamicGameEventListener.java
++++ b/net/minecraft/world/level/gameevent/DynamicGameEventListener.java
+@@ -51,6 +_,8 @@
+         if (sectionPos != null) {
+             ChunkAccess chunk = level.getChunkIfLoadedImmediately(sectionPos.getX(), sectionPos.getZ()); // Paper - Perf: can cause sync loads while completing a chunk, resulting in deadlock
+             if (chunk != null) {
++                if (chunk instanceof net.minecraft.world.level.chunk.LevelChunk levelChunk) weft.area.Gate.outside(weft.area.Cause.GAME_EVENT, levelChunk); // Weft - areas - a guest comes with its listener, or leaves with it
++                if (weft.area.Areas.VERIFY && level instanceof ServerLevel serverLevel) weft.area.Witness.place(serverLevel, sectionPos.getX(), sectionPos.getZ(), "listeners of a chunk"); // Weft - areas
+                 dispatcherConsumer.accept(chunk.getListenerRegistry(sectionPos.y()));
+             }
+         }

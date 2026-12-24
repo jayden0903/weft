@@ -9,6 +9,46 @@
      private static String getThreadContext() {
          return "thread=" + Thread.currentThread().getName();
      }
+@@ -31,6 +_,7 @@
+     }
+ 
+     public static void ensureTickThread(final Level world, final BlockPos pos, final String reason) {
++        if (weft.area.Areas.VERIFY) weft.area.Witness.place(world, pos, reason); // Weft - areas
+         if (!isTickThreadFor(world, pos)) {
+             final String ex = "Thread failed main thread check: " +
+                                reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", block_pos=" + pos;
+@@ -40,6 +_,7 @@
+     }
+ 
+     public static void ensureTickThread(final Level world, final BlockPos pos, final int blockRadius, final String reason) {
++        if (weft.area.Areas.VERIFY) weft.area.Witness.place(world, pos, reason); // Weft - areas
+         if (!isTickThreadFor(world, pos, blockRadius)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", block_pos=" + pos + ", block_radius=" + blockRadius;
+@@ -49,6 +_,7 @@
+     }
+ 
+     public static void ensureTickThread(final Level world, final ChunkPos pos, final String reason) {
++        if (weft.area.Areas.VERIFY) weft.area.Witness.place(world, pos.x, pos.z, reason); // Weft - areas
+         if (!isTickThreadFor(world, pos)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", chunk_pos=" + pos;
+@@ -58,6 +_,7 @@
+     }
+ 
+     public static void ensureTickThread(final Level world, final int chunkX, final int chunkZ, final String reason) {
++        if (weft.area.Areas.VERIFY) weft.area.Witness.place(world, chunkX, chunkZ, reason); // Weft - areas
+         if (!isTickThreadFor(world, chunkX, chunkZ)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", chunk_pos=" + new ChunkPos(chunkX, chunkZ);
+@@ -67,6 +_,7 @@
+     }
+ 
+     public static void ensureTickThread(final Entity entity, final String reason) {
++        if (weft.area.Areas.VERIFY) weft.area.Witness.entity(entity, reason); // Weft - areas
+         if (!isTickThreadFor(entity)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", entity=" + EntityUtil.dumpEntity(entity);
 @@ -93,6 +_,9 @@
          }
      }

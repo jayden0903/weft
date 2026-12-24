@@ -88,6 +88,8 @@ public final class TickTable {
     private final RandomTicks randomTicks;
     private final int sections; // of a chunk
     private final boolean ofArea;
+    @Nullable
+    private final weft.area.Area area;
     private final Object lock;
 
     // the rows
@@ -221,11 +223,13 @@ public final class TickTable {
 
     /** For the whole level. */
     public TickTable(final ServerLevel level, final RandomTicks randomTicks) {
-        this(level, randomTicks, false);
+        this(level, randomTicks, null);
     }
 
-    /** @param ofArea whether it is for an area: then only the thread that runs it comes here, and the server thread while the area is at rest */
-    public TickTable(final ServerLevel level, final RandomTicks randomTicks, final boolean ofArea) {
+    /** @param area whose it is, or null: only the thread that runs an area comes to its table, and the server thread while the area is at rest. All others leave something for it */
+    public TickTable(final ServerLevel level, final RandomTicks randomTicks, @Nullable final weft.area.Area area) {
+        final boolean ofArea = area != null;
+        this.area = area;
         this.ofArea = ofArea;
         this.lock = ofArea ? new Object() : null;
         this.checks = ofArea ? new SlowRound() : null;
@@ -245,7 +249,7 @@ public final class TickTable {
 
     /** The table that has or would have a row for this chunk. Null if there are no tables. */
     @Nullable
-    static TickTable of(final LevelChunk chunk) {
+    public static TickTable of(final LevelChunk chunk) {
         final TickTable table = chunk.weft$table;
         return table != null ? table : chunk.weft$area != null ? chunk.weft$area.current().table() : chunk.level.weft$tickTable;
     }
@@ -325,6 +329,14 @@ public final class TickTable {
     /** Whether the rows have to stay where they are. With the lock. */
     private boolean isFixed() {
         return (this.running || !this.ofArea && Shared.isShared()) && !this.takingIn;
+    }
+
+    /**
+     * Whether another thread may be at this table: the squares of a player reach chunks of other areas, beyond land that is not loaded. Then the chunk comes or goes when that thread
+     * begins its next loop, or at the end of the tick. The same while something like that still waits, so that all of it happens in order. With the lock.
+     */
+    private boolean isElsewhere() {
+        return this.ofArea && !this.takingIn && (!this.afterwards.isEmpty() || !weft.area.Here.holds(this.area));
     }
 
     private Object lock() {
@@ -865,7 +877,7 @@ public final class TickTable {
     /** The chunk was added at the end of the list. */
     public void add(final LevelChunk chunk) {
         synchronized (this.lock()) {
-            if (this.isFixed()) {
+            if (this.isFixed() || this.isElsewhere()) {
                 this.afterwards.add(() -> this.add(chunk));
                 return;
             }
@@ -901,8 +913,11 @@ public final class TickTable {
     /** The chunk was removed from the list, and the last one took its place. */
     public void remove(final LevelChunk chunk) {
         synchronized (this.lock()) {
-            if (this.isFixed()) {
+            if (this.isFixed() || this.isElsewhere()) {
                 this.afterwards.add(() -> this.remove(chunk));
+                return;
+            }
+            if (chunk.weft$table != this) {
                 return;
             }
             final int row = chunk.weft$row;

@@ -25,6 +25,8 @@ public final class Crew {
     private static final int CORES = Runtime.getRuntime().availableProcessors();
     /** How many threads the server starts besides the main thread, if it starts any. */
     public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Math.min(7, CORES - (CORES >= 6 ? 2 : 1)));
+    /** So long the threads stay awake at most while they are {@link #held}: if a listener hangs, they do not use up the machine. Who publishes work wakes them anyway. */
+    private static final long HELD_NANOS = 5_000_000L;
     private static final long SPIN_NANOS = CORES <= THREADS ? 0L : Long.getLong("weft.spinMicros", 30L) * 1_000L;
 
     /** Threads that only take part while others wait for the main thread, see {@link #relieve}. With areas only. */
@@ -200,7 +202,7 @@ public final class Crew {
 
     private static void await(final AreaThread thread, final int seen) {
         final long start = System.nanoTime();
-        while (held || System.nanoTime() - start < SPIN_NANOS) {
+        for (long waited; (waited = System.nanoTime() - start) < SPIN_NANOS || held && waited < HELD_NANOS; ) {
             if (hasWork(thread, seen)) {
                 return;
             }
@@ -208,7 +210,7 @@ public final class Crew {
         }
         // first announce, then look again: either this thread sees what changed or the main thread sees the flag
         thread.parked = true;
-        if (!hasWork(thread, seen) && !held && isRunning(thread)) {
+        if (!hasWork(thread, seen) && (!held || System.nanoTime() - start >= HELD_NANOS) && isRunning(thread)) {
             LockSupport.park(thread);
         }
         thread.parked = false;
