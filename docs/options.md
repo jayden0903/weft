@@ -11,6 +11,35 @@ Most optimizations have a switch of their own.
 | `-Dweft.<name>=false` | Turns off one optimization |
 | `-Dweft.all=false` | Turns off all of them (if even the random numbers have to match Paper) |
 
+## Several threads (off by default)
+
+| Option | What it does |
+|---|---|
+| `-Dweft.areas=true` | Splits the world into areas, one for each group of players far from the others, and ticks them on several threads |
+| `-Dweft.team=true` | Also shares one crowded place between the threads (needs `-Dweft.areas=true`) |
+| `-Dweft.threads=<n>` | Number of helper threads beside the main thread. Default: 2 on 4 processors, 3 on 5 to 8, 5 on more |
+
+Average tick time on a server with 8 vCPUs, measured before the beta, one run each unless noted:
+
+| Bots | 1 thread | 4 threads | |
+|---|---|---|---|
+| 60 players spread out | 37.1 ms | 13.8 ms | 2.7x |
+| 100 players in a town | 11.1 ms | 6.3 ms | 1.8x |
+| 400 players in a town | 19.0 ms | 12.0 ms | 1.6x |
+| 100 players in PvP with many plugins (2 runs each) | 14.2 ms | 16.0 ms | slower |
+
+- Plugin code stays on the main thread. Listeners can hear the events of different areas in another order than on Paper, so try it with your plugins first.
+- More threads are not always better. On that server, 8 threads were hardly faster than one in crowds.
+- Nobody has measured a server with 16 or more processors yet.
+
+## Shortcuts for network plugins (on by default)
+
+| Option | What it does |
+|---|---|
+| `-Dweft.pass=false` | Packets go through the network handlers of all plugins again, also of those that do nothing with them |
+| `-Dweft.grim=false` | Leaves GrimAC as it is. Weft knows only version 2.3.74 and never touches others |
+| `-Dweft.via.pass=false` | Packets that need no translation go through ViaVersion again. Weft knows only version 5.13.2 |
+
 ## Measuring and checking
 
 | Option | What it does |

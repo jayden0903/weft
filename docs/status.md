@@ -24,13 +24,14 @@ Finished features are first collected and reviewed together on `next`, and move 
 
 ## Reviews
 
-- **Ticking on several threads:** Two reviews are done (one tried to break it, one ran it with 18 real plugins), and the faults they found are fixed. One of them could freeze the server for good when ProtocolLib was installed.
-- **Crowds, Skript, sending and saving:** joined, and being reviewed together now. The network part is being reviewed as well.
-- **Still to do:** the final review of everything joined together, with long runs, updates from Paper and back, and many plugins.
+- **Everything joined together:** the final review is done, and the faults it found are fixed. What was checked is in [Compatibility](compatibility.md).
+- **Ticking on several threads:** Reviewed as well, but one difference is not explained yet: on 6 threads, one test scene with plugins that interfere in fights ends differently than on one thread. It stays off by default.
+- **Still to do before the first beta:** the speed comparison with Paper, Purpur, Folia and Leaf.
+- **Not done yet:** runs of several hours, servers with real players, servers with 16 or more processors.
 
 ## In progress
 
-- PvP servers with many plugins: less work on the main thread
+- PvP servers with many plugins: less work on the main thread (built and reviewed, comes after the beta)
 - Crowded places on several cores
 - Spreading players evenly over the network threads
 - Tick spikes during autosaves
