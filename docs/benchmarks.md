@@ -1,98 +1,101 @@
-# 측정값
+# Benchmarks
 
-봇으로 잰 값입니다. 실제 사람이 많은 서버에서는 아직 재지 못했습니다. 따로 적지 않으면 서버 스레드 하나로 돌렸습니다.
+All numbers were measured with bots. Weft has not been measured yet on a server with many real players. Unless stated otherwise, the server ticks on one thread.
 
 ## Apple M5 Pro
 
-순정 Paper 1.21.4(빌드 232)와 Weft를 따로 띄워서 같은 월드, 같은 봇, 같은 Java 옵션으로 쟀습니다. 한쪽에 두 번씩 돌린 평균이고, 느린 틱도 빼지 않았습니다. Apple M5 Pro, Java 21, 시간은 밤에 고정(몹이 많은 상태), 2026년 12월 24일.
+Stock Paper 1.21.4 (build 232) and Weft ran as separate servers with the same world, the same bots and the same Java options. Each number is the average of two runs, and slow ticks are included. Apple M5 Pro, Java 21, time fixed at night (many mobs), 24 December 2026.
 
-| Paper → Weft | 흩어진 20명 | 마을에 모인 100명 | 로비에 모인 약 100명 |
+| Paper → Weft | 20 players, spread out | 100 players in a town | About 100 players in a lobby |
 |---|---|---|---|
-| 평균 틱 | 17.3 → 5.2 ms | 12.2 → 4.3 ms | 2.2 → 1.2 ms |
-| 느린 틱 (p99) | 25.8 → 9.1 ms | 18.5 → 6.7 ms | 5.9 → 3.7 ms |
-| 메인 스레드가 틱마다 쓰는 CPU (틱 사이 포함) | 17.8 → 6.0 ms | 13.9 → 6.2 ms | 3.5 → 2.3 ms |
-| 서버 전체 CPU (코어 수) | 0.57 → 0.29 | 0.60 → 0.32 | 0.28 → 0.16 |
-| 살아 있는 객체 메모리 | 1088 → 1104 MB | 539 → 593 MB | 431 → 461 MB |
+| Average tick | 17.3 → 5.2 ms | 12.2 → 4.3 ms | 2.2 → 1.2 ms |
+| Slow ticks (p99) | 25.8 → 9.1 ms | 18.5 → 6.7 ms | 5.9 → 3.7 ms |
+| CPU time of the main thread per tick (including between ticks) | 17.8 → 6.0 ms | 13.9 → 6.2 ms | 3.5 → 2.3 ms |
+| CPU of the whole server (cores) | 0.57 → 0.29 | 0.60 → 0.32 | 0.28 → 0.16 |
+| Memory of live objects | 1088 → 1104 MB | 539 → 593 MB | 431 → 461 MB |
 
-- 줄어든 것은 확실하지만 정확한 크기는 아직 모릅니다. 두 번씩만 돌렸고, 봇과 다른 작업도 같은 맥에서 함께 돌고 있었습니다. 평균 틱이 준 비율은 95 % 신뢰 구간으로 흩어진 20명 67\~72 %, 마을 55\~72 %, 로비 36\~58 %입니다.
-- 낮이거나 몹이 적은 서버에서는 이득이 더 작을 수 있습니다(재지 않음).
-- **Weft가 못한 점:** 플레이어가 한곳에 모이면 메모리를 7\~10 % 더 씁니다. 자동 저장 뒤에 틱이 느려지는 것은 줄이지 못했습니다. 서버를 켜는 시간은 비슷하거나 0.5초쯤 깁니다.
-- ProtocolLib처럼 네트워크에 끼어드는 플러그인이 있으면 이득이 줄어듭니다. 비슷한 조건을 만들어 재니 로비의 전체 CPU 절약이 45 %에서 26 %로 줄었습니다.
-- 플러그인이 많은 서버는 순정 Paper와 아직 비교하지 않았습니다.
+- The reduction is certain, its exact size is not. There were only two runs per side, and the bots and other work shared the same Mac. The 95% confidence intervals for the reduction of the average tick are 67–72% (spread out), 55–72% (town) and 36–58% (lobby).
+- The gain may be smaller by day or on servers with few mobs (not measured).
+- **Where Weft does worse:** When players gather in one place, it uses 7–10% more memory. Slower ticks after an autosave have not improved. Startup takes about the same time or up to half a second longer.
+- Plugins that hook into the network, such as ProtocolLib, reduce the gain. In a test that imitates this, the CPU saved in the lobby fell from 45% to 26%.
+- Servers with many plugins have not been compared with stock Paper on this machine.
 
-## 4 vCPU EPYC 서버
+## EPYC server with 4 vCPUs
 
-빌린 리눅스 서버 두 대(EPYC 7003, 메모리 8 GB)에서 같은 방식으로 쟀습니다. Ubuntu 24.04, Java 21, 힙 4 GB, 스레드 하나, 밤, 2026년 12월 24일. 2\~3번씩 돌린 평균이고, 원본 기록에서 따로 다시 계산해 확인했습니다.
+Measured the same way on two rented Linux servers (EPYC 7003, 8 GB of memory). Ubuntu 24.04, Java 21, 4 GB heap, one thread, night, 24 December 2026. Averages of 2 to 3 runs, recalculated separately from the raw logs.
 
-| Paper → Weft | 흩어진 20명 | 마을에 모인 100명 | 로비에 모인 약 100명 |
+| Paper → Weft | 20 players, spread out | 100 players in a town | About 100 players in a lobby |
 |---|---|---|---|
-| 평균 틱 | 35.0 → 14.9 ms | 25.2 → 10.8 ms | 8.9 → 4.2 ms |
-| 느린 틱 (p99) | 45.4 → 23.0 ms | 36.4 → 16.5 ms | 18.6 → 15.2 ms |
-| 메인 스레드가 틱마다 쓰는 CPU (틱 사이 포함) | 35.6 → 16.2 ms | 26.6 → 13.1 ms | 10.5 → 6.4 ms |
-| 서버 전체 CPU (코어 수) | 0.98 → 0.61 | 1.05 → 0.66 | 0.75 → 0.43 |
+| Average tick | 35.0 → 14.9 ms | 25.2 → 10.8 ms | 8.9 → 4.2 ms |
+| Slow ticks (p99) | 45.4 → 23.0 ms | 36.4 → 16.5 ms | 18.6 → 15.2 ms |
+| CPU time of the main thread per tick (including between ticks) | 35.6 → 16.2 ms | 26.6 → 13.1 ms | 10.5 → 6.4 ms |
+| CPU of the whole server (cores) | 0.98 → 0.61 | 1.05 → 0.66 | 0.75 → 0.43 |
 
-- 맥에서는 3.3배인데 여기서는 2.3배입니다. 이 서버는 한가한 코어의 클럭을 낮춰서, 일을 덜 하는 Weft가 더 느린 클럭으로 돕니다. `next`에 넣은 큰 메모리 페이지와 클럭을 붙잡는 옵션(`-Dweft.awake=25`)을 쓰면 흩어진 20명이 38.3 → 11.3 ms, 3.4배입니다(두 번씩). 대신 이 옵션은 CPU를 코어 0.2개쯤 더 씁니다.
-- 흩어진 20명은 같은 서버를 다시 돌려도 최대 39 % 다르게 나왔습니다.
+- With 20 players spread out, Weft is 3.3x faster on the Mac but 2.3x faster here. This server lowers the clock of idle cores, so Weft, which has less to do, runs at a lower clock. With large memory pages and the option that keeps the clock up (`-Dweft.awake=25`), both on `next`, 20 spread-out players go from 38.3 to 11.3 ms, or 3.4x (two runs each). The option costs about 0.2 cores of extra CPU.
+- With 20 players spread out, repeated runs of the same server differed by up to 39%.
 
-아래 표들의 Weft는 아직 `main`에 없는 개발 중인 버전입니다.
+In the tables below, Weft is a development version that is not on `main` yet.
 
-### 사람이 적은 서버
+### Servers with few players
 
-야생에 흩어진 봇, 플러그인 없음, 스레드 하나, 힙 4 GB. 5분씩 두 번 돌린 평균이고, CPU와 메모리는 서버 프로세스 전체입니다. 여기의 Weft는 `next`입니다.
+Bots spread out in the wild, no plugins, one thread, 4 GB heap. Averages of two runs of 5 minutes. CPU and memory are those of the whole server process. Weft is the `next` branch here.
 
-| Paper → Weft | 0명 | 3명 | 10명 |
+| Paper → Weft | 0 players | 3 players | 10 players |
 |---|---|---|---|
-| 서버 전체 CPU (코어 수) | 0.04 → 0.04 | 0.36 → 0.20 | 0.70 → 0.34 |
-| 평균 틱 | 1 ms 미만 | 11.0 → 3.8 ms | 22.5 → 7.5 ms |
-| 메모리 (RSS) | 1.07 → 1.17 GB | 2.02 → 1.63 GB | 1.98 → 1.87 GB |
+| CPU of the whole server (cores) | 0.04 → 0.04 | 0.36 → 0.20 | 0.70 → 0.34 |
+| Average tick | under 1 ms | 11.0 → 3.8 ms | 22.5 → 7.5 ms |
+| Memory (RSS) | 1.07 → 1.17 GB | 2.02 → 1.63 GB | 1.98 → 1.87 GB |
 
-- Weft의 메모리는 큰 메모리 페이지가 아직 쓰지 않은 힙까지 채우던 문제를 고친 뒤에 한 번씩 잰 값입니다(0명은 2분, 3명과 10명은 5분). 고치기 전에는 0명 1.64\~1.93 GB, 3명 1.59\~1.88 GB, 10명 1.94\~1.95 GB였습니다.
-- Weft의 CPU와 틱은 고치기 전에 잰 값입니다. 고친 뒤 한 번 쟀을 때는 3명 0.21개와 4.1 ms, 10명 0.36개와 8.1 ms로 조금 높았습니다. 수정 때문인지 돌릴 때마다 생기는 차이인지는 아직 모릅니다.
-- 메모리는 같은 서버도 돌릴 때마다 많이 달랐습니다(3명일 때 Paper 1.64\~2.40 GB).
+- Weft's memory was measured once each (2 minutes with 0 players, 5 minutes with 3 and 10) after a fix: large memory pages used to fill heap that was not in use yet. Before the fix it was 1.64–1.93 GB with 0 players, 1.59–1.88 GB with 3 and 1.94–1.95 GB with 10.
+- Weft's CPU and tick times are from before that fix. A single run after it was slightly higher: 0.21 cores and 4.1 ms with 3 players, 0.36 cores and 8.1 ms with 10. We do not know yet whether the fix causes this or whether it is normal variation between runs.
+- Memory varied a lot between runs of the same server (Paper with 3 players: 1.64–2.40 GB).
 
-### 버티는 인원
+### How many players it holds
 
-평균 틱이 50 ms가 되기 전까지 버틴 인원입니다. 플러그인 없이 두 번씩 돌렸습니다.
+The number of players before the average tick reaches 50 ms. No plugins, two runs each.
 
-| | 순정 Paper | Weft, 스레드 하나 | Weft, 보조 스레드 2개 |
+| | Stock Paper | Weft, one thread | Weft, 2 helper threads |
 |---|---|---|---|
-| 흩어진 플레이어 | 약 30명 | 약 90\~105명 | 119명 이상 |
-| 좁은 마을에 모인 플레이어 | 약 230명 | 약 500명 | 약 470\~500명 |
+| Players spread out | about 30 | about 90–105 | 119 or more |
+| Players in a small town | about 230 | about 500 | about 470–500 |
 
-### 플러그인 18개와 스크립트가 많은 PvP
+### PvP with 18 plugins and many scripts
 
-모두가 싸우는 200×400 판에서 초당 20틱을 지킨 인원입니다. 봇을 늘려 가며 두 번 이상 돌렸습니다.
+The number of players who can all fight in a 200×400 arena while the server keeps 20 ticks per second. Bots were added step by step, in two or more runs.
 
-| 순정 Paper | Weft, 스레드 하나 |
+| Stock Paper | Weft, one thread |
 |---|---|
-| 약 65\~80명 | 약 90\~105명 |
+| about 65–80 | about 90–105 |
 
-### 새 청크 만들기
+### Generating new chunks
 
-5명이 새 땅으로 60초 동안 날아갔습니다. 양쪽 다 기본 설정으로 두 번씩 돌렸습니다.
+5 players fly into new land for 60 seconds. Default settings on both sides, two runs each.
 
-| | 순정 Paper | Weft |
+| | Stock Paper | Weft |
 |---|---|---|
-| 새 청크 | 초당 14개 | 초당 168개 |
-| 날아간 거리 (최대 1,295블록) | 약 400블록 | 1,295블록 |
-| 그동안의 평균 틱 | 5.4 ms | 14.4 ms |
+| New chunks | 14 per second | 168 per second |
+| Distance flown (at most 1,295 blocks) | about 400 blocks | 1,295 blocks |
+| Average tick meanwhile | 5.4 ms | 14.4 ms |
 
-- Paper는 4코어에서 생성 스레드를 1개, Weft는 3개 씁니다. 똑같이 3개로 맞추면 4.4배(켠 직후), 5\~8배(그 뒤)입니다. 혼자 있는 플레이어는 Paper의 기본 제한(초당 75개) 때문에 많아야 4.5배쯤입니다(계산).
-- 같은 순서로 만들면 순정 Paper와 같은 땅이 나옵니다. 시드 3개, 오버월드와 네더와 엔드에서 생성 단계 88,368개(완성된 청크 4,080개)를 비교했고 모두 같았습니다.
-- 한곳에 몰리면 4코어에서는 보조 스레드가 도움이 되지 않았고, 플러그인이 많은 PvP에서는 오히려 느려졌습니다(한 번씩).
-- **Weft가 못한 점:** 흩어진 플레이어 약 100명이 한꺼번에 나가면, 저장을 기다리는 청크가 5 GB 힙을 다 채웠습니다(긴 시험 세 번 모두, 그중 두 번은 서버가 꺼졌습니다). `next`에서 고쳤습니다: 100명이 한꺼번에 나가는 시험을 세 번(힙 5 GB 한 번, 4 GB 두 번) 오류 없이 통과했고, 나가는 동안 가장 긴 틱은 0.18\~0.24초였습니다. 순정 Paper는 힙 5 GB로 한 번 돌렸을 때 나가는 동안 메모리가 부족해졌습니다(OutOfMemoryError). 아직 남은 것: 100명이 20초 안에 들어올 때 메모리가 꽉 차서 1초쯤 멈추는 메모리 정리가 1\~3번 있었습니다. 새 땅을 처음 만들 때 가장 긴 틱도 Paper보다 깁니다(약 210\~440 ms 대 44\~116 ms).
+- On 4 cores, Paper uses 1 thread for generation and Weft uses 3. With 3 threads on both sides, Weft is 4.4x faster right after startup and 5–8x faster later on. For a single player the gain is at most about 4.5x, because Paper limits each player to 75 chunks per second by default (calculated).
+- If chunks are generated in the same order, the land is the same as on stock Paper. 88,368 generation steps (4,080 finished chunks) with 3 seeds in the overworld, the Nether and the End were compared, and all of them matched.
+- When players crowded into one place, helper threads did not help on 4 cores. In PvP with many plugins they made the server slower (one run each).
+- **Where Weft does worse:**
+  - When about 100 spread-out players left at once, the chunks waiting to be saved filled a 5 GB heap. This happened in all three long tests, and the server crashed in two of them. It is fixed on `next`: three tests with 100 players leaving at once (one with a 5 GB heap, two with 4 GB) passed without errors, and the longest tick while they left was 0.18–0.24 seconds. Stock Paper, in a single run with a 5 GB heap, ran out of memory while they left (OutOfMemoryError).
+  - Still open: when 100 players join within 20 seconds, memory fills up and garbage collection stops the server 1 to 3 times for about a second.
+  - The longest tick when new land is first generated is longer than on Paper (about 210–440 ms against 44–116 ms).
 
-## 어느 부분에서 줄었나
+## Where the time is saved
 
-한 Weft 서버 안에서 최적화를 번갈아 켜고 끄며 쟀습니다. 흩어진 봇 20명, 120초. **순정 Paper와의 비교가 아닙니다.**
+Measured inside a single Weft server by turning the optimizations on and off in turns. 20 bots spread out, 120 seconds. **This is not a comparison with stock Paper.**
 
-| 틱당 시간 | 끔 (Paper 코드) | 켬 | 차이 |
+| Time per tick | Off (Paper's code) | On | Difference |
 |---|---|---|---|
-| 전체 | 16.6 ms | 5.6 ms | -66 % |
-| 엔티티 | 7.0 ms | 3.6 ms | -49 % |
-| 청크 처리 (스폰, 랜덤 틱) | 4.6 ms | 0.8 ms | -81 % |
-| 추적 | 1.3 ms | 0.4 ms | -72 % |
+| Total | 16.6 ms | 5.6 ms | -66% |
+| Entities | 7.0 ms | 3.6 ms | -49% |
+| Chunk ticking (spawning, random ticks) | 4.6 ms | 0.8 ms | -81% |
+| Tracking | 1.3 ms | 0.4 ms | -72% |
 
-- "끔"에도 Weft가 기록을 유지하는 비용이 들어 있습니다.
-- 중앙값의 4배가 넘는 틱(저장, 접속, 메모리 정리)이 든 구간은 양쪽에서 똑같이 뺐습니다. 그래서 튀는 틱은 이 표에 나오지 않습니다.
-- 일부 일은 틱과 틱 사이로 옮겼고, 그 시간은 이 표에 없습니다. 위 표의 "메인 스레드가 틱마다 쓰는 CPU"에는 들어 있습니다.
+- "Off" still includes what it costs Weft to keep its records up to date.
+- Stretches with ticks longer than 4 times the median (saving, logins, garbage collection) were left out on both sides, so spikes do not show in this table.
+- Some work moved from the tick to the time between ticks, which this table does not include. The rows "CPU time of the main thread per tick" above do include it.

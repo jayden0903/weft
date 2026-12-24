@@ -6,7 +6,7 @@ No fonts and no libraries are needed. The wordmark is drawn with strokes, so it 
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONT = "system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif"
+FONT = "system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
 THEMES = {
     'light': dict(ink='#1f2328', soft='#59636e', thread='#e5481f', other='#c4cbd3', line='#d1d9e0'),
     'dark': dict(ink='#f0f6fc', soft='#9198a1', thread='#ff6b3d', other='#59636e', line='#3d444d'),
@@ -72,8 +72,8 @@ def bars(name, title, note, unit, rows, top):
 
 for theme, c in THEMES.items():
     logo(theme, c)
-bars('tick', '평균 틱 시간, 짧을수록 좋음', '4 vCPU EPYC 서버, 서버 스레드 하나, 플러그인 없음, 봇으로 측정', ' ms', [
-    ('흩어진 20명', '2.3배 빠름', (35.0, '35.0'), (14.9, '14.9')),
-    ('마을에 모인 100명', '2.3배 빠름', (25.2, '25.2'), (10.8, '10.8')),
-    ('로비 약 100명', '2.1배 빠름', (8.9, '8.9'), (4.2, '4.2')),
+bars('tick', 'Average tick time, shorter is better', 'EPYC server with 4 vCPUs, one server thread, no plugins, measured with bots', ' ms', [
+    ('20 players, spread out', '2.3x faster', (35.0, '35.0'), (14.9, '14.9')),
+    ('100 players in a town', '2.3x faster', (25.2, '25.2'), (10.8, '10.8')),
+    ('About 100 in a lobby', '2.1x faster', (8.9, '8.9'), (4.2, '4.2')),
 ], 36)
