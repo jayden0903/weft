@@ -81,8 +81,8 @@ def bars(name, title, note, unit, rows, top):
 for theme, c in THEMES.items():
     logo(theme, c)
 icon(THEMES['dark'])
-bars('tick', 'Average tick time, shorter is better', 'EPYC server with 4 vCPUs, one server thread, no plugins, measured with bots', ' ms', [
-    ('20 players, spread out', '2.3x faster', (35.0, '35.0'), (14.9, '14.9')),
-    ('100 players in a town', '2.3x faster', (25.2, '25.2'), (10.8, '10.8')),
-    ('About 100 in a lobby', '2.1x faster', (8.9, '8.9'), (4.2, '4.2')),
-], 36)
+bars('tick', 'Average tick time, shorter is better', 'EPYC server with 4 vCPUs, one tick thread, measured with bots', ' ms', [
+    ('20 players, spread out', '3.1x faster', (36.7, '36.7'), (11.8, '11.8')),
+    ('100 players in a town', '3.3x faster', (27.2, '27.2'), (8.2, '8.2')),
+    ('65 in PvP, 18 plugins', '2.6x faster', (23.8, '23.8'), (9.3, '9.3')),
+], 38)

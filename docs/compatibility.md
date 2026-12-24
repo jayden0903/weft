@@ -27,6 +27,8 @@ All of this was done with bots. No run lasted for hours, and there were no real 
 - **There and back:** one server folder was opened by Paper, Weft, Paper, Weft and Paper again. Weft reported no errors.
 - **21 minutes with 60 fighters:** the memory in use did not grow.
 
+**Known problem:** With many plugins and scripts, Skript failed to load its aliases in 2 of 16 starts (`Could not load aliases concurrently`). A restart fixes it. We have seen the same error once on stock Paper, but do not know yet whether it is more frequent on Weft.
+
 ## What plugins can notice
 
 - `Bukkit.getName()` returns `Weft`, not `Paper`.

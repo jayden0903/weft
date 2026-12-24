@@ -19,17 +19,10 @@ Most optimizations have a switch of their own.
 | `-Dweft.team=true` | Also shares one crowded place between the threads (needs `-Dweft.areas=true`) |
 | `-Dweft.threads=<n>` | Number of helper threads beside the main thread. Default: 2 on 4 processors, 3 on 5 to 8, 5 on more |
 
-Average tick time on a server with 8 vCPUs, measured before the beta, one run each unless noted:
-
-| Bots | 1 thread | 4 threads | |
-|---|---|---|---|
-| 60 players spread out | 37.1 ms | 13.8 ms | 2.7x |
-| 100 players in a town | 11.1 ms | 6.3 ms | 1.8x |
-| 400 players in a town | 19.0 ms | 12.0 ms | 1.6x |
-| 100 players in PvP with many plugins (2 runs each) | 14.2 ms | 16.0 ms | slower |
+On a server with 8 vCPUs, 4 threads made the average tick 3.2 times shorter with 120 spread-out players, 1.9 times with 400 players in a town and 1.7 times with 100. In PvP with many plugins they brought next to nothing. [All numbers](benchmarks.md#the-tick-on-several-threads-optional-off-by-default)
 
 - Plugin code stays on the main thread. Listeners can hear the events of different areas in another order than on Paper, so try it with your plugins first.
-- More threads are not always better. On that server, 8 threads were hardly faster than one in crowds.
+- More threads are not always better. On that server, 8 threads were slower than 4 in crowds.
 - Nobody has measured a server with 16 or more processors yet.
 
 ## Shortcuts for network plugins (on by default)

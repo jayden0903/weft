@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="358" viewBox="0 0 860 358" role="img" aria-label="Average tick time, shorter is better" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
 <text x="0" y="24" font-size="20" font-weight="600" fill="#1f2328">Average tick time, shorter is better</text>
-<text x="0" y="50" font-size="14" fill="#59636e">EPYC server with 4 vCPUs, one server thread, no plugins, measured with bots</text>
+<text x="0" y="50" font-size="14" fill="#59636e">EPYC server with 4 vCPUs, one tick thread, measured with bots</text>
 <rect x="692" y="12" width="12" height="12" rx="3" fill="#c4cbd3"/><text x="711" y="23" font-size="14" fill="#1f2328">Paper</text>
 <rect x="778" y="12" width="12" height="12" rx="3" fill="#e5481f"/><text x="797" y="23" font-size="14" fill="#1f2328">Weft</text>
 <text x="0" y="112" font-size="16" font-weight="600" fill="#1f2328">20 players, spread out</text>
-<text x="0" y="134" font-size="14" fill="#59636e">2.3x faster</text>
-<path d="M218 92h513.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-513.2z" fill="#c4cbd3"/>
-<text x="745.2" y="109" font-size="15" font-weight="400" fill="#1f2328">35.0 ms</text>
-<path d="M218 118h216.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-216.2z" fill="#e5481f"/>
-<text x="448.2" y="135" font-size="15" font-weight="600" fill="#1f2328">14.9 ms</text>
+<text x="0" y="134" font-size="14" fill="#59636e">3.1x faster</text>
+<path d="M218 92h509.8a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-509.8z" fill="#c4cbd3"/>
+<text x="741.8" y="109" font-size="15" font-weight="400" fill="#1f2328">36.7 ms</text>
+<path d="M218 118h161.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-161.2z" fill="#e5481f"/>
+<text x="393.2" y="135" font-size="15" font-weight="600" fill="#1f2328">11.8 ms</text>
 <text x="0" y="196" font-size="16" font-weight="600" fill="#1f2328">100 players in a town</text>
-<text x="0" y="218" font-size="14" fill="#59636e">2.3x faster</text>
-<path d="M218 176h368.4a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-368.4z" fill="#c4cbd3"/>
-<text x="600.4" y="193" font-size="15" font-weight="400" fill="#1f2328">25.2 ms</text>
-<path d="M218 202h155.6a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-155.6z" fill="#e5481f"/>
-<text x="387.6" y="219" font-size="15" font-weight="600" fill="#1f2328">10.8 ms</text>
-<text x="0" y="280" font-size="16" font-weight="600" fill="#1f2328">About 100 in a lobby</text>
-<text x="0" y="302" font-size="14" fill="#59636e">2.1x faster</text>
-<path d="M218 260h127.5a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-127.5z" fill="#c4cbd3"/>
-<text x="359.5" y="277" font-size="15" font-weight="400" fill="#1f2328">8.9 ms</text>
-<path d="M218 286h58.1a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-58.1z" fill="#e5481f"/>
-<text x="290.1" y="303" font-size="15" font-weight="600" fill="#1f2328">4.2 ms</text>
+<text x="0" y="218" font-size="14" fill="#59636e">3.3x faster</text>
+<path d="M218 176h376.8a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-376.8z" fill="#c4cbd3"/>
+<text x="608.8" y="193" font-size="15" font-weight="400" fill="#1f2328">27.2 ms</text>
+<path d="M218 202h110.8a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-110.8z" fill="#e5481f"/>
+<text x="342.8" y="219" font-size="15" font-weight="600" fill="#1f2328">8.2 ms</text>
+<text x="0" y="280" font-size="16" font-weight="600" fill="#1f2328">65 in PvP, 18 plugins</text>
+<text x="0" y="302" font-size="14" fill="#59636e">2.6x faster</text>
+<path d="M218 260h329.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-329.2z" fill="#c4cbd3"/>
+<text x="561.2" y="277" font-size="15" font-weight="400" fill="#1f2328">23.8 ms</text>
+<path d="M218 286h126.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-126.2z" fill="#e5481f"/>
+<text x="358.2" y="303" font-size="15" font-weight="600" fill="#1f2328">9.3 ms</text>
 <path d="M217.5 84V338" stroke="#d1d9e0"/>
 </svg>
