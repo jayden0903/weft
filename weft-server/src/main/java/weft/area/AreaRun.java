@@ -428,6 +428,7 @@ public final class AreaRun {
             } finally {
                 here.turn.end();
                 here.leave();
+                level.weft$subTicks(area.subTicks); // else the next tick gives out the same numbers again
             }
         }
         entities.clear();
