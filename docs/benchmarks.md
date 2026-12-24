@@ -34,7 +34,7 @@ Measured the same way on two rented Linux servers (EPYC 7003, 8 GB of memory). U
 - With 20 players spread out, Weft is 3.3x faster on the Mac but 2.3x faster here. This server lowers the clock of idle cores, so Weft, which has less to do, runs at a lower clock. With large memory pages and the option that keeps the clock up (`-Dweft.awake=25`), both on `next`, 20 spread-out players go from 38.3 to 11.3 ms, or 3.4x (two runs each). The option costs about 0.2 cores of extra CPU.
 - With 20 players spread out, repeated runs of the same server differed by up to 39%.
 
-In the tables below, Weft is a development version that is not on `main` yet.
+In the tables below, Weft is a development version that is not on `main` yet. The preview joins all of this work and has not been measured as a whole.
 
 ### Servers with few players
 
@@ -66,6 +66,25 @@ The number of players who can all fight in a 200×400 arena while the server kee
 | Stock Paper | Weft, one thread |
 |---|---|
 | about 65–80 | about 90–105 |
+
+Later, on the same kind of server but with 8 vCPUs, one step of the ladder at a time, 20 seconds each. Weft is a development version with the crowd and network parts of the preview. "Holds" means 20 ticks per second and 95% of the answers within 0.25 seconds.
+
+| | Stock Paper | Weft |
+|---|---|---|
+| 4 of the 8 vCPUs | 17–19 ticks per second at 60–75 players | holds 120 (one run), 150 did not hold (three runs) |
+| All 8 vCPUs | 19 ticks per second at 60 players, 16 at 75 (one run) | holds 150 (two runs), 200 is the edge |
+
+- Paper does not gain from more cores here: its main thread fills one core while 3 to 4 others are idle.
+- With `entity-tracking-range` set to 64 for players and 48 for everything else in `spigot.yml` (default 128 and 96), 150 players held on 4 vCPUs in both runs. Players farther away than that are then invisible.
+
+### Against Purpur
+
+Purpur 1.21.4 (build 2416) and Weft (a development version from shortly before the preview), no plugins, default settings, 4 of 8 vCPUs, 4 GB heap. Two runs each, crosswise on two servers. Average tick of each run:
+
+| | Purpur | Weft |
+|---|---|---|
+| 20 players, spread out | 38.0 and 37.8 ms | 11.9 and 11.4 ms |
+| 100 players in a town | 26.9 and 27.1 ms | 8.0 and 8.2 ms |
 
 ### Generating new chunks
 

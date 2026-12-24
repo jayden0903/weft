@@ -52,7 +52,9 @@ The next goal is to spread the main tick across several cores. It is on this bra
 
 ## Getting started
 
-This is the `next` branch, where the next version is being reviewed. There is no jar to download yet, so you have to build it yourself. You need Git and Java 21.
+**To try it:** download the jar of the [newest preview](https://github.com/jayden0903/weft/releases), and use it in place of your Paper jar. You need Java 21. This is the `next` branch, from which the previews are built. It is still being reviewed, so run it on a copy of your server, not on the server itself.
+
+**To build it yourself**, you need Git and Java 21:
 
 ```sh
 git clone -b next https://github.com/jayden0903/weft.git
@@ -61,7 +63,7 @@ cd weft
 ./gradlew createMojmapPaperclipJar
 ```
 
-Use the jar from `weft-server/build/libs/` in place of your Paper jar.
+The jar is in `weft-server/build/libs/`.
 
 <details>
 <summary>Running the tests</summary>
