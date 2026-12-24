@@ -1,49 +1,5 @@
 --- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
 +++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
-@@ -380,12 +_,18 @@
-             return this.entityWidth <= 1
-                     && pathType != PathType.OPEN
-                     && mob.getPathfindingMalus(pathType) == 0.0F
--                    && this.getPathType(context, x, y, z) == PathType.OPEN
-+                    && (this.weft$serverClass && weft.ai.AiSwitches.PATH_DANGER.on() ? this.weft$origin : this.getPathType(context, x, y, z)) == PathType.OPEN // Weft - path danger - the first type of getPathTypeWithinMobBB
-                 ? PathType.OPEN
-                 : pathType;
-         }
-     }
- 
-+    // Weft start - path danger
-+    private final boolean weft$serverClass = weft.entity.ClassInfo.isVanilla(this.getClass());
-+    @Nullable
-+    private PathType weft$origin; // the type of the first block getPathTypeWithinMobBB looked at
-+    // Weft end - path danger
-+
-     public Set<PathType> getPathTypeWithinMobBB(PathfindingContext context, int x, int y, int z) {
-         EnumSet<PathType> set = EnumSet.noneOf(PathType.class);
- 
-@@ -396,6 +_,7 @@
-                     int i4 = i1 + y;
-                     int i5 = i2 + z;
-                     PathType pathType = this.getPathType(context, i3, i4, i5);
-+                    if (weft.ai.AiSwitches.PATH_DANGER.enabled() && i == 0 && i1 == 0 && i2 == 0) this.weft$origin = pathType; // Weft - path danger
-                     BlockPos blockPos = this.mob.blockPosition();
-                     boolean canPassDoors = this.canPassDoors();
-                     if (pathType == PathType.DOOR_WOOD_CLOSED && this.canOpenDoors() && canPassDoors) {
-@@ -451,6 +_,15 @@
-     }
- 
-     public static PathType checkNeighbourBlocks(PathfindingContext context, int x, int y, int z, PathType pathType) {
-+        // Weft start - path danger
-+        if (context.weft$danger != null && weft.ai.AiSwitches.PATH_DANGER.on() && context.weft$danger.noneAround(x, y, z)) {
-+            return weft.Weft.VERIFY ? weft.ai.PathDanger.verify(context, x, y, z, pathType) : pathType;
-+        }
-+        return weft$checkNeighbourBlocks(context, x, y, z, pathType);
-+    }
-+
-+    public static PathType weft$checkNeighbourBlocks(PathfindingContext context, int x, int y, int z, PathType pathType) {
-+        // Weft end - path danger
-         for (int i = -1; i <= 1; i++) {
-             for (int i1 = -1; i1 <= 1; i1++) {
-                 for (int i2 = -1; i2 <= 1; i2++) {
 @@ -486,6 +_,20 @@
              return PathType.BLOCKED;
          }

@@ -1,5 +1,14 @@
 --- a/net/minecraft/world/entity/ExperienceOrb.java
 +++ b/net/minecraft/world/entity/ExperienceOrb.java
+@@ -143,7 +_,7 @@
+             this.setDeltaMovement((this.random.nextFloat() - this.random.nextFloat()) * 0.2F, 0.2F, (this.random.nextFloat() - this.random.nextFloat()) * 0.2F);
+         }
+ 
+-        if (!this.level().noCollision(this.getBoundingBox())) {
++        if (!weft.entity.Room.noCollision(this, null, this.getBoundingBox())) { // Weft - items
+             this.moveTowardsClosestSpace(this.getX(), (this.getBoundingBox().minY + this.getBoundingBox().maxY) / 2.0, this.getZ());
+         }
+ 
 @@ -245,6 +_,7 @@
          List<ExperienceOrb> entities = level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class), aabb, orb -> canMerge(orb, randomInt, amount));
          if (!entities.isEmpty()) {

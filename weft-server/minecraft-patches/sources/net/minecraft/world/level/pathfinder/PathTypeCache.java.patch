@@ -1,26 +1,20 @@
 --- a/net/minecraft/world/level/pathfinder/PathTypeCache.java
 +++ b/net/minecraft/world/level/pathfinder/PathTypeCache.java
-@@ -10,6 +_,7 @@
-     private static final int MASK = 4095;
+@@ -11,6 +_,17 @@
      private final long[] positions = new long[4096];
      private final PathType[] pathTypes = new PathType[4096];
-+    @Nullable public final weft.ai.PathDanger weft$danger = weft.ai.AiSwitches.PATH_DANGER.enabled() ? new weft.ai.PathDanger() : null; // Weft - path danger
  
++    // Weft start - path search
++    /** For weft.path: it does what getOrCompute does. */
++    public final long[] weft$positions() {
++        return this.positions;
++    }
++
++    public final PathType[] weft$types() {
++        return this.pathTypes;
++    }
++    // Weft end - path search
++
      public PathType getOrCompute(BlockGetter level, BlockPos pos) {
          long packedBlockPos = pos.asLong();
-@@ -25,6 +_,7 @@
- 
-     private PathType compute(BlockGetter level, BlockPos pos, int index, long packedPos) {
-         PathType pathTypeFromState = WalkNodeEvaluator.getPathTypeFromState(level, pos);
-+        if (this.weft$danger != null) this.weft$danger.replaced(this.positions[index], this.pathTypes[index], packedPos, pathTypeFromState); // Weft - path danger
-         this.positions[index] = packedPos;
-         this.pathTypes[index] = pathTypeFromState;
-         return pathTypeFromState;
-@@ -34,6 +_,7 @@
-         long packedBlockPos = pos.asLong();
          int i = index(packedBlockPos);
-         if (this.positions[i] == packedBlockPos) {
-+            if (this.weft$danger != null) this.weft$danger.replaced(packedBlockPos, this.pathTypes[i], packedBlockPos, null); // Weft - path danger
-             this.pathTypes[i] = null;
-         }
-     }

@@ -203,7 +203,8 @@ safe	weft/ai/MemoryBits|weft/ai/BrainPlan	created|BY_INDEX|LAYOUTS	a new entry i
 safe	weft/ai/GoalCheck|weft/ai/GoalRules	UNKNOWN|RULES	a set for several threads; the rules are filled when the class is loaded
 safe	weft/ai/StateFacts	tagGeneration|stateGeneration	volatile and changed under a lock, when tags are loaded
 tool	weft/ai/SectionInterest	hits	counts in the verify mode
-area	weft/ai/PathDanger|weft/ai/PathDanger$*	*	part of the PathTypeCache of an area
+turn	weft/path/PathSearch|weft/path/PathSearch$*	*	each thread has its own (ThreadLocal). A search that begins inside another one of the same thread goes to Paper's code
+tool	weft/path/PathCheck	*	only with weft.verify, weft.pathstress or weft.pathbench
 area	weft/ai/*	*	belongs to a mob, its brain or one of its goals
 tool	weft/entity/Surroundings	questions	counts in the verify mode
 area	weft/entity/Surroundings	*	belongs to an entity. The numbers that it compares are written by the writers of blocks in 256 stripes of 8 x 8 chunks

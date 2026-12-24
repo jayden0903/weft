@@ -1,0 +1,24 @@
+--- a/net/minecraft/world/level/pathfinder/PathFinder.java
++++ b/net/minecraft/world/level/pathfinder/PathFinder.java
+@@ -37,6 +_,21 @@
+ 
+     @Nullable
+     public Path findPath(PathNavigationRegion region, Mob mob, Set<BlockPos> targetPositions, float maxRange, int accuracy, float searchDepthMultiplier) {
++        // Weft start - path search
++        final weft.path.PathSearch search = this.getClass() == PathFinder.class ? weft.path.PathSearch.of(this.nodeEvaluator, region, mob, targetPositions, maxRange) : null;
++        if (search != null) {
++            return weft.path.PathCheck.ON
++                ? weft.path.PathCheck.run(mob, this.nodeEvaluator, targetPositions, maxRange, accuracy, searchDepthMultiplier,
++                    (targets, range, near, depth) -> search.find(this.nodeEvaluator, region, mob, targets, range, near, (int)(this.maxVisitedNodes * depth)),
++                    (targets, range, near, depth) -> this.weft$findPath(region, mob, targets, range, near, depth))
++                : search.find(this.nodeEvaluator, region, mob, targetPositions, maxRange, accuracy, (int)(this.maxVisitedNodes * searchDepthMultiplier));
++        }
++        return this.weft$findPath(region, mob, targetPositions, maxRange, accuracy, searchDepthMultiplier);
++    }
++
++    @Nullable
++    private Path weft$findPath(PathNavigationRegion region, Mob mob, Set<BlockPos> targetPositions, float maxRange, int accuracy, float searchDepthMultiplier) {
++        // Weft end - path search
+         this.openSet.clear();
+         this.nodeEvaluator.prepare(region, mob);
+         Node start = this.nodeEvaluator.getStart();

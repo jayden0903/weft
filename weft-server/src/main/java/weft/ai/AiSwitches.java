@@ -14,13 +14,6 @@ public final class AiSwitches {
     /** A path search that leaves the loaded chunks no longer creates an empty chunk for each block it reads there. */
     public static final Switch PATH_REGION = Switch.of("pathregion", true);
 
-    /**
-     * The search for dangerous neighbours of a path node is skipped where the sections have no such block. Off by default:
-     * the skipped reads would have filled Paper's cache of path types, whose entries can be out of date, so mobs can
-     * choose another path than in Paper.
-     */
-    public static final Switch PATH_DANGER = Switch.of("pathdanger", false);
-
     /** A changed block asks only the mobs that have a path whether they need a new one. */
     public static final Switch NAV_INDEX = Switch.of("navindex", true);
 

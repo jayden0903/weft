@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/level/pathfinder/SwimNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/SwimNodeEvaluator.java
+@@ -22,6 +_,12 @@
+         this.allowBreaching = allowBreaching;
+     }
+ 
++    // Weft start - path search
++    public final boolean weft$breaches() {
++        return this.allowBreaching;
++    }
++    // Weft end - path search
++
+     @Override
+     public void prepare(PathNavigationRegion level, Mob mob) {
+         super.prepare(level, mob);

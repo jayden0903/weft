@@ -1,6 +1,20 @@
 --- a/net/minecraft/world/level/PathNavigationRegion.java
 +++ b/net/minecraft/world/level/PathNavigationRegion.java
-@@ -64,7 +_,37 @@
+@@ -42,6 +_,13 @@
+         this.chunks = new ChunkAccess[sectionPosX - this.centerX + 1][sectionPosZ - this.centerZ + 1];
+         ChunkSource chunkSource = level.getChunkSource();
+         this.allEmpty = true;
++        // Weft start - path search - most searches see a few of the 50 chunks. Nobody asks for allEmpty
++        if (weft.path.PathSearch.SWITCH.on()) {
++            this.weft$asked = new boolean[this.chunks.length * this.chunks[0].length];
++            this.allEmpty = false;
++            return;
++        }
++        // Weft end - path search
+ 
+         for (int i = this.centerX; i <= sectionPosX; i++) {
+             for (int i1 = this.centerZ; i1 <= sectionPosZ; i1++) {
+@@ -64,11 +_,57 @@
          return this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
      }
  
@@ -22,11 +36,27 @@
 +    }
 +    // Weft end - path region
 +
-+    // Weft start - path danger
++    // Weft start - path search
++    @Nullable private boolean[] weft$asked; // which chunks have been looked up, null if all
++
++    @Nullable
++    private ChunkAccess weft$at(final int x, final int z) {
++        if (this.weft$asked != null && !this.weft$asked[x * this.chunks[0].length + z]) {
++            this.chunks[x][z] = this.level.getChunkSource().getChunkNow(this.centerX + x, this.centerZ + z);
++            this.weft$asked[x * this.chunks[0].length + z] = true;
++        }
++        return this.chunks[x][z];
++    }
++
 +    public final Level weft$level() {
 +        return this.level;
 +    }
-+    // Weft end - path danger
++
++    @Nullable
++    public final ChunkAccess weft$chunk(final int x, final int z) {
++        return this.getChunkIfLoaded(x, z);
++    }
++    // Weft end - path search
 +
      private ChunkAccess getChunk(int x, int z) {
 +        // Weft start - path region
@@ -38,6 +68,20 @@
          int i = x - this.centerX;
          int i1 = z - this.centerZ;
          if (i >= 0 && i < this.chunks.length && i1 >= 0 && i1 < this.chunks[i].length) { // Paper - if this changes, update getChunkIfLoaded below
+-            ChunkAccess chunkAccess = this.chunks[i][i1];
++            ChunkAccess chunkAccess = this.weft$at(i, i1); // Weft - path search
+             return (ChunkAccess)(chunkAccess != null ? chunkAccess : new EmptyLevelChunk(this.level, new ChunkPos(x, z), this.plains.get()));
+         } else {
+             return new EmptyLevelChunk(this.level, new ChunkPos(x, z), this.plains.get());
+@@ -82,7 +_,7 @@
+         int zz = z - this.centerZ;
+ 
+         if (xx >= 0 && xx < this.chunks.length && zz >= 0 && zz < this.chunks[xx].length) {
+-            return this.chunks[xx][zz];
++            return this.weft$at(xx, zz); // Weft - path search
+         }
+         return null;
+     }
 @@ -126,6 +_,14 @@
          if (this.isOutsideBuildHeight(pos)) {
              return Blocks.AIR.defaultBlockState();
