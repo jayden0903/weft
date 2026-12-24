@@ -406,11 +406,11 @@ public final class Lane {
      * When this returns nobody runs in the area, and nobody will until this lane turn is over: the main thread may write everything there.
      * Costs nothing between ticks, at the front, for the caller's own area and for one that rests already. Null is nobody's.
      *
-     * <p>Main thread only. It must hold no lock that a turn could want.</p>
+     * <p>The main thread must hold no lock that a turn could want. For a thread that ticks nothing, such as one of a plugin that loads a chunk, nobody rests: what it may do is as in Paper.</p>
      */
     public static void reach(@Nullable final Area wanted) {
-        if (wanted != null && Areas.isAsking()) {
-            final Here here = Here.now();
+        final Here here = wanted != null && Areas.isAsking() ? Here.orNull() : null;
+        if (here != null) {
             if (here.area != null && here.area.team != null && wanted.current() != here.area.current()) {
                 restTeam(here);
             }
@@ -511,9 +511,10 @@ public final class Lane {
 
     /** All areas of a level: for lists of all its entities, players or chunks. */
     public static void reach(final Level level) {
-        if (Areas.isAsking() && level instanceof final ServerLevel server) {
-            restTeam(Here.now());
-            reachAll(Here.now(), server.weft$areas.all());
+        final Here here = Areas.isAsking() ? Here.orNull() : null;
+        if (here != null && level instanceof final ServerLevel server) {
+            restTeam(here);
+            reachAll(here, server.weft$areas.all());
         }
     }
 
@@ -526,11 +527,12 @@ public final class Lane {
 
     /** Everybody: for a plugin that nobody can follow, and for things of the whole server. */
     public static void reachEverything() {
-        if (Areas.isAsking()) {
-            restTeam(Here.now());
+        final Here here = Areas.isAsking() ? Here.orNull() : null;
+        if (here == null) {
+            return;
         }
-        if (!everything && Areas.isAsking()) {
-            final Here here = Here.now();
+        restTeam(here);
+        if (!everything) {
             final int from = REACHED.size();
             for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
                 final List<Area> areas = level.weft$areas.all();
@@ -633,6 +635,7 @@ public final class Lane {
         final boolean outerLane = inLane;
         final boolean outerEverything = everything; // for the call its own area is at rest, and goes on after it
         inLane = true;
+        final long start = outerLane ? 0L : System.nanoTime();
         final TurnState state = ((ca.spottedleaf.moonrise.common.util.TickThread)call.here.thread).weft$turnState.lend();
         call.outer = serving;
         serving = call;
@@ -668,6 +671,9 @@ public final class Lane {
         Api.caller(caller);
         if (!call.done) {
             answer(call);
+        }
+        if (!outerLane) {
+            LaneStats.served(System.nanoTime() - start);
         }
     }
 

@@ -240,19 +240,20 @@ main	weft/area/Area	successor|cost|team|watch|teamRestsUntil|crowded	written at 
 main	weft/area/Area	cells|players|place|landChanged|mayHaveParts|partsSince|seed|connections	at the front. The list of the players is replaced, also when one leaves in a lane turn
 area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server thread at the front or while it is at rest
 main	weft/area/AreaMap	cells	a map for one writer and many readers. The server thread adds and removes land when the chunk system runs, while no area runs or all of the level rest
-main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged|playersSeen	at the front, or when the chunk system or a lane turn of the server thread changes land or players
+main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged|playersSeen|lastFront|newCells	at the front, or when the chunk system or a lane turn of the server thread changes land or players
 locked	weft/area/AreaMap	strays	under its own monitor while areas run
 main	weft/area/AreaRun	trial	at the front and after the barrier
 main	weft/area/TeamGain	*	at the front and after the barrier
 main	weft/area/AreaMap$Cell	*	at the front. The area of a cell does not change while areas run
 main	weft/world/SlowRound	made	areas and their tables are made by the server thread
 area	weft/world/SlowRound	credit	of the table of one area
-main	weft/area/AreaRun	ARRIVALS|beside	written by the server thread; beside only while no area runs
+main	weft/area/AreaRun	ARRIVALS|AGAIN|leftId|left|hadTurn|beside	written by the server thread, which does everything that takes an entity to another area or level; beside only while no area runs
+main	weft/area/AreaRun$AreaWork	asked	only the server thread looks for areas whose turns wait for it
 locked	weft/area/AreaRun$AreaWork	thrown|where	under the monitor of the work, read after the barrier
 area	weft/area/Budgets	*	the part of one area, given at the front
 area	weft/area/Tickers	*	the block entities of one area
 safe	weft/lane/Lane	mainSleeps	volatile, first announced and then looked again
-main	weft/lane/Lane	main|floor|inLane|streak|lastAnswer	only the server thread
+main	weft/lane/Lane	main|floor|inLane|streak|lastAnswer|serving	only the server thread
 safe	weft/lane/Lane$Loan	*	handed over through a volatile field: one thread waits while the other has it
 safe	weft/area/Areas	REPORTED	a set for several threads
 main	weft/area/Areas	running|reported|asking	while the main thread is alone. Whoever gets an area sees it
@@ -261,6 +262,7 @@ safe	weft/area/Crew	held|current|started|threads	volatile, written by the main t
 main	weft/area/Crew	owner|lastId	before any work is published
 safe	weft/area/Work	id	written before the work is published in a volatile field
 area	weft/area/Counter	*	counts for one area
+main	weft/lane/PluginBlocks	any	written while plugins make their blocks, fluids and items, before the first tick or on the server thread between two ticks
 main	weft/lane/Lane	everything|heard	only the server thread
 main	weft/lane/Api	turn|last|caller	only the server thread writes them
 tool	weft/lane/LaneStats	*	counters for /weft lane

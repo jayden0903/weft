@@ -148,3 +148,11 @@
          this.console.setPlayerIdleTimeout(threshold);
      }
  
+@@ -2980,6 +_,7 @@
+     public List<Entity> selectEntities(CommandSender sender, String selector) {
+         Preconditions.checkArgument(selector != null, "selector cannot be null");
+         Preconditions.checkArgument(sender != null, "CommandSender sender cannot be null");
++        weft.lane.Api.everything(); // Weft - lane - a selector looks at the entities of all worlds, not through their gates
+ 
+         EntityArgument arg = EntityArgument.entities();
+         List<? extends net.minecraft.world.entity.Entity> nms;

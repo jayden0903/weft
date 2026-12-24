@@ -949,6 +949,14 @@
          // Paper start - rewrite chunk system
          if (!((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this.level).moonrise$getEntityLookup().canRemoveEntity((Entity)(Object)this)) {
              LOGGER.warn("Entity " + this + " is currently prevented from being removed from the world since it is processing section status updates", new Throwable());
+@@ -4941,6 +_,7 @@
+      */
+     public final void retireScheduler() {
+         // we need to force create the bukkit entity so that the scheduler can be retired...
++        if (this.getBukkitEntity().taskScheduler.weft$hasPending() && weft.lane.Lane.isCall()) { weft.lane.Lane.call(this.getBukkitEntity().taskScheduler::retire); return; } // Weft - lane - tells plugins
+         this.getBukkitEntity().taskScheduler.retire();
+     }
+     // Paper end - Folia schedulers
 @@ -4971,8 +_,19 @@
      }
  

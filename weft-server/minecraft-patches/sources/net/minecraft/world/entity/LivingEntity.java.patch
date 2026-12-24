@@ -758,7 +758,14 @@
                  this.numCollisions = Math.max(0, this.numCollisions - this.level().paperConfig().collisions.maxEntityCollisions);
                  for (Entity entity1 : entities) {
                      if (this.numCollisions >= this.level().paperConfig().collisions.maxEntityCollisions) {
-@@ -3618,6 +_,65 @@
+@@ -3612,12 +_,73 @@
+                     entity1.numCollisions++;
+                     this.numCollisions++;
+                     // Paper end - Cap entity collisions
++                    if (!entity1.weft$classInfo.serverClass() && weft.lane.Lane.isCall()) weft.lane.Lane.call(() -> this.doPush(entity1)); else // Weft - lane - a plugin's
+                     this.doPush(entity1);
+                 }
+             }
          }
      }
  
@@ -807,6 +814,7 @@
 +            entity.numCollisions++;
 +            this.numCollisions++;
 +            if (!entity.weft$classInfo.serverClass()) scan.outdated(); // Weft - one search for pushing and touching
++            if (!entity.weft$classInfo.serverClass() && weft.lane.Lane.isCall()) weft.lane.Lane.call(() -> this.doPush(entity)); else // Weft - lane - a plugin's
 +            this.doPush(entity);
 +        }
 +    }
@@ -842,6 +850,14 @@
      }
  
      public InteractionHand getUsedItemHand() {
+@@ -3974,6 +_,7 @@
+     }
+ 
+     public void completeUsingItem() {
++        if (this instanceof ServerPlayer && weft.lane.Steps.isStep(PlayerItemConsumeEvent.getHandlerList())) { weft.lane.Lane.call(this::completeUsingItem); return; } // Weft - lane
+         if (!this.level().isClientSide || this.isUsingItem()) {
+             InteractionHand usedItemHand = this.getUsedItemHand();
+             if (!this.useItem.equals(this.getItemInHand(usedItemHand))) {
 @@ -4282,6 +_,7 @@
      }
  

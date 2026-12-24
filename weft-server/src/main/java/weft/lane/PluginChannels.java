@@ -47,12 +47,22 @@ public final class PluginChannels {
     /**
      * Before a packet, or without one a flush, goes to the channel of a connection. That is after the queue of the connection: what is not ready yet waits there, for the thread
      * that runs the player's area.
+     * Without a packet and without {@code flush} those packets go that were not ready when they were sent.
      *
      * @param past whether it goes past the plugin, because nobody listens
      * @return whether the main thread will do it. If not, the caller goes on
      */
     public static boolean keep(final Connection connection, final boolean past, @Nullable final Packet<?> packet, @Nullable final PacketSendListener listener, final boolean flush) {
         return Areas.isAsking() && keepNow(connection, past, packet, listener, flush);
+    }
+
+    /** Whether the calling thread is the server thread and the channel a plugin's: while areas run it is the only one that hands packets to the code of a plugin, whatever area the player is in. */
+    public static boolean isMains(@Nullable final Channel channel) {
+        if (channel == null || channel.getClass() == stock || !Areas.isAsking()) {
+            return false;
+        }
+        final Here here = Here.orNull();
+        return here != null && !here.ofAreaThread && !StockPipeline.isStockChannel(channel);
     }
 
     private static boolean keepNow(final Connection connection, final boolean past, @Nullable final Packet<?> packet, @Nullable final PacketSendListener listener, final boolean flush) {

@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/item/Item.java
++++ b/net/minecraft/world/item/Item.java
+@@ -104,6 +_,7 @@
+     }
+ 
+     public Item(Item.Properties properties) {
++        weft.lane.PluginBlocks.made(this); // Weft - lane
+         this.descriptionId = properties.effectiveDescriptionId();
+         this.components = properties.buildAndValidateComponents(Component.translatable(this.descriptionId), properties.effectiveModel());
+         this.craftingRemainingItem = properties.craftingRemainingItem;

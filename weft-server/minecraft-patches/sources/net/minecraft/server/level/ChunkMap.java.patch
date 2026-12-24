@@ -76,7 +76,7 @@
      protected void removeEntity(Entity entity) {
          org.spigotmc.AsyncCatcher.catchOp("entity untrack"); // Spigot
          if (entity instanceof ServerPlayer serverPlayer) {
-@@ -936,24 +_,74 @@
+@@ -936,24 +_,75 @@
          ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null); // Paper - optimise entity tracker
      }
  
@@ -141,6 +141,7 @@
 +            if (here != null && (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity() != tracker || !weft.area.Here.runs(entity))) continue; // Weft - areas - a listener has taken it to another area, or out of the level
              if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
                  || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
++                if (tracker.serverEntity.getClass() != ServerEntity.class && weft.lane.Lane.isCall()) weft.lane.Lane.call(tracker.serverEntity::sendChanges); else // Weft - lane - a plugin's
                  tracker.serverEntity.sendChanges();
              }
 +            if (weftIdle) tracker.weft$rest(entity, tracker.serverEntity); // Weft - skip idle entities

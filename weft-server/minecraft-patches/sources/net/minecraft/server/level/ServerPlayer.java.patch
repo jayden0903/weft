@@ -229,6 +229,14 @@
          if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
          if (this.isRemoved()) {
              return null;
+@@ -1853,6 +_,7 @@
+ 
+     @Override
+     public void doCloseContainer() {
++        if (this.containerMenu.weft$ofPlugin && weft.lane.Lane.isCall()) { weft.lane.Lane.call(this::doCloseContainer); return; } // Weft - lane
+         this.containerMenu.removed(this);
+         this.inventoryMenu.transferState(this.containerMenu);
+         this.containerMenu = this.inventoryMenu;
 @@ -1941,12 +_,18 @@
  
      @Override

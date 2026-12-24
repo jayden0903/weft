@@ -1,5 +1,14 @@
 --- a/net/minecraft/world/entity/player/Player.java
 +++ b/net/minecraft/world/entity/player/Player.java
+@@ -296,7 +_,7 @@
+ 
+         this.updateIsUnderwater();
+         super.tick();
+-        if (!this.level().isClientSide && this.containerMenu != null && !this.containerMenu.stillValid(this)) {
++        if (!this.level().isClientSide && this.containerMenu != null && !weft.lane.Menus.isValid(this)) { // Weft - lane
+             this.closeContainer(org.bukkit.event.inventory.InventoryCloseEvent.Reason.CANT_USE); // Paper - Inventory close reason
+             this.containerMenu = this.inventoryMenu;
+         }
 @@ -304,18 +_,18 @@
          this.moveCloak();
          if (this instanceof ServerPlayer serverPlayer) {
@@ -159,6 +168,14 @@
              List<Entity> list = Lists.newArrayList();
  
              for (Entity entity : entities) {
+@@ -659,6 +_,7 @@
+     }
+ 
+     private void touch(Entity entity) {
++        if (!entity.weft$classInfo.serverClass() && weft.lane.Lane.isCall()) { weft.lane.Lane.call(() -> { if (!entity.isRemoved()) entity.playerTouch(this); }); return; } // Weft - lane - a plugin's
+         entity.playerTouch(this);
+     }
+ 
 @@ -1574,6 +_,17 @@
  
      public void displayClientMessage(Component chatComponent, boolean actionBar) {

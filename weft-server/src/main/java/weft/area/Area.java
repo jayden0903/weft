@@ -111,6 +111,8 @@ public final class Area {
 
     /** Nanoseconds of the last tick, for one thread: the dearest areas start first. */
     public long cost;
+    /** Nanoseconds that its thread has waited for the main thread in its last tick. While the main thread runs it itself nobody waits: then this fades, so that others are compared with it anew. */
+    long lane;
     /** What a team is good for here, for each number of threads. */
     @Nullable
     private TeamGain[] gains;

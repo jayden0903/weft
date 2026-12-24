@@ -751,15 +751,16 @@
                  currentlyTickingEntity.lazySet(null);
              }
          }
-@@ -1285,9 +_,12 @@
+@@ -1285,9 +_,13 @@
      }
  
      private void tickPassenger(Entity ridingEntity, Entity passengerEntity, final boolean isActive) { // Paper - EAR 2
++        if (weft.lane.Lane.isCall() && weft.lane.PluginTurns.needsMain(passengerEntity)) { weft.lane.Lane.call(() -> this.tickPassenger(ridingEntity, passengerEntity, isActive)); return; } // Weft - lane - it got on in this turn
 +        weft.area.Gate.writes(passengerEntity, weft.area.Cause.RIDING); // Weft - areas - a listener can have taken it to another area
          if (passengerEntity.isRemoved() || passengerEntity.getVehicle() != ridingEntity) {
              passengerEntity.stopRiding();
 -        } else if (passengerEntity instanceof Player || this.entityTickList.contains(passengerEntity)) {
-+        } else if (passengerEntity instanceof Player || (this.weft$areas.isDivided() ? passengerEntity.weft$area != null && passengerEntity.weft$area.current().entities().contains(passengerEntity) : this.entityTickList.contains(passengerEntity))) {
++        } else if (passengerEntity instanceof Player || (this.weft$areas.isDivided() ? passengerEntity.weft$area != null && passengerEntity.weft$area.current().entities().contains(passengerEntity) : this.entityTickList.contains(passengerEntity))) { // Weft - areas - it need not be in the world
 +            this.weft$activation.decide(passengerEntity); // Weft - lazy activation
 +            if (weft.area.Areas.VERIFY) weft.area.Witness.entity(passengerEntity, "tickPassenger"); // Weft - areas
              passengerEntity.setOldPosAndRot();

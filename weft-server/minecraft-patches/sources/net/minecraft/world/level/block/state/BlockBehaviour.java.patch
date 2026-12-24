@@ -71,3 +71,66 @@
          }
  
          public Block getBlock() {
+@@ -827,10 +_,12 @@
+         }
+ 
+         public boolean triggerEvent(Level level, BlockPos pos, int id, int param) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) return weft.lane.Lane.ask(() -> this.triggerEvent(level, pos, id, param)); // Weft - lane
+             return this.getBlock().triggerEvent(this.asState(), level, pos, id, param);
+         }
+ 
+         public void handleNeighborChanged(Level level, BlockPos pos, Block neighborBlock, @Nullable Orientation orientation, boolean movedByPiston) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.handleNeighborChanged(level, pos, neighborBlock, orientation, movedByPiston)); return; } // Weft - lane
+             DebugPackets.sendNeighborsUpdatePacket(level, pos);
+             this.getBlock().neighborChanged(this.asState(), level, pos, neighborBlock, orientation, movedByPiston);
+         }
+@@ -862,27 +_,33 @@
+         }
+ 
+         public void onPlace(Level level, BlockPos pos, BlockState oldState, boolean movedByPiston, @Nullable net.minecraft.world.item.context.UseOnContext context) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.onPlace(level, pos, oldState, movedByPiston, context)); return; } // Weft - lane
+             this.getBlock().onPlace(this.asState(), level, pos, oldState, movedByPiston, context);
+             // CraftBukkit end
+         }
+ 
+         public void onRemove(Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.onRemove(level, pos, newState, movedByPiston)); return; } // Weft - lane
+             this.getBlock().onRemove(this.asState(), level, pos, newState, movedByPiston);
+         }
+ 
+         public void onExplosionHit(ServerLevel level, BlockPos pos, Explosion explosion, BiConsumer<ItemStack, BlockPos> dropConsumer) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.onExplosionHit(level, pos, explosion, dropConsumer)); return; } // Weft - lane
+             this.getBlock().onExplosionHit(this.asState(), level, pos, explosion, dropConsumer);
+         }
+ 
+         public void tick(ServerLevel level, BlockPos pos, RandomSource random) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.tick(level, pos, random)); return; } // Weft - lane
+             this.getBlock().tick(this.asState(), level, pos, random);
+         }
+ 
+         public void randomTick(ServerLevel level, BlockPos pos, RandomSource random) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.randomTick(level, pos, random)); return; } // Weft - lane
+             this.getBlock().randomTick(this.asState(), level, pos, random);
+         }
+ 
+         public void entityInside(Level level, BlockPos pos, Entity entity) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.entityInside(level, pos, entity)); return; } // Weft - lane
+             this.getBlock().entityInside(this.asState(), level, pos, entity);
+         }
+ 
+@@ -928,6 +_,7 @@
+             BlockState neighborState,
+             RandomSource random
+         ) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) return weft.lane.Lane.ask(() -> this.updateShape(level, scheduledTickAccess, pos, direction, neighborPos, neighborState, random)); // Weft - lane
+             return this.getBlock().updateShape(this.asState(), level, scheduledTickAccess, pos, direction, neighborPos, neighborState, random);
+         }
+ 
+@@ -1014,6 +_,7 @@
+         }
+ 
+         public void onProjectileHit(Level level, BlockState state, BlockHitResult hit, Projectile projectile) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getBlock())) { weft.lane.Lane.call(() -> this.onProjectileHit(level, state, hit, projectile)); return; } // Weft - lane
+             this.getBlock().onProjectileHit(level, state, hit, projectile);
+         }
+ 

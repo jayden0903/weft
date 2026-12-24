@@ -94,7 +94,7 @@
              }
  
              this.flushQueue();
-@@ -462,25 +_,149 @@
+@@ -462,25 +_,151 @@
          }
      }
  
@@ -195,12 +195,14 @@
 +        }
 +    }
 +
-+    /** Main thread: what {@link weft.lane.PluginChannels} has kept. Without a packet a flush. */
++    /** Main thread: what {@link weft.lane.PluginChannels} has kept. Without a packet a flush, or if that is not wanted either what has waited in the queue. */
 +    public void weft$sendKept(@Nullable Packet<?> packet, @Nullable PacketSendListener listener, boolean flush, int number) {
-+        if (packet == null) {
-+            this.flush();
-+        } else {
++        if (packet != null) {
 +            this.weft$sendPacket(packet, listener, flush, number);
++        } else if (!flush) {
++            this.flushQueue();
++        } else {
++            this.flush();
          }
      }
  
@@ -275,7 +277,7 @@
          channelFuture.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
          } catch (final Exception e) {
              LOGGER.error("NetworkException: {}", player, e);
-@@ -522,23 +_,82 @@
+@@ -522,23 +_,83 @@
              this.flush();
          } else {
              this.pendingActions.add(new WrappedConsumer(Connection::flush)); // Paper - Optimize network
@@ -355,7 +357,8 @@
              return true;
          }
 -        if (io.papermc.paper.util.MCUtil.isMainThread()) {
-+        if (this.weft$isMine()) { // Weft - areas
++        if (!this.pendingActions.isEmpty() && weft.lane.PluginChannels.keep(this, false, null, null, false)) return false; // Weft - lane - also what has waited
++        if (this.weft$isMine() || weft.lane.PluginChannels.isMains(this.channel)) { // Weft - areas - and the server thread where a plugin hears what is sent
              return this.processQueue();
          } else if (this.isPending) {
              // Should only happen during login/status stages

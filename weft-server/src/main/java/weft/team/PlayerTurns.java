@@ -14,6 +14,7 @@ import weft.area.AreaRun;
 import weft.area.Areas;
 import weft.area.Crew;
 import weft.area.Here;
+import weft.lane.PluginTurns;
 
 /**
  * The second half of the players' turns: {@code ServerPlayer.doTick}, which Paper runs in the loop over the connections. Here all players of a level have it at the same time,
@@ -54,7 +55,7 @@ public final class PlayerTurns {
             synchronized (connections) {
                 for (final Connection connection : connections) {
                     if (!connection.isConnecting() && connection.isConnected() && connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener
-                        && listener.player.level() == level) {
+                        && listener.player.level() == level && !PluginTurns.isOfPlugin(connection, listener)) {
                         players.add(listener.player);
                     }
                 }
@@ -80,7 +81,7 @@ public final class PlayerTurns {
         }
         final List<ServerPlayer> players = new ArrayList<>(area.connections.size());
         for (final Connection connection : area.connections) {
-            if (connection.isConnected() && connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener) {
+            if (connection.isConnected() && connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener && !PluginTurns.isOfPlugin(connection, listener)) {
                 players.add(listener.player);
             }
         }

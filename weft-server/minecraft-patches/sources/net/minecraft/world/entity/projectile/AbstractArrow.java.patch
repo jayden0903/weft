@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/projectile/AbstractArrow.java
++++ b/net/minecraft/world/entity/projectile/AbstractArrow.java
+@@ -663,6 +_,7 @@
+     @Override
+     public void playerTouch(Player entity) {
+         if (!this.level().isClientSide && (this.isInGround() || this.isNoPhysics()) && this.shakeTime <= 0) {
++            if (weft.lane.Steps.isStep(org.bukkit.event.player.PlayerPickupArrowEvent.getHandlerList())) { weft.lane.Lane.call(() -> { if (!this.isRemoved()) this.playerTouch(entity); }); return; } // Weft - lane
+             // CraftBukkit start
+             ItemStack itemstack = this.getPickupItem();
+             if (this.pickup == Pickup.ALLOWED && !itemstack.isEmpty() && entity.getInventory().canHold(itemstack) > 0) {

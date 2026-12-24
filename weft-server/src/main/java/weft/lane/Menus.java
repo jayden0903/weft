@@ -8,6 +8,7 @@ import net.minecraft.world.CompoundContainer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -30,12 +31,12 @@ public final class Menus {
 
     /** The part of a player's turn that looks after his open menu. */
     public static void tick(final ServerPlayer player, final Runnable tick) {
-        if (!Areas.isAsking() || player.containerMenu == player.inventoryMenu) {
+        if (!Areas.isAsking() || player.containerMenu == player.inventoryMenu && !player.containerMenu.weft$ofPlugin) {
             tick.run();
             return;
         }
         final Container[] containers = containers(player.containerMenu, player);
-        boolean away = !Here.now().ofAreaThread; // the main thread runs areas of its own as well, and only has to ask for the others
+        boolean away = player.containerMenu.weft$ofPlugin || !Here.now().ofAreaThread; // the main thread runs areas of its own as well, and only has to ask for the others
         for (int i = 0; i < containers.length && !away; ++i) {
             away = isAway(containers[i]);
         }
@@ -52,6 +53,12 @@ public final class Menus {
         } else {
             tick.run();
         }
+    }
+
+    /** Whether the open menu may stay open. If a plugin has made it or a slot of it, the plugin is asked on the main thread. */
+    public static boolean isValid(final Player player) {
+        final AbstractContainerMenu menu = player.containerMenu;
+        return menu.weft$ofPlugin && Lane.isCall() ? Lane.ask(() -> menu.stillValid(player)) : menu.stillValid(player);
     }
 
     /** What the menu shows besides the player's own things. */

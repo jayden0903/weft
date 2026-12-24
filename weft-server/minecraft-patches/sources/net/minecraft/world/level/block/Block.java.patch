@@ -8,6 +8,14 @@
                  double d = Shapes.collide(Direction.Axis.Y, entity.getBoundingBox().move(0.0, 1.0, 0.0), List.of(voxelShape), -1.0);
                  entity.teleportRelative(0.0, 1.0 + d, 0.0);
              }
+@@ -190,6 +_,7 @@
+ 
+     public Block(BlockBehaviour.Properties properties) {
+         super(properties);
++        weft.lane.PluginBlocks.made(this); // Weft - lane
+         StateDefinition.Builder<Block, BlockState> builder = new StateDefinition.Builder<>(this);
+         this.createBlockStateDefinition(builder);
+         this.stateDefinition = builder.create(Block::defaultBlockState, BlockState::new);
 @@ -362,8 +_,9 @@
              ItemEntity itemEntity = itemEntitySupplier.get();
              itemEntity.setDefaultPickUpDelay();

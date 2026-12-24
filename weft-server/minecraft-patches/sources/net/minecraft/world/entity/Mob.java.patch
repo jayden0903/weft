@@ -299,6 +299,14 @@
                          this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
                      }
                  } else {
+@@ -844,6 +_,7 @@
+ 
+     @Override
+     protected final void serverAiStep() {
++        if (weft.lane.Lane.isCall() && weft.lane.PluginTurns.needsMain(this)) { weft.lane.Lane.call(this::serverAiStep); return; } // Weft - lane - a listener has given it a goal in this turn
+         this.noActionTime++;
+         // Paper start - Allow nerfed mobs to jump and float
+         if (!this.aware) {
 @@ -859,6 +_,17 @@
          this.sensing.tick();
          profilerFiller.pop();

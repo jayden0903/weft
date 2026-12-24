@@ -3,7 +3,9 @@ package weft.lane;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
@@ -36,6 +38,14 @@ public final class PluginTurns {
     /** Whether this object is code of a plugin. */
     public static boolean isOfPlugin(@javax.annotation.Nullable final Object object) {
         return object != null && isOfPlugin(object.getClass());
+    }
+
+    /**
+     * Whether a connection, its listener or its player is of a class of a plugin. No area and no team ticks such a player: the main thread does it when the areas are done, in the loop of
+     * {@code ServerConnectionListener.tick}, as in Paper.
+     */
+    public static boolean isOfPlugin(final Connection connection, final ServerGamePacketListenerImpl listener) {
+        return isOfPlugin(listener.getClass()) || isOfPlugin(connection.getClass()) || isOfPlugin(listener.player.getClass());
     }
 
     static boolean isOfPlugin(final Class<?> type) {

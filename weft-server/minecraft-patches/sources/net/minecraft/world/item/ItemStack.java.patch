@@ -151,6 +151,22 @@
              // CraftBukkit end
  
              return interactionResult;
+@@ -570,6 +_,7 @@
+     }
+ 
+     public ItemStack finishUsingItem(Level level, LivingEntity livingEntity) {
++        if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getItem())) return weft.lane.Lane.ask(() -> this.finishUsingItem(level, livingEntity)); // Weft - lane
+         ItemStack itemStack = this.copy();
+         ItemStack itemStack1 = this.getItem().finishUsingItem(this, level, livingEntity);
+         return itemStack1.applyAfterUseComponentSideEffects(livingEntity, itemStack);
+@@ -927,6 +_,7 @@
+         }
+ 
+         if (this.getItem() != null) {
++            if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getItem())) { weft.lane.Lane.call(() -> this.getItem().inventoryTick(this, level, entity, inventorySlot, isCurrentItem)); return; } // Weft - lane
+             this.getItem().inventoryTick(this, level, entity, inventorySlot, isCurrentItem);
+         }
+     }
 @@ -970,6 +_,7 @@
  
      @Nullable
@@ -201,3 +217,11 @@
      }
  
      public void limitSize(int maxSize) {
+@@ -1374,6 +_,7 @@
+             consumable.emitParticlesAndSounds(livingEntity.getRandom(), livingEntity, this, 5);
+         }
+ 
++        if (weft.lane.PluginBlocks.any && weft.lane.PluginBlocks.isCall(this.getItem())) { weft.lane.Lane.call(() -> this.getItem().onUseTick(level, livingEntity, this, remainingUseDuration)); return; } // Weft - lane
+         this.getItem().onUseTick(level, livingEntity, this, remainingUseDuration);
+     }
+ 

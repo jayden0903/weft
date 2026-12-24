@@ -20,19 +20,51 @@
      public IntList remoteDataSlots = new IntArrayList();
      private ItemStack remoteCarried = ItemStack.EMPTY;
      private int stateId;
-@@ -67,6 +_,7 @@
+@@ -67,6 +_,8 @@
      private boolean suppressRemoteUpdates;
      // CraftBukkit start
      public boolean checkReachable = true;
 +    public net.minecraft.world.Container[] weft$containers; // Weft - lane - see weft.lane.Menus
++    public boolean weft$ofPlugin = weft.lane.PluginTurns.isOfPlugin(this); // Weft - lane - it, or something in it
      public abstract org.bukkit.inventory.InventoryView getBukkitView();
      public void transferTo(AbstractContainerMenu other, org.bukkit.craftbukkit.entity.CraftHumanEntity player) {
          org.bukkit.inventory.InventoryView source = this.getBukkitView(), destination = other.getBukkitView();
-@@ -224,13 +_,34 @@
+@@ -149,6 +_,7 @@
+     }
+ 
+     protected Slot addSlot(Slot slot) {
++        if (weft.lane.PluginTurns.isOfPlugin(slot) || weft.lane.PluginTurns.isOfPlugin(slot.container)) this.weft$ofPlugin = true; // Weft - lane
+         slot.index = this.slots.size();
+         this.slots.add(slot);
+         this.lastSlots.add(ItemStack.EMPTY);
+@@ -169,6 +_,7 @@
+     }
+ 
+     public void addSlotListener(ContainerListener listener) {
++        if (weft.lane.PluginTurns.isOfPlugin(listener)) this.weft$ofPlugin = true; // Weft - lane
+         if (!this.containerListeners.contains(listener)) {
+             this.containerListeners.add(listener);
+             this.broadcastChanges();
+@@ -176,11 +_,13 @@
+     }
+ 
+     public void setSynchronizer(ContainerSynchronizer synchronizer) {
++        if (weft.lane.PluginTurns.isOfPlugin(synchronizer)) this.weft$ofPlugin = true; // Weft - lane
+         this.synchronizer = synchronizer;
+         this.sendAllDataToRemote();
+     }
+ 
+     public void sendAllDataToRemote() {
++        if (this.weft$ofPlugin && weft.lane.Lane.isCall()) { weft.lane.Lane.call(this::sendAllDataToRemote); return; } // Weft - lane
+         int i = 0;
+ 
+         for (int size = this.slots.size(); i < size; i++) {
+@@ -224,13 +_,35 @@
      }
  
      public void broadcastChanges() {
 -        for (int i = 0; i < this.slots.size(); i++) {
++        if (this.weft$ofPlugin && weft.lane.Lane.isCall()) { weft.lane.Lane.call(this::broadcastChanges); return; } // Weft - lane
 +        // Weft start - baggage
 +        final weft.player.Baggage baggage = this.weft$inventory != null && weft.player.Baggage.SWITCH.on() ? this.weft$inventory.weft$baggage : null;
 +        final boolean rests = baggage != null && baggage.menuRests();

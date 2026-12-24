@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import weft.Switch;
 import weft.Timings;
 import weft.lane.Lane;
+import weft.lane.LaneStats;
 import weft.lane.PluginTurns;
 import weft.net.Tape;
 import weft.state.Shared;
@@ -55,6 +56,10 @@ public final class AreaRun {
     private static final Switch SAVES = Switch.of("areas.saves", true);
     /** For measurements: the tables and gates work as with several threads although there is only one, so that {@code -Dweft.ab} shows what that costs. */
     private static final Switch AS_MANY = Switch.of("areas.asmany", false);
+    /** The main thread takes the areas whose turns call it most: to itself it does not have to call. Off: any. */
+    private static final Switch MAINS = Switch.of("lane.mains", true);
+    /** Below this much waiting in a tick it does not matter who runs an area. */
+    private static final long LEAST_LANE = 20_000L;
 
     /** One thread runs this area in this tick to find out what a team is good for there, or null. Main thread. */
     @Nullable
@@ -96,12 +101,14 @@ public final class AreaRun {
                 Tape.handOver();
             }
             Timings.startAreas();
+            final long begun = System.nanoTime();
             beside = true;
             try {
                 try {
                     work.run();
                 } finally {
                     Timings.endAreas(work.nanos(), work.longest());
+                    LaneStats.areas(System.nanoTime() - begun, Crew.parallelism(), work.nanos());
                 }
                 work.rethrow();
                 if (trial != null) {
@@ -437,6 +444,11 @@ public final class AreaRun {
     private static final class AreaWork extends Work {
 
         private final Area[] areas;
+        /** Places of areas that call the main thread, the one that calls most first. */
+        private final int[] calling;
+        /** How many of them the main thread has looked at. The first is its own from the beginning. */
+        private int asked;
+        private final java.util.concurrent.atomic.AtomicIntegerArray taken;
         private final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
         private final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
         @Nullable
@@ -446,6 +458,19 @@ public final class AreaRun {
 
         AreaWork(final Area[] areas) {
             this.areas = areas;
+            this.taken = new java.util.concurrent.atomic.AtomicIntegerArray(areas.length);
+            this.calling = Crew.parallelism() > 1 && MAINS.on() ? calling(areas) : new int[0];
+            if (this.calling.length != 0) {
+                this.taken.setPlain(this.calling[0], 1); // before anybody else can
+            }
+        }
+
+        private static int[] calling(final Area[] areas) {
+            if (areas.length == 1) {
+                return new int[1];
+            }
+            return java.util.stream.IntStream.range(0, areas.length).filter(i -> areas[i].lane >= LEAST_LANE).boxed()
+                .sorted((a, b) -> Long.compare(areas[b].lane, areas[a].lane)).mapToInt(Integer::intValue).toArray();
         }
 
         /** Main thread. Returns when all are done. */
@@ -487,16 +512,16 @@ public final class AreaRun {
 
         @Override
         protected void work() {
-            if (this.next.get() >= this.areas.length) {
+            final Here here = Here.now();
+            if (here.ofAreaThread && this.next.get() >= this.areas.length) {
                 return;
             }
-            final Here here = Here.now();
             while (!here.ofAreaThread || Crew.mayGoOn((AreaThread)here.thread)) {
                 if (!here.ofAreaThread) {
                     Lane.serve();
                 }
-                final int index = this.next.getAndIncrement();
-                if (index >= this.areas.length) {
+                final int index = here.ofAreaThread ? this.take() : this.takeForMain();
+                if (index < 0) {
                     return;
                 }
                 final Area area = this.areas[index];
@@ -510,6 +535,29 @@ public final class AreaRun {
                     }
                 }
             }
+        }
+
+        /** The dearest that is left, or -1. */
+        private int take() {
+            for (int index; (index = this.next.getAndIncrement()) < this.areas.length; ) {
+                if (this.taken.compareAndSet(index, 0, 1)) {
+                    return index;
+                }
+            }
+            return -1;
+        }
+
+        private int takeForMain() {
+            if (this.asked == 0 && this.calling.length != 0) {
+                return this.calling[this.asked++];
+            }
+            while (this.asked < this.calling.length) {
+                final int index = this.calling[this.asked++];
+                if (this.taken.compareAndSet(index, 0, 1)) {
+                    return index;
+                }
+            }
+            return this.take();
         }
 
         void rethrow() {
@@ -538,6 +586,7 @@ public final class AreaRun {
     /** The whole tick of an area of a divided level. Whoever calls this runs it; whatever happens, it is at rest afterwards. */
     private static void run(final Here here, final Area area) {
         final long start = System.nanoTime();
+        final long waited = here.waited;
         final AreaMap map = area.level.weft$areas;
         here.enter(area);
         final TurnState state = Shared.isShared() ? TurnState.now() : null;
@@ -591,6 +640,7 @@ public final class AreaRun {
                 Lane.over();
             }
             area.cost = System.nanoTime() - start;
+            area.lane = here.ofAreaThread ? here.waited - waited : area.lane - (area.lane >> 6);
         }
     }
 
@@ -612,8 +662,8 @@ public final class AreaRun {
         }
         for (final Connection connection : area.connections) {
             Lane.between(here);
-            if (!(connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener)) {
-                continue; // he was kicked or put into the configuration phase meanwhile
+            if (!(connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener) || PluginTurns.isOfPlugin(connection, listener)) {
+                continue; // he was kicked or put into the configuration phase meanwhile, or is for the main thread
             }
             final ServerPlayer player = listener.player;
             if (!Here.runs(player)) {
