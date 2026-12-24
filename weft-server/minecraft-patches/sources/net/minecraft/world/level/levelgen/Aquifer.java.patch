@@ -1,0 +1,227 @@
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -38,6 +_,13 @@
+             public boolean shouldScheduleFluidUpdate() {
+                 return false;
+             }
++
++            // Weft start - open cells
++            @Override
++            public boolean weft$open(final int x, final int minY, final int maxY, final int z) {
++                return defaultFluid.computeFluid(x, minY, z).at(minY).isAir() && defaultFluid.computeFluid(x, maxY, z).at(maxY).isAir();
++            }
++            // Weft end - open cells
+         };
+     }
+ 
+@@ -46,6 +_,16 @@
+ 
+     boolean shouldScheduleFluidUpdate();
+ 
++    // Weft start - open cells
++    /**
++     * Whether every block of a noise cell with a density not above 0 is air. The fluid of the open world depends on the height only and does not
++     * return above its surface, so the lowest and the highest layer answer for the ones between.
++     */
++    default boolean weft$open(final int x, final int minY, final int maxY, final int z) {
++        return false;
++    }
++    // Weft end - open cells
++
+     public interface FluidPicker {
+         Aquifer.FluidStatus computeFluid(int x, int y, int z);
+     }
+@@ -85,6 +_,13 @@
+         private final int minGridZ;
+         private final int gridSizeX;
+         private final int gridSizeZ;
++        // Weft start - aquifer sky - see weft$computeSubstance
++        private static final weft.Switch WEFT_SWITCH = weft.Switch.of("gen.aquifer", true);
++        private int[] weft$centers; // x, y, z of every grid cell
++        private int weft$skyRow = Integer.MAX_VALUE; // from this grid row up every cell has weft$skyStatus
++        @Nullable
++        private Aquifer.FluidStatus weft$skyStatus;
++        // Weft end - aquifer sky
+         private static final int[][] SURFACE_SAMPLING_OFFSETS_IN_CHUNKS = new int[][]{
+             {0, 0}, {-2, -1}, {-1, -1}, {0, -1}, {1, -1}, {-3, 0}, {-2, 0}, {-1, 0}, {1, 0}, {-2, 1}, {-1, 1}, {0, 1}, {1, 1}
+         };
+@@ -143,6 +_,8 @@
+                 if (fluidStatus.at(i1).is(Blocks.LAVA)) {
+                     this.shouldScheduleFluidUpdate = false;
+                     return Blocks.LAVA.defaultBlockState();
++                } else if (WEFT_SWITCH.on()) { // Weft - aquifer sky
++                    return this.weft$computeSubstance(context, substance, i, i1, i2, fluidStatus); // Weft - aquifer sky
+                 } else {
+                     int i3 = Math.floorDiv(i - 5, 16);
+                     int i4 = Math.floorDiv(i1 + 1, 12);
+@@ -267,6 +_,170 @@
+                 }
+             }
+         }
++
++        // Weft start - aquifer sky
++        /**
++         * The original, with two differences that cannot be seen. The centres of the grid cells are in an array of ints. And where all cells that
++         * could be the nearest ones have the fluid level of the open world, their distances do not matter: the pressure between equal levels is 0,
++         * so the answer is that level, without a fluid update. That is the case for everything well above the ground, two thirds of a chunk.
++         */
++        @Nullable
++        private BlockState weft$computeSubstance(final DensityFunction.FunctionContext context, final double substance, final int x, final int y, final int z, final Aquifer.FluidStatus global) {
++            if (this.weft$centers == null) {
++                this.weft$prepare();
++            }
++            final int gridY = Math.floorDiv(y + 1, 12);
++            if (gridY - 1 >= this.weft$skyRow && global == this.weft$skyStatus && !(substance != substance)) {
++                // water right above the lava of the open world is the one case in which equal levels still get an update
++                final BlockState open = global.at(y);
++                this.shouldScheduleFluidUpdate = false;
++                if (!open.is(Blocks.WATER) || !this.globalFluidPicker.computeFluid(x, y - 1, z).at(y - 1).is(Blocks.LAVA)) {
++                    return open;
++                }
++            }
++            final int[] centers = this.weft$centers;
++            final int gridX = x - 5 >> 4;
++            final int gridZ = z - 5 >> 4;
++            int d0 = Integer.MAX_VALUE;
++            int d1 = Integer.MAX_VALUE;
++            int d2 = Integer.MAX_VALUE;
++            int d3 = Integer.MAX_VALUE;
++            int c0 = 0;
++            int c1 = 0;
++            int c2 = 0;
++            int c3 = 0;
++            final int row = this.gridSizeX * this.gridSizeZ;
++            final int first = this.getIndex(gridX, gridY - 1, gridZ);
++            for (int ox = 0; ox <= 1; ++ox) {
++                for (int oy = 0; oy <= 2; ++oy) {
++                    for (int oz = 0; oz <= 1; ++oz) {
++                        final int cell = first + ox + oy * row + oz * this.gridSizeX;
++                        final int dx = centers[cell * 3] - x;
++                        final int dy = centers[cell * 3 + 1] - y;
++                        final int dz = centers[cell * 3 + 2] - z;
++                        final int distance = dx * dx + dy * dy + dz * dz;
++                        if (d0 >= distance) {
++                            c3 = c2;
++                            c2 = c1;
++                            c1 = c0;
++                            c0 = cell;
++                            d3 = d2;
++                            d2 = d1;
++                            d1 = d0;
++                            d0 = distance;
++                        } else if (d1 >= distance) {
++                            c3 = c2;
++                            c2 = c1;
++                            c1 = cell;
++                            d3 = d2;
++                            d2 = d1;
++                            d1 = distance;
++                        } else if (d2 >= distance) {
++                            c3 = c2;
++                            c2 = cell;
++                            d3 = d2;
++                            d2 = distance;
++                        } else if (d3 >= distance) {
++                            c3 = cell;
++                            d3 = distance;
++                        }
++                    }
++                }
++            }
++
++            final Aquifer.FluidStatus status0 = this.weft$status(c0);
++            final double near01 = similarity(d0, d1);
++            final BlockState state = status0.at(y);
++            if (near01 <= 0.0) {
++                this.shouldScheduleFluidUpdate = near01 >= FLOWING_UPDATE_SIMULARITY && !status0.equals(this.weft$status(c1));
++                return state;
++            }
++            if (state.is(Blocks.WATER) && this.globalFluidPicker.computeFluid(x, y - 1, z).at(y - 1).is(Blocks.LAVA)) {
++                this.shouldScheduleFluidUpdate = true;
++                return state;
++            }
++            final MutableDouble barrier = new MutableDouble(Double.NaN);
++            final Aquifer.FluidStatus status1 = this.weft$status(c1);
++            if (substance + near01 * this.calculatePressure(context, barrier, status0, status1) > 0.0) {
++                this.shouldScheduleFluidUpdate = false;
++                return null;
++            }
++            final Aquifer.FluidStatus status2 = this.weft$status(c2);
++            final double near02 = similarity(d0, d2);
++            if (near02 > 0.0 && substance + near01 * near02 * this.calculatePressure(context, barrier, status0, status2) > 0.0) {
++                this.shouldScheduleFluidUpdate = false;
++                return null;
++            }
++            final double near12 = similarity(d1, d2);
++            if (near12 > 0.0 && substance + near01 * near12 * this.calculatePressure(context, barrier, status1, status2) > 0.0) {
++                this.shouldScheduleFluidUpdate = false;
++                return null;
++            }
++            this.shouldScheduleFluidUpdate = !status0.equals(status1)
++                || near12 >= FLOWING_UPDATE_SIMULARITY && !status1.equals(status2)
++                || near02 >= FLOWING_UPDATE_SIMULARITY && !status0.equals(status2)
++                || near02 >= FLOWING_UPDATE_SIMULARITY && similarity(d0, d3) >= FLOWING_UPDATE_SIMULARITY && !status0.equals(this.weft$status(c3));
++            return state;
++        }
++
++        @Override
++        public boolean weft$open(final int x, final int minY, final int maxY, final int z) {
++            if (!WEFT_SWITCH.on()) {
++                return false;
++            }
++            if (this.weft$centers == null) {
++                this.weft$prepare();
++            }
++            if (Math.floorDiv(minY + 1, 12) - 1 < this.weft$skyRow) {
++                return false;
++            }
++            final Aquifer.FluidStatus low = this.globalFluidPicker.computeFluid(x, minY, z);
++            final Aquifer.FluidStatus high = this.globalFluidPicker.computeFluid(x, maxY, z);
++            return low == this.weft$skyStatus && high == low && low.at(minY).isAir() && low.at(maxY).isAir();
++        }
++
++        private Aquifer.FluidStatus weft$status(final int cell) {
++            Aquifer.FluidStatus status = this.aquiferCache[cell];
++            if (status == null) {
++                status = this.computeFluid(this.weft$centers[cell * 3], this.weft$centers[cell * 3 + 1], this.weft$centers[cell * 3 + 2]);
++                this.aquiferCache[cell] = status;
++            }
++            return status;
++        }
++
++        private void weft$prepare() {
++            final int cells = this.aquiferCache.length;
++            final int row = this.gridSizeX * this.gridSizeZ;
++            final int[] centers = new int[cells * 3];
++            for (int cell = 0; cell < cells; ++cell) {
++                final int gridX = this.minGridX + cell % this.gridSizeX;
++                final int gridZ = this.minGridZ + cell / this.gridSizeX % this.gridSizeZ;
++                final int gridY = this.minGridY + cell / row;
++                final RandomSource random = this.positionalRandomFactory.at(gridX, gridY, gridZ);
++                centers[cell * 3] = gridX * 16 + random.nextInt(10);
++                centers[cell * 3 + 1] = gridY * 12 + random.nextInt(9);
++                centers[cell * 3 + 2] = gridZ * 16 + random.nextInt(10);
++            }
++            this.weft$centers = centers;
++            // from the top down as long as the first test in computeFluid answers: more than 20 blocks above the ground
++            rows:
++            for (int first = cells - row; first >= 0; first -= row) {
++                for (int cell = first; cell < first + row; ++cell) {
++                    final int x = centers[cell * 3];
++                    final int y = centers[cell * 3 + 1];
++                    final int z = centers[cell * 3 + 2];
++                    final Aquifer.FluidStatus global = this.globalFluidPicker.computeFluid(x, y, z);
++                    if (this.weft$skyStatus == null) {
++                        this.weft$skyStatus = global;
++                    }
++                    if (global != this.weft$skyStatus || !(y - 12 > this.noiseChunk.preliminarySurfaceLevel(x, z) + 8)) {
++                        break rows;
++                    }
++                }
++                this.weft$skyRow = this.minGridY + first / row;
++            }
++        }
++        // Weft end - aquifer sky
+ 
+         @Override
+         public boolean shouldScheduleFluidUpdate() {

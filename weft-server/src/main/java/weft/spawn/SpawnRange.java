@@ -138,15 +138,20 @@ final class SpawnRange {
             z += random.nextInt(6) - random.nextInt(6);
             arrives |= !isWithin(x, z, radius);
         }
-        this.expected += this.chances[radius];
-        this.arrived += arrives ? 1 : 0;
-        if (++this.walks == CHECKED) {
-            final double expected = this.expected;
-            final int arrived = this.arrived;
-            Verify.check("spawnrange.chance", Math.abs(arrived - expected) < 5.0 * Math.sqrt(expected), () -> arrived + " walks instead of " + expected);
+        final double expected;
+        final int arrived;
+        synchronized (this) { // the areas and levels of several threads count together
+            this.expected += this.chances[radius];
+            this.arrived += arrives ? 1 : 0;
+            if (++this.walks != CHECKED) {
+                return;
+            }
+            expected = this.expected;
+            arrived = this.arrived;
             this.expected = 0.0;
             this.arrived = 0;
             this.walks = 0;
         }
+        Verify.check("spawnrange.chance", Math.abs(arrived - expected) < 5.0 * Math.sqrt(expected), () -> arrived + " walks instead of " + expected);
     }
 }

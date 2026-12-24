@@ -1,0 +1,71 @@
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -41,6 +_,7 @@
+         int i4 = 2 * (Mth.ceil(f1) + ceil);
+         int i5 = 2 * (2 + ceil);
+ 
++        if (WEFT_SWITCH.on() && worldGenLevel instanceof net.minecraft.server.level.WorldGenRegion && weft$hasHeights(worldGenLevel, i1, i3, i4)) return weft$reaches(worldGenLevel, i2, i1, i3, i4) && this.doPlace(worldGenLevel, randomSource, oreConfiguration, d, d1, d2, d3, d4, d5, i1, i2, i3, i4, i5); // Weft - rows of ore
+         for (int i6 = i1; i6 <= i1 + i4; i6++) {
+             for (int i7 = i3; i7 <= i3 + i4; i7++) {
+                 if (i2 <= worldGenLevel.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, i6, i7)) {
+@@ -69,7 +_,7 @@
+         int height
+     ) {
+         int i = 0;
+-        BitSet bitSet = new BitSet(width * height * width);
++        final net.minecraft.server.level.WorldGenRegion weft$region = WEFT_SWITCH.on() && level instanceof net.minecraft.server.level.WorldGenRegion region && weft.worldgen.Ores.known(config) ? region : null; // Weft - rows of ore
+         BlockPos.MutableBlockPos mutableBlockPos = new BlockPos.MutableBlockPos();
+         int i1 = config.size;
+         double[] doubles = new double[i1 * 4];
+@@ -107,6 +_,8 @@
+             }
+         }
+ 
++        if (weft$region != null && weft.worldgen.Ores.fits(doubles, x, y, z, width, height)) return weft.worldgen.Ores.fill(weft$region, random, config, doubles, x, y, z, width, height); // Weft - rows of ore
++        BitSet bitSet = new BitSet(width * height * width); // Weft - rows of ore - from above
+         try (BulkSectionAccess bulkSectionAccess = new BulkSectionAccess(level)) {
+             for (int i3x = 0; i3x < i1; i3x++) {
+                 double d = doubles[i3x * 4 + 3];
+@@ -174,6 +_,42 @@
+ 
+         return i > 0;
+     }
++
++    // Weft start - rows of ore
++    private static final weft.Switch WEFT_SWITCH = weft.Switch.of("gen.ores", true);
++
++    /**
++     * A chunk read from the disk may lack this heightmap; then it is made when somebody asks for a height there for the first time, and stays as it was at that moment.
++     * So it matters which chunks are asked.
++     */
++    private static boolean weft$hasHeights(final WorldGenLevel level, final int minX, final int minZ, final int width) {
++        for (int chunkX = minX >> 4; chunkX <= minX + width >> 4; ++chunkX) {
++            for (int chunkZ = minZ >> 4; chunkZ <= minZ + width >> 4; ++chunkZ) {
++                if (!level.getChunk(chunkX, chunkZ).hasPrimedHeightmap(Heightmap.Types.OCEAN_FLOOR_WG)) {
++                    return false;
++                }
++            }
++        }
++        return true;
++    }
++
++    /** Whether the ground of one of the columns is not below y. */
++    private static boolean weft$reaches(final WorldGenLevel level, final int y, final int minX, final int minZ, final int width) {
++        for (int chunkX = minX >> 4; chunkX <= minX + width >> 4; ++chunkX) {
++            for (int chunkZ = minZ >> 4; chunkZ <= minZ + width >> 4; ++chunkZ) {
++                final net.minecraft.world.level.chunk.ChunkAccess chunk = level.getChunk(chunkX, chunkZ);
++                for (int x = Math.max(minX, chunkX << 4); x <= Math.min(minX + width, (chunkX << 4) + 15); ++x) {
++                    for (int z = Math.max(minZ, chunkZ << 4); z <= Math.min(minZ + width, (chunkZ << 4) + 15); ++z) {
++                        if (y <= chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x & 15, z & 15) + 1) {
++                            return true;
++                        }
++                    }
++                }
++            }
++        }
++        return false;
++    }
++    // Weft end - rows of ore
+ 
+     public static boolean canPlaceOre(
+         BlockState state,

@@ -1,5 +1,19 @@
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
+@@ -163,6 +_,13 @@
+         return true;
+     }
+ 
++    // Weft start - light of new chunks
++    /** The levels that are being worked on, null if there is no light. */
++    final byte[] weft$levels() {
++        return this.storageUpdating;
++    }
++    // Weft end - light of new chunks
++
+     // operation type: updating on src, updating on other
+     public void extrudeLower(final SWMRNibbleArray other) {
+         if (other.stateUpdating == INIT_STATE_NULL) {
 @@ -324,6 +_,10 @@
          this.updatingDirty = true;
      }

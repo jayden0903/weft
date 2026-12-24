@@ -1,0 +1,28 @@
+--- a/net/minecraft/world/level/levelgen/feature/DeltaFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/DeltaFeature.java
+@@ -16,6 +_,7 @@
+     private static final ImmutableList<Block> CANNOT_REPLACE = ImmutableList.of(
+         Blocks.BEDROCK, Blocks.NETHER_BRICKS, Blocks.NETHER_BRICK_FENCE, Blocks.NETHER_BRICK_STAIRS, Blocks.NETHER_WART, Blocks.CHEST, Blocks.SPAWNER
+     );
++    private static final java.util.Set<Block> WEFT_NOT = weft.worldgen.Deltas.set(CANNOT_REPLACE); // Weft - basalt deltas
+     private static final Direction[] DIRECTIONS = Direction.values();
+     private static final double RIM_SPAWN_CHANCE = 0.9;
+ 
+@@ -61,6 +_,17 @@
+     }
+ 
+     private static boolean isClear(LevelAccessor level, BlockPos pos, DeltaFeatureConfiguration config) {
++        // Weft start - basalt deltas
++        if (weft.worldgen.Deltas.SWITCH.on()) {
++            final boolean clear = weft.worldgen.Deltas.isClear(level, WEFT_NOT, config.contents().getBlock(), pos);
++            if (weft.Weft.VERIFY) weft.Verify.check("gen.deltas clear", clear == weft$isClear(level, pos, config), () -> pos + " " + clear);
++            return clear;
++        }
++        return weft$isClear(level, pos, config);
++    }
++
++    private static boolean weft$isClear(LevelAccessor level, BlockPos pos, DeltaFeatureConfiguration config) {
++        // Weft end - basalt deltas
+         BlockState blockState = level.getBlockState(pos);
+         if (blockState.is(config.contents().getBlock())) {
+             return false;

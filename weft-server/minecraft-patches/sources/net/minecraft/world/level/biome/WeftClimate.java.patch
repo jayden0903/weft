@@ -1,0 +1,292 @@
+--- /dev/null
++++ b/net/minecraft/world/level/biome/WeftClimate.java
+@@ -1,0 +_,289 @@
++package net.minecraft.world.level.biome;
++
++import it.unimi.dsi.fastutil.ints.IntArrayList;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++import javax.annotation.Nullable;
++import net.minecraft.core.Holder;
++import net.minecraft.world.level.chunk.ChunkAccess;
++import net.minecraft.world.level.levelgen.DensityFunction;
++import net.minecraft.world.level.levelgen.WeftFlat;
++import weft.Switch;
++
++/**
++ * The biomes of a chunk from {@link MultiNoiseBiomeSource}, searched once per column instead of once per cell of 4x4x4 blocks.
++ * <p>
++ * Of the six climate values only the depth changes within a column. An entry's distance is therefore a part that is the same for the whole column
++ * plus the square of its distance in depth, and the entries have only a handful of different ranges of depth. So one search per range finds the
++ * best entry of the range for all heights, and the heights only choose between those few.
++ * <p>
++ * {@link Climate.RTree} returns the first entry of its order with the smallest distance, but keeps the entry of the search before if that is just
++ * as near. Both are done here in the same way, with the same memory of the last entry, so ties end the same way too.
++ */
++public final class WeftClimate<T> {
++    static final Switch SWITCH = Switch.of("gen.biomecolumns", true);
++    private static final int MOST_RANGES = 8;
++    private static final int DIMENSIONS = 5; // temperature, humidity, continentalness, erosion, weirdness
++    private static final int NUMBERS = DIMENSIONS * 2;
++    private static final int[] ORDER = {0, 1, 2, 3, 5}; // where they are in a node
++    private static final int DEPTH = 4;
++    private static final int OFFSET = 6;
++
++    /** The entries of one range of depth as a tree without objects: nodes in the order of the search, each with the node after its children. */
++    private static final class Range<T> {
++        final long min;
++        final long max;
++        final IntArrayList boxList = new IntArrayList();
++        final IntArrayList afterList = new IntArrayList();
++        final IntArrayList entryList = new IntArrayList();
++        final List<Long> offsetList = new ArrayList<>();
++        int[] boxes;
++        int[] after;
++        int[] entry; // index of the entry, or -1 for a node with children
++        long[] offset; // the smallest square of the offset
++
++        Range(final long min, final long max) {
++            this.min = min;
++            this.max = max;
++        }
++    }
++
++    final boolean usable;
++    private final List<Climate.RTree.Leaf<T>> entries = new ArrayList<>();
++    private final List<Range<T>> ranges = new ArrayList<>();
++    private final int[] rangeOf;
++    private final int[] nodeOf; // in its range
++
++    WeftClimate(final Climate.RTree<T> tree) {
++        this.collect(tree.root);
++        this.rangeOf = new int[this.entries.size()];
++        this.nodeOf = new int[this.entries.size()];
++        boolean usable = true;
++        final java.util.Map<Climate.RTree.Leaf<T>, Integer> indices = new java.util.IdentityHashMap<>();
++        for (int i = 0; i < this.entries.size(); ++i) {
++            final Climate.RTree.Leaf<T> leaf = this.entries.get(i);
++            indices.put(leaf, i);
++            for (final Climate.Parameter parameter : leaf.parameterSpace) {
++                usable &= Math.abs(parameter.min()) < 1 << 28 && Math.abs(parameter.max()) < 1 << 28;
++            }
++            final Climate.Parameter depth = leaf.parameterSpace[DEPTH];
++            int range = 0;
++            while (range < this.ranges.size() && (this.ranges.get(range).min != depth.min() || this.ranges.get(range).max != depth.max())) {
++                ++range;
++            }
++            if (range == this.ranges.size()) {
++                this.ranges.add(new Range<>(depth.min(), depth.max()));
++            }
++            this.rangeOf[i] = range;
++        }
++        this.usable = usable && this.ranges.size() <= MOST_RANGES;
++        if (!this.usable) {
++            return;
++        }
++        for (int i = 0; i < this.ranges.size(); ++i) {
++            final Range<T> range = this.ranges.get(i);
++            this.flatten(tree.root, i, range, indices);
++            range.boxes = range.boxList.toIntArray();
++            range.after = range.afterList.toIntArray();
++            range.entry = range.entryList.toIntArray();
++            range.offset = range.offsetList.stream().mapToLong(Long::longValue).toArray();
++        }
++    }
++
++    private void collect(final Climate.RTree.Node<T> node) {
++        if (node instanceof final Climate.RTree.Leaf<T> leaf) {
++            this.entries.add(leaf);
++        } else {
++            for (final Climate.RTree.Node<T> child : ((Climate.RTree.SubTree<T>)node).children) {
++                this.collect(child);
++            }
++        }
++    }
++
++    /** Adds the node if entries of the range are in it. */
++    private boolean flatten(final Climate.RTree.Node<T> node, final int index, final Range<T> range, final java.util.Map<Climate.RTree.Leaf<T>, Integer> indices) {
++        final int at = range.afterList.size();
++        if (node instanceof final Climate.RTree.Leaf<T> leaf) {
++            final int entry = indices.get(leaf);
++            if (this.rangeOf[entry] != index) {
++                return false;
++            }
++            this.nodeOf[entry] = at;
++            for (final int i : ORDER) {
++                range.boxList.add((int)leaf.parameterSpace[i].min());
++                range.boxList.add((int)leaf.parameterSpace[i].max());
++            }
++            final long offset = leaf.parameterSpace[OFFSET].distance(0L);
++            range.offsetList.add(offset * offset);
++            range.entryList.add(entry);
++            range.afterList.add(at + 1);
++            return true;
++        }
++        for (int i = 0; i < NUMBERS; ++i) {
++            range.boxList.add((i & 1) == 0 ? Integer.MAX_VALUE : Integer.MIN_VALUE);
++        }
++        range.offsetList.add(Long.MAX_VALUE);
++        range.entryList.add(-1);
++        range.afterList.add(0);
++        int children = 0;
++        for (final Climate.RTree.Node<T> child : ((Climate.RTree.SubTree<T>)node).children) {
++            final int first = range.afterList.size();
++            if (this.flatten(child, index, range, indices)) {
++                ++children;
++                for (int i = 0; i < NUMBERS; i += 2) {
++                    range.boxList.set(at * NUMBERS + i, Math.min(range.boxList.getInt(at * NUMBERS + i), range.boxList.getInt(first * NUMBERS + i)));
++                    range.boxList.set(at * NUMBERS + i + 1, Math.max(range.boxList.getInt(at * NUMBERS + i + 1), range.boxList.getInt(first * NUMBERS + i + 1)));
++                }
++                range.offsetList.set(at, Math.min(range.offsetList.get(at), range.offsetList.get(first)));
++            }
++        }
++        if (children == 0) {
++            range.boxList.size(at * NUMBERS);
++            range.offsetList.remove(at);
++            range.entryList.size(at);
++            range.afterList.size(at);
++            return false;
++        }
++        range.afterList.set(at, range.afterList.size());
++        return true;
++    }
++
++    private static long apart(final int[] boxes, final int at, final long value) {
++        final long distance = Math.max(0L, Math.max(value - boxes[at + 1], boxes[at] - value));
++        return distance * distance;
++    }
++
++    private static long distance(final int[] boxes, final int node, final long offset, final long a, final long b, final long c, final long d, final long e) {
++        final int at = node * NUMBERS;
++        return offset + apart(boxes, at, a) + apart(boxes, at + 2, b) + apart(boxes, at + 4, c) + apart(boxes, at + 6, d) + apart(boxes, at + 8, e);
++    }
++
++    /** The first of the nodes with the smallest distance, if that is below the given one. */
++    private static int search(final int[] boxes, final int[] after, final int[] entry, final long[] offset, long best, final long a, final long b, final long c, final long d, final long e) {
++        int found = -1;
++        int node = 0;
++        while (node < after.length) {
++            final long distance = distance(boxes, node, offset[node], a, b, c, d, e);
++            if (distance >= best) {
++                node = after[node];
++                continue;
++            }
++            if (entry[node] >= 0) {
++                best = distance;
++                found = node;
++            }
++            ++node;
++        }
++        return found;
++    }
++
++    /** Fills the biomes of a chunk; false if that has to be done the old way. */
++    public static boolean fill(final ChunkAccess chunk, final BiomeResolver resolver, final Climate.Sampler sampler, final int quartX, final int quartZ, final int minSection, final int maxSection) {
++        if (!SWITCH.on() || resolver.getClass() != MultiNoiseBiomeSource.class) {
++            return false;
++        }
++        for (final DensityFunction f : new DensityFunction[]{sampler.temperature(), sampler.humidity(), sampler.continentalness(), sampler.erosion(), sampler.weirdness()}) {
++            if (!WeftFlat.of(f, quartX, quartZ)) {
++                return false;
++            }
++        }
++        final Climate.RTree<Holder<Biome>> tree = ((MultiNoiseBiomeSource)resolver).weft$tree();
++        final WeftClimate<Holder<Biome>> climate = tree.weft$columns();
++        if (!climate.usable) {
++            return false;
++        }
++        final double[] depthOfHeight = new double[(maxSection - minSection + 1) * 4];
++        final double[] depthOfColumn = new double[16];
++        if (!WeftFlat.sum(sampler.depth(), quartX, quartZ, minSection << 2, depthOfHeight, depthOfColumn)) {
++            return false;
++        }
++        for (int section = minSection; section <= maxSection; ++section) {
++            if (!chunk.getSection(chunk.getSectionIndexFromSectionY(section)).weft$plainBiomes()) {
++                return false;
++            }
++        }
++        climate.fill(chunk, tree, sampler, quartX, quartZ, minSection, maxSection, depthOfHeight, depthOfColumn);
++        return true;
++    }
++
++    private void fill(
++        final ChunkAccess chunk, final Climate.RTree<T> tree, final Climate.Sampler sampler, final int quartX, final int quartZ, final int minSection, final int maxSection,
++        final double[] depthOfHeight, final double[] depthOfColumn
++    ) {
++        final int ranges = this.ranges.size();
++        final long[] targets = new long[16 * DIMENSIONS];
++        final long[] nearest = new long[16 * ranges]; // per column and range: the distance without depth
++        final int[] best = new int[16 * ranges]; // and the entry
++        for (int column = 0; column < 16; ++column) {
++            final DensityFunction.SinglePointContext at = new DensityFunction.SinglePointContext(quartX + (column >> 2) << 2, minSection << 4, quartZ + (column & 3) << 2);
++            final int t = column * DIMENSIONS;
++            final long a = targets[t] = Climate.quantizeCoord((float)sampler.temperature().compute(at));
++            final long b = targets[t + 1] = Climate.quantizeCoord((float)sampler.humidity().compute(at));
++            final long c = targets[t + 2] = Climate.quantizeCoord((float)sampler.continentalness().compute(at));
++            final long d = targets[t + 3] = Climate.quantizeCoord((float)sampler.erosion().compute(at));
++            final long e = targets[t + 4] = Climate.quantizeCoord((float)sampler.weirdness().compute(at));
++            for (int r = 0; r < ranges; ++r) {
++                final Range<T> range = this.ranges.get(r);
++                // the entry of the column before is a good guess; + 1 because the first of several equally near ones counts
++                long guess = Long.MAX_VALUE;
++                if (column > 0) {
++                    final int node = this.nodeOf[best[(column - 1) * ranges + r]];
++                    guess = distance(range.boxes, node, range.offset[node], a, b, c, d, e) + 1L;
++                }
++                final int found = search(range.boxes, range.after, range.entry, range.offset, guess, a, b, c, d, e);
++                best[column * ranges + r] = range.entry[found];
++                nearest[column * ranges + r] = distance(range.boxes, found, range.offset[found], a, b, c, d, e);
++            }
++        }
++        // the heights choose
++        Climate.RTree.Leaf<T> last = tree.lastResult.get();
++        final Object[] cells = new Object[64];
++        for (int section = minSection; section <= maxSection; ++section) {
++            boolean several = false;
++            for (int cell = 0; cell < 64; ++cell) { // x, y, z as in LevelChunkSection.fillBiomesFromNoise
++                final int column = cell >> 4 << 2 | cell & 3;
++                final int y = cell >> 2 & 3;
++                final long depth = Climate.quantizeCoord((float)(depthOfHeight[(section - minSection << 2) + y] + depthOfColumn[column]));
++                long nearestHere = Long.MAX_VALUE;
++                int bestHere = -1;
++                for (int r = 0; r < ranges; ++r) {
++                    final long distance = nearest[column * ranges + r] + apartInDepth(this.ranges.get(r), depth);
++                    final int entry = best[column * ranges + r];
++                    if (distance < nearestHere || distance == nearestHere && entry < bestHere) {
++                        nearestHere = distance;
++                        bestHere = entry;
++                    }
++                }
++                final Climate.RTree.Leaf<T> leaf = this.entries.get(bestHere);
++                if (leaf != last && (last == null || this.distance(last, targets, column * DIMENSIONS, depth) != nearestHere)) {
++                    last = leaf;
++                }
++                final T value = last.value;
++                cells[y << 4 | (cell & 3) << 2 | cell >> 4] = value;
++                several |= value != cells[0]; // the first cell is the first of the loop
++            }
++            chunk.getSection(chunk.getSectionIndexFromSectionY(section)).weft$setBiomes(cells, several);
++        }
++        tree.lastResult.set(last);
++    }
++
++    private static long apartInDepth(final Range<?> range, final long depth) {
++        final long distance = Math.max(0L, Math.max(depth - range.max, range.min - depth));
++        return distance * distance;
++    }
++
++    /** The whole distance of any entry of the tree. */
++    private long distance(final Climate.RTree.Leaf<T> leaf, final long[] targets, final int at, final long depth) {
++        final Climate.Parameter[] space = leaf.parameterSpace;
++        long sum = square(space[DEPTH].distance(depth)) + square(space[OFFSET].distance(0L));
++        for (int i = 0; i < DIMENSIONS; ++i) {
++            sum += square(space[ORDER[i]].distance(targets[at + i]));
++        }
++        return sum;
++    }
++
++    private static long square(final long value) {
++        return value * value;
++    }
++}

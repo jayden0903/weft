@@ -103,17 +103,78 @@
          this.waitingForNextTick = true;
  
          try {
-@@ -1394,13 +_,33 @@
+@@ -1390,17 +_,94 @@
+         }
+     }
+ 
++    // Weft start - woken for finished chunks between two ticks
++    private volatile boolean weft$asleep;
++
++    public final void weft$wakeForChunks() {
++        if (this.weft$asleep) {
++            this.weft$asleep = false;
++            LockSupport.unpark(this.getRunningThread());
++        }
++    }
++
++    /** Between two ticks: gives the chunk loaders of the players their turn. Returns whether one had something to do. */
++    private boolean weft$chunkLoaders() {
++        if (!this.waitingForNextTick || this.nextTickTimeNanos - Util.getNanos() < 3_000_000L) {
++            return false;
++        }
++        boolean ret = false;
++        for (final ServerLevel level : this.getAllLevels()) {
++            ret |= ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)level).moonrise$getPlayerChunkLoader().weft$betweenTicks();
++        }
++        return ret;
++    }
++
++    private boolean weft$chunkWork() {
++        for (final ServerLevel level : this.getAllLevels()) {
++            if (level.getChunkSource().weft$hasPollWork()) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private boolean weft$chunkProgress() {
++        for (final ServerLevel level : this.getAllLevels()) {
++            if (((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)level).moonrise$getPlayerChunkLoader().weft$hasProgress()) {
++                return true;
++            }
++        }
++        return false;
++    }
++    // Weft end - woken for finished chunks between two ticks
++
+     @Override
      public void waitForTasks() {
          boolean isTickTimeLoggingEnabled = this.isTickTimeLoggingEnabled();
          long l = isTickTimeLoggingEnabled ? Util.getNanos() : 0L;
 +        // Weft start - flush rule between ticks, wake the main thread once
 +        weft.net.News.flushIfDue();
          long l1 = this.waitingForNextTick ? this.nextTickTimeNanos - Util.getNanos() : 100000L;
++        // Weft start - woken for finished chunks between two ticks
++        final boolean weft$chunks = this.waitingForNextTick && weft.worldgen.GenPipe.WAKE.on();
++        if (weft$chunks) {
++            if (this.weft$chunkLoaders()) {
++                return;
++            }
++            // first announce, then look again
++            this.weft$asleep = true;
++            if (this.weft$chunkWork()) {
++                this.weft$asleep = false;
++                return;
++            }
++            if (this.weft$chunkProgress()) l1 = Math.min(l1, 5_000_000L);
++        }
++        // Weft end - woken for finished chunks between two ticks
 +        if (!weft.net.News.isEmpty()) l1 = Math.min(l1, Math.max(weft.net.News.timeLeft(), 1L));
 +        if (weft.net.MainWaker.SWITCH.enabled()) weft.net.MainWaker.park(this, l1, this.waitingForNextTick); else
 +        // Weft end - flush rule between ticks, wake the main thread once
          LockSupport.parkNanos("waiting for tasks", l1);
++        if (weft$chunks) this.weft$asleep = false; // Weft - woken for finished chunks between two ticks
          if (isTickTimeLoggingEnabled) {
              this.idleTimeNanos = this.idleTimeNanos + (Util.getNanos() - l);
          }
@@ -154,11 +215,12 @@
      public void tickServer(BooleanSupplier hasTimeLeft) {
          org.spigotmc.WatchdogThread.tick(); // Spigot
          long nanos = Util.getNanos();
-@@ -1522,16 +_,22 @@
+@@ -1522,16 +_,23 @@
              }
          }
  
 +        final long weftTick = this.weft$tickStart = weft.Timings.startTick(); // Weft - timings
++        weft.worldgen.GiveWay.tick(true); // Weft - generation gives way to the tick
 +        weft.entity.Surroundings.startTick(); // Weft - surroundings
 +        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.FRONT); // Weft - lane - count what plugins do
          this.server.spark.tickStart(); // Paper - spark
@@ -186,7 +248,7 @@
  
          ProfilerFiller profilerFiller = Profiler.get();
          this.runAllTasks(); // Paper - move runAllTasks() into full server tick (previously for timings)
-@@ -1563,8 +_,13 @@
+@@ -1563,8 +_,14 @@
          // Paper start - Server Tick Events
          long endTime = System.nanoTime();
          long remaining = (TICK_TIME - (endTime - lastTick)) - catchupTime;
@@ -195,6 +257,7 @@
          new com.destroystokyo.paper.event.server.ServerTickEndEvent(this.tickCount, ((double)(endTime - lastTick) / 1000000D), remaining).callEvent();
 +        weft.Timings.end(weft.Timings.Phase.END_LISTENERS, weftListeners); // Weft - timings
          // Paper end - Server Tick Events
++        weft.worldgen.GiveWay.tick(false); // Weft - generation gives way to the tick
 +        weft.Timings.endTick(weftTick); // Weft - timings
 +        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.BETWEEN); // Weft - lane
          this.server.spark.tickEnd(((double)(endTime - lastTick) / 1000000D)); // Paper - spark

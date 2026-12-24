@@ -194,7 +194,19 @@
              this.processingFullStatus = false;
          }
      }
-@@ -1643,14 +_,14 @@
+@@ -1494,6 +_,11 @@
+ 
+         this.currentChunk = newChunk;
+         this.currentGenStatus = newStatus;
++        // Weft start - the chunk loader of the players goes on between two ticks
++        if (newStatus == ChunkStatus.EMPTY || newStatus == ChunkStatus.FULL) {
++            ((ChunkSystemServerLevel)this.world).moonrise$getPlayerChunkLoader().weft$progress(newStatus == ChunkStatus.FULL);
++        }
++        // Weft end
+         final ChunkCompletion completion = new ChunkCompletion(newChunk, newStatus);
+         CHUNK_COMPLETION_ARRAY_HANDLE.setVolatile(this.chunkCompletions, newStatus.getIndex(), completion);
+         this.lastChunkCompletion = completion;
+@@ -1643,22 +_,35 @@
              }
              final List<NewChunkHolder> changedLoadStatus = new ArrayList<>();
              // theoretically, we could schedule a chunk at the max radius which performs another max radius access. So we need to double the radius.
@@ -211,11 +223,31 @@
              }
              this.scheduler.chunkHolderManager.addChangedStatuses(changedLoadStatus);
  
-@@ -1676,6 +_,23 @@
-     public static final record SaveStat(boolean savedChunk, boolean savedEntityChunk, boolean savedPoiChunk) {}
+             if (scheduleTasks) {
+                 // can't hold the lock while scheduling, so we have to build the tasks and then schedule after
++                ca.spottedleaf.moonrise.patches.chunk_system.scheduling.task.ChunkUpgradeGenericStatusTask weftNext = null; // Weft - several steps in one go
+                 for (int i = 0, len = tasks.size(); i < len; ++i) {
++                    // Weft start - several steps in one go
++                    if (weft.worldgen.GenPipe.RUN.on() && access != null && tasks.get(i) instanceof ca.spottedleaf.moonrise.patches.chunk_system.scheduling.task.ChunkUpgradeGenericStatusTask next
++                        && next.weft$follows(this.chunkX, this.chunkZ, taskStatus)) {
++                        weftNext = next;
++                        continue;
++                    }
++                    // Weft end - several steps in one go
+                     tasks.get(i).schedule();
+                 }
++                // Weft start - several steps in one go
++                if (weftNext != null) {
++                    weftNext.weft$runHere();
++                }
++                // Weft end - several steps in one go
+             }
+         });
+     }
+@@ -1677,6 +_,23 @@
  
      private static final MoonriseRegionFileIO.RegionFileType[] REGION_FILE_TYPES = MoonriseRegionFileIO.RegionFileType.values();
-+
+ 
 +    // Weft start - areas
 +    /** The area of the chunk saves it at the end of its next tick. False if there is no such area or nothing to save, then {@link #save} is quick. */
 +    boolean weft$saveLater() {
@@ -232,6 +264,16 @@
 +        });
 +    }
 +    // Weft end - areas
- 
++
      public SaveStat save(final boolean shutdown) {
          TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
+ 
+@@ -1740,7 +_,7 @@
+     }
+ 
+     private boolean saveChunk(final ChunkAccess chunk, final boolean unloading) {
+-        if (!chunk.isUnsaved()) {
++        if (!chunk.isUnsaved() || weft.worldgen.GenPipe.notWorthSaving(chunk)) { // Weft - chunks that hold nothing but what the seed says
+             if (unloading) {
+                 this.completeAsyncUnloadDataSave(MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, null);
+             }

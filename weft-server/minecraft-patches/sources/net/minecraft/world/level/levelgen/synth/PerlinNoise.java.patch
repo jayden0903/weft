@@ -1,0 +1,23 @@
+--- a/net/minecraft/world/level/levelgen/synth/PerlinNoise.java
++++ b/net/minecraft/world/level/levelgen/synth/PerlinNoise.java
+@@ -186,6 +_,20 @@
+         return this.noiseLevels[this.noiseLevels.length - 1 - octave];
+     }
+ 
++    // Weft start - noise by cells
++    ImprovedNoise[] weft$levels() {
++        return this.noiseLevels;
++    }
++
++    double weft$inputFactor() {
++        return this.lowestFreqInputFactor;
++    }
++
++    double weft$valueFactor() {
++        return this.lowestFreqValueFactor;
++    }
++    // Weft end - noise by cells
++
+     public static double wrap(double value) {
+         return value - Mth.lfloor(value / 3.3554432E7 + 0.5) * 3.3554432E7;
+     }

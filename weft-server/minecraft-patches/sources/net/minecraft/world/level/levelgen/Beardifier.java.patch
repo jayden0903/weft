@@ -1,0 +1,212 @@
+--- a/net/minecraft/world/level/levelgen/Beardifier.java
++++ b/net/minecraft/world/level/levelgen/Beardifier.java
+@@ -30,6 +_,14 @@
+     private final ObjectListIterator<Beardifier.Rigid> pieceIterator;
+     private final ObjectListIterator<JigsawJunction> junctionIterator;
+ 
++    // Weft start - beard bounds
++    private static final weft.Switch WEFT_SWITCH = weft.Switch.of("gen.beard", true);
++    private static final int WEFT_BOUNDS = 6;
++    private Beardifier.Rigid[] weft$pieces;
++    private JigsawJunction[] weft$junctions;
++    private int[] weft$bounds; // per piece, then per junction, then all together: min x, y, z, max x, y, z of the blocks it can change
++    // Weft end - beard bounds
++
+     public static Beardifier forStructuresInChunk(StructureManager structureManager, ChunkPos chunkPos) {
+         int minBlockX = chunkPos.getMinBlockX();
+         int minBlockZ = chunkPos.getMinBlockZ();
+@@ -76,11 +_,194 @@
+         this.junctionIterator = junctionIterator;
+     }
+ 
++    // Weft start - beard bounds
++    /**
++     * The original with a look at the distance first: a piece or junction 12 or more blocks away adds exactly 0.0. The order of the sum stays, so
++     * the result is the same to the last bit.
++     */
++    private double weft$compute(final int x, final int y, final int z) {
++        if (this.weft$bounds == null) {
++            this.weft$prepare();
++        }
++        final int[] bounds = this.weft$bounds;
++        final Beardifier.Rigid[] pieces = this.weft$pieces;
++        final JigsawJunction[] junctions = this.weft$junctions;
++        if (weft$outside(bounds, (pieces.length + junctions.length) * WEFT_BOUNDS, x, y, z)) {
++            return 0.0;
++        }
++        double sum = 0.0;
++        int at = 0;
++        for (final Beardifier.Rigid piece : pieces) {
++            if (!weft$outside(bounds, at, x, y, z)) {
++                final BoundingBox box = piece.box();
++                final int dx = Math.max(0, Math.max(box.minX() - x, x - box.maxX()));
++                final int dz = Math.max(0, Math.max(box.minZ() - z, z - box.maxZ()));
++                final int ground = box.minY() + piece.groundLevelDelta();
++                final int height = y - ground;
++                sum += switch (piece.terrainAdjustment()) {
++                    case NONE -> 0.0;
++                    case BURY -> getBuryContribution(dx, height / 2.0, dz);
++                    case BEARD_THIN -> getBeardContribution(dx, height, dz, height) * 0.8;
++                    case BEARD_BOX -> getBeardContribution(dx, Math.max(0, Math.max(ground - y, y - box.maxY())), dz, height) * 0.8;
++                    case ENCAPSULATE -> getBuryContribution(dx / 2.0, Math.max(0, Math.max(box.minY() - y, y - box.maxY())) / 2.0, dz / 2.0) * 0.8;
++                };
++            }
++            at += WEFT_BOUNDS;
++        }
++        for (final JigsawJunction junction : junctions) {
++            if (!weft$outside(bounds, at, x, y, z)) {
++                final int height = y - junction.getSourceGroundY();
++                sum += getBeardContribution(x - junction.getSourceX(), height, z - junction.getSourceZ(), height) * 0.4;
++            }
++            at += WEFT_BOUNDS;
++        }
++        return sum;
++    }
++
++    /** Whether any block from the first to the second corner can get something else than 0.0. */
++    boolean weft$reaches(final int minX, final int minY, final int minZ, final int maxX, final int maxY, final int maxZ) {
++        if (this.weft$bounds == null) {
++            this.weft$prepare();
++        }
++        final int[] bounds = this.weft$bounds;
++        final int all = bounds.length - WEFT_BOUNDS;
++        if (weft$apart(bounds, all, minX, minY, minZ, maxX, maxY, maxZ)) {
++            return false;
++        }
++        for (int at = 0; at < all; at += WEFT_BOUNDS) {
++            if (!weft$apart(bounds, at, minX, minY, minZ, maxX, maxY, maxZ)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean weft$apart(final int[] bounds, final int at, final int minX, final int minY, final int minZ, final int maxX, final int maxY, final int maxZ) {
++        return maxX < bounds[at] || minX > bounds[at + 3] || maxZ < bounds[at + 2] || minZ > bounds[at + 5] || maxY < bounds[at + 1] || minY > bounds[at + 4];
++    }
++
++    private static boolean weft$outside(final int[] bounds, final int at, final int x, final int y, final int z) {
++        return x < bounds[at] || x > bounds[at + 3] || z < bounds[at + 2] || z > bounds[at + 5] || y < bounds[at + 1] || y > bounds[at + 4];
++    }
++
++    private void weft$prepare() {
++        final java.util.List<Beardifier.Rigid> pieces = new java.util.ArrayList<>();
++        this.pieceIterator.forEachRemaining(pieces::add);
++        this.pieceIterator.back(Integer.MAX_VALUE);
++        final java.util.List<JigsawJunction> junctions = new java.util.ArrayList<>();
++        this.junctionIterator.forEachRemaining(junctions::add);
++        this.junctionIterator.back(Integer.MAX_VALUE);
++        final int items = pieces.size() + junctions.size();
++        final int[] bounds = new int[(items + 1) * WEFT_BOUNDS];
++        final int all = items * WEFT_BOUNDS;
++        java.util.Arrays.fill(bounds, all, all + 3, Integer.MAX_VALUE);
++        java.util.Arrays.fill(bounds, all + 3, all + 6, Integer.MIN_VALUE);
++        int at = 0;
++        for (final Beardifier.Rigid piece : pieces) {
++            final BoundingBox box = piece.box();
++            final int ground = box.minY() + piece.groundLevelDelta();
++            final int low;
++            final int high;
++            switch (piece.terrainAdjustment()) {
++                case BEARD_BOX -> {
++                    low = ground;
++                    high = Math.max(ground, box.maxY());
++                }
++                case ENCAPSULATE -> {
++                    low = box.minY();
++                    high = box.maxY();
++                }
++                default -> {
++                    low = ground;
++                    high = ground;
++                }
++            }
++            weft$bound(bounds, at, all, box.minX(), low, box.minZ(), box.maxX(), high, box.maxZ());
++            at += WEFT_BOUNDS;
++        }
++        for (final JigsawJunction junction : junctions) {
++            final int x = junction.getSourceX();
++            final int y = junction.getSourceGroundY();
++            final int z = junction.getSourceZ();
++            weft$bound(bounds, at, all, x, y, z, x, y, z);
++            at += WEFT_BOUNDS;
++        }
++        this.weft$pieces = pieces.toArray(new Beardifier.Rigid[0]);
++        this.weft$junctions = junctions.toArray(new JigsawJunction[0]);
++        this.weft$bounds = bounds;
++    }
++
++    private static void weft$bound(final int[] bounds, final int at, final int all, final int minX, final int minY, final int minZ, final int maxX, final int maxY, final int maxZ) {
++        bounds[at] = minX - 12;
++        bounds[at + 1] = minY - 12;
++        bounds[at + 2] = minZ - 12;
++        bounds[at + 3] = maxX + 12;
++        bounds[at + 4] = maxY + 12;
++        bounds[at + 5] = maxZ + 12;
++        for (int i = 0; i < 3; ++i) {
++            bounds[all + i] = Math.min(bounds[all + i], bounds[at + i]);
++            bounds[all + 3 + i] = Math.max(bounds[all + 3 + i], bounds[at + 3 + i]);
++        }
++    }
++    // Weft end - beard bounds
++    // Weft start - noise step
++    /** Pieces, then junctions, {@link weft.worldgen.Beards#SIZE} numbers each. Null if there are none. */
++    @javax.annotation.Nullable
++    public int[] weft$items() {
++        if (this.weft$bounds == null) {
++            this.weft$prepare();
++        }
++        final int pieces = this.weft$pieces.length;
++        final int items = pieces + this.weft$junctions.length;
++        if (items == 0) {
++            return null;
++        }
++        final int[] out = new int[items * weft.worldgen.Beards.SIZE];
++        for (int i = 0, at = 0; i < items; ++i, at += weft.worldgen.Beards.SIZE) {
++            if (i < pieces) {
++                final Beardifier.Rigid piece = this.weft$pieces[i];
++                final BoundingBox box = piece.box();
++                out[at] = switch (piece.terrainAdjustment()) {
++                    case NONE -> weft.worldgen.Beards.NONE;
++                    case BURY -> weft.worldgen.Beards.BURY;
++                    case BEARD_THIN -> weft.worldgen.Beards.THIN;
++                    case BEARD_BOX -> weft.worldgen.Beards.BOX;
++                    case ENCAPSULATE -> weft.worldgen.Beards.ENCAPSULATE;
++                };
++                out[at + weft.worldgen.Beards.MIN_X] = box.minX();
++                out[at + weft.worldgen.Beards.MIN_Z] = box.minZ();
++                out[at + weft.worldgen.Beards.MAX_X] = box.maxX();
++                out[at + weft.worldgen.Beards.MAX_Z] = box.maxZ();
++                out[at + weft.worldgen.Beards.GROUND] = box.minY() + piece.groundLevelDelta();
++                out[at + weft.worldgen.Beards.MIN_Y] = box.minY();
++                out[at + weft.worldgen.Beards.MAX_Y] = box.maxY();
++            } else {
++                final JigsawJunction junction = this.weft$junctions[i - pieces];
++                out[at] = weft.worldgen.Beards.JUNCTION;
++                out[at + weft.worldgen.Beards.MIN_X] = junction.getSourceX();
++                out[at + weft.worldgen.Beards.MIN_Z] = junction.getSourceZ();
++                out[at + weft.worldgen.Beards.GROUND] = junction.getSourceGroundY();
++            }
++            System.arraycopy(this.weft$bounds, i * WEFT_BOUNDS, out, at + weft.worldgen.Beards.BOUNDS, WEFT_BOUNDS);
++        }
++        return out;
++    }
++
++    public static double weft$contribution(final int x, final int y, final int z, final int height) {
++        return getBeardContribution(x, y, z, height);
++    }
++    // Weft end - noise step
++
+     @Override
+     public double compute(DensityFunction.FunctionContext context) {
+         int i = context.blockX();
+         int i1 = context.blockY();
+         int i2 = context.blockZ();
++        // Weft start - beard bounds
++        if (WEFT_SWITCH.on()) {
++            return this.weft$compute(i, i1, i2);
++        }
++        // Weft end - beard bounds
+         double d = 0.0;
+ 
+         while (this.pieceIterator.hasNext()) {

@@ -1,0 +1,99 @@
+--- /dev/null
++++ b/net/minecraft/world/level/levelgen/WeftOpenCells.java
+@@ -1,0 +_,96 @@
++package net.minecraft.world.level.levelgen;
++
++import weft.Switch;
++
++/**
++ * Finds cells of the noise step (4x8x4 blocks in the overworld) in which no block can become anything but air, from the eight corners alone.
++ * <p>
++ * The final density is a tree above values interpolated between the corners. An interpolated value is never above its highest corner, and the
++ * functions known here do not turn a lower input into a higher output, so the highest corner gives an upper bound for all 128 blocks. If that is
++ * not above 0 the block comes from the aquifer, and {@link Aquifer#weft$open} says where that is always air. Air is not written in the noise step,
++ * so such a cell needs nothing at all. A function that is not known counts as unlimited; one that remembers something between two calls, or that
++ * is not from the game, turns the shortcut off for the chunk. So does a function interpolated inside of another interpolated one: its value at a corner is
++ * what the last cell before left behind, and that cell must not be left out.
++ */
++final class WeftOpenCells {
++    static final Switch SWITCH = Switch.of("gen.opencells", true);
++    private static final double UNLIMITED = Double.POSITIVE_INFINITY;
++    /** Interpolation rounds: far more than the few last bits it can be off. */
++    private static final double ROUNDING = 1.0E-9;
++
++    private WeftOpenCells() {
++    }
++
++    static boolean usable(final RandomState random, final DensityFunction function) {
++        Boolean plain = random.weft$plainCorners;
++        if (plain == null) {
++            random.weft$plainCorners = plain = plainCorners(random.router());
++        }
++        return plain && usable(function);
++    }
++
++    /** Whether the corners of all interpolated functions of a world can be computed without looking at a cell. */
++    private static boolean plainCorners(final NoiseRouter router) {
++        final boolean[] plain = {true};
++        router.mapAll(function -> {
++            if (function instanceof final DensityFunctions.Marker outer && outer.type() == DensityFunctions.Marker.Type.Interpolated) {
++                outer.wrapped().mapAll(inside -> {
++                    if (inside instanceof final DensityFunctions.Marker inner && (inner.type() == DensityFunctions.Marker.Type.Interpolated || inner.type() == DensityFunctions.Marker.Type.CacheAllInCell)) {
++                        plain[0] = false;
++                    }
++                    return inside;
++                });
++            }
++            return function;
++        });
++        return plain[0];
++    }
++
++    private static boolean usable(final DensityFunction function) {
++        return switch (function) {
++            case NoiseChunk.NoiseInterpolator ignored -> true; // its input is computed at the corners only, which happens for every cell, see plainCorners
++            case NoiseChunk.FlatCache ignored -> true;
++            case NoiseChunk.Cache2D cache -> usable(cache.wrapped());
++            case NoiseChunk.CacheAllInCell cache -> usable(cache.wrapped());
++            case Beardifier ignored -> true;
++            case DensityFunctions.Ap2 two -> usable(two.argument1()) && usable(two.argument2());
++            case DensityFunctions.MulOrAdd one -> usable(one.input());
++            case DensityFunctions.Mapped one -> usable(one.input());
++            case DensityFunctions.Clamp one -> usable(one.input());
++            case DensityFunctions.RangeChoice choice -> usable(choice.input()) && usable(choice.whenInRange()) && usable(choice.whenOutOfRange());
++            case DensityFunctions.WeirdScaledSampler sampler -> usable(sampler.input());
++            case DensityFunctions.ShiftedNoise noise -> usable(noise.shiftX()) && usable(noise.shiftY()) && usable(noise.shiftZ());
++            case DensityFunctions.Constant ignored -> true;
++            case DensityFunctions.Noise ignored -> true;
++            case DensityFunctions.YClampedGradient ignored -> true;
++            default -> false;
++        };
++    }
++
++    /** No block of the cell has a higher value. */
++    static double highest(final DensityFunction function, final int cellY, final int cellZ, final int minX, final int minY, final int minZ, final int width, final int height) {
++        return switch (function) {
++            case NoiseChunk.NoiseInterpolator corners -> corners.weft$highest(cellY, cellZ, ROUNDING);
++            case NoiseChunk.CacheAllInCell cache -> highest(cache.wrapped(), cellY, cellZ, minX, minY, minZ, width, height);
++            case Beardifier beardifier -> beardifier.weft$reaches(minX, minY, minZ, minX + width - 1, minY + height - 1, minZ + width - 1) ? UNLIMITED : 0.0;
++            case DensityFunctions.Ap2 two -> {
++                final double first = highest(two.argument1(), cellY, cellZ, minX, minY, minZ, width, height);
++                yield switch (two.type()) {
++                    case ADD -> first == UNLIMITED ? UNLIMITED : first + highest(two.argument2(), cellY, cellZ, minX, minY, minZ, width, height);
++                    case MIN -> first <= 0.0 ? first : Math.min(first, highest(two.argument2(), cellY, cellZ, minX, minY, minZ, width, height));
++                    case MAX -> first == UNLIMITED ? UNLIMITED : Math.max(first, highest(two.argument2(), cellY, cellZ, minX, minY, minZ, width, height));
++                    case MUL -> UNLIMITED;
++                };
++            }
++            case DensityFunctions.MulOrAdd one -> one.specificType() == DensityFunctions.MulOrAdd.Type.MUL && !(one.argument() >= 0.0)
++                ? UNLIMITED
++                : one.transform(highest(one.input(), cellY, cellZ, minX, minY, minZ, width, height));
++            case DensityFunctions.Mapped one -> switch (one.type()) {
++                case ABS, SQUARE -> UNLIMITED;
++                case CUBE, HALF_NEGATIVE, QUARTER_NEGATIVE, SQUEEZE -> one.transform(highest(one.input(), cellY, cellZ, minX, minY, minZ, width, height));
++            };
++            case DensityFunctions.Constant constant -> constant.value();
++            default -> UNLIMITED;
++        };
++    }
++}

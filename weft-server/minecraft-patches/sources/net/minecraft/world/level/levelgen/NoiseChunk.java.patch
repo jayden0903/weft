@@ -1,0 +1,152 @@
+--- a/net/minecraft/world/level/levelgen/NoiseChunk.java
++++ b/net/minecraft/world/level/levelgen/NoiseChunk.java
+@@ -31,8 +_,8 @@
+     final int firstNoiseZ;
+     final List<NoiseChunk.NoiseInterpolator> interpolators;
+     final List<NoiseChunk.CacheAllInCell> cellCaches;
+-    private final Map<DensityFunction, DensityFunction> wrapped = new HashMap<>();
+-    private final Long2IntMap preliminarySurfaceLevel = new Long2IntOpenHashMap();
++    private final Map<DensityFunction, DensityFunction> wrapped; // Weft - noise step - made in the constructor
++    private final Long2IntMap preliminarySurfaceLevel; // Weft - noise step - made in the constructor
+     private final Aquifer aquifer;
+     private final DensityFunction initialDensityNoJaggedness;
+     private final NoiseChunk.BlockStateFiller blockStateRule;
+@@ -78,6 +_,43 @@
+         }
+     };
+ 
++    // Weft start - noise step
++    @Nullable
++    private final weft.worldgen.NoiseStep.InChunk weft$step;
++
++    /** Only answers {@link #preliminarySurfaceLevel} and {@link #aquifer}, which is all that surface rules and carvers ask for. Never kept in a chunk. */
++    static NoiseChunk weft$of(final weft.worldgen.NoiseStep.InChunk step) {
++        return new NoiseChunk(step);
++    }
++
++    private NoiseChunk(final weft.worldgen.NoiseStep.InChunk step) {
++        this.weft$step = step;
++        this.noiseSettings = null;
++        this.cellCountXZ = 0;
++        this.cellCountY = 0;
++        this.cellNoiseMinY = 0;
++        this.firstCellX = 0;
++        this.firstCellZ = 0;
++        this.firstNoiseX = 0;
++        this.firstNoiseZ = 0;
++        this.interpolators = List.of();
++        this.cellCaches = List.of();
++        this.wrapped = null;
++        this.preliminarySurfaceLevel = null;
++        this.aquifer = null;
++        this.initialDensityNoJaggedness = null;
++        this.blockStateRule = null;
++        this.blender = Blender.empty();
++        this.blendAlpha = null;
++        this.blendOffset = null;
++        this.beardifier = null;
++        this.noiseSizeXZ = 0;
++        this.cellWidth = 0;
++        this.cellHeight = 0;
++        this.weft$density = null;
++    }
++    // Weft end - noise step
++
+     public static NoiseChunk forChunk(
+         ChunkAccess chunk,
+         RandomState state,
+@@ -103,6 +_,11 @@
+         Aquifer.FluidPicker fluidPicker,
+         Blender blendifier
+     ) {
++        // Weft start - noise step
++        this.weft$step = null;
++        this.wrapped = new HashMap<>();
++        this.preliminarySurfaceLevel = new Long2IntOpenHashMap();
++        // Weft end - noise step
+         this.noiseSettings = noiseSettings;
+         this.cellWidth = noiseSettings.getCellWidth();
+         this.cellHeight = noiseSettings.getCellHeight();
+@@ -151,6 +_,7 @@
+                 DensityFunctions.add(noiseRouter1.finalDensity(), DensityFunctions.BeardifierMarker.INSTANCE)
+             )
+             .mapAll(this::wrap);
++        this.weft$density = WeftOpenCells.SWITCH.on() && WeftOpenCells.usable(random, densityFunction) ? densityFunction : null; // Weft - open cells
+         list.add(context -> this.aquifer.computeSubstance(context, densityFunction.compute(context)));
+         if (noiseGeneratorSettings.oreVeinsEnabled()) {
+             list.add(OreVeinifier.create(noiseRouter1.veinToggle(), noiseRouter1.veinRidged(), noiseRouter1.veinGap(), random.oreRandom()));
+@@ -193,6 +_,7 @@
+     }
+ 
+     public int preliminarySurfaceLevel(int x, int z) {
++        if (this.weft$step != null) return this.weft$step.preliminarySurfaceLevel(x, z); // Weft - noise step
+         int blockPosCoord = QuartPos.toBlock(QuartPos.fromBlock(x));
+         int blockPosCoord1 = QuartPos.toBlock(QuartPos.fromBlock(z));
+         return this.preliminarySurfaceLevel.computeIfAbsent(ColumnPos.asLong(blockPosCoord, blockPosCoord1), this::computePreliminarySurfaceLevel);
+@@ -282,6 +_,23 @@
+         }
+     }
+ 
++    // Weft start - open cells
++    @Nullable
++    private final DensityFunction weft$density;
++
++    /** Whether the cell that {@link #selectCellYZ} would select has nothing but air. */
++    boolean weft$isOpen(final int y, final int z) {
++        if (this.weft$density == null) {
++            return false;
++        }
++        final int minX = this.cellStartBlockX;
++        final int minY = (y + this.cellNoiseMinY) * this.cellHeight;
++        final int minZ = (this.firstCellZ + z) * this.cellWidth;
++        return this.aquifer.weft$open(minX, minY, minY + this.cellHeight - 1, minZ)
++            && WeftOpenCells.highest(this.weft$density, y, z, minX, minY, minZ, this.cellWidth, this.cellHeight) <= 0.0;
++    }
++    // Weft end - open cells
++
+     public void selectCellYZ(int y, int z) {
+         for (NoiseChunk.NoiseInterpolator noiseInterpolator : this.interpolators) {
+             noiseInterpolator.selectCellYZ(y, z);
+@@ -338,6 +_,7 @@
+     }
+ 
+     public Aquifer aquifer() {
++        if (this.weft$step != null) return this.weft$step.aquifer(); // Weft - noise step
+         return this.aquifer;
+     }
+ 
+@@ -631,6 +_,14 @@
+             }
+         }
+ 
++        // Weft start - biome columns
++        boolean weft$covers(final int quartX, final int quartZ) {
++            final int x = quartX - NoiseChunk.this.firstNoiseX;
++            final int z = quartZ - NoiseChunk.this.firstNoiseZ;
++            return x >= 0 && z >= 0 && x < this.values.length && z < this.values.length;
++        }
++        // Weft end - biome columns
++
+         @Override
+         public double compute(DensityFunction.FunctionContext context) {
+             int quartPosX = QuartPos.fromBlock(context.blockX());
+@@ -709,6 +_,19 @@
+ 
+             return doubles;
+         }
++
++        // Weft start - open cells
++        double weft$highest(final int y, final int z, final double rounding) {
++            double highest = Double.NEGATIVE_INFINITY;
++            double lowest = Double.POSITIVE_INFINITY;
++            for (int i = 0; i < 8; ++i) {
++                final double corner = ((i & 1) == 0 ? this.slice0 : this.slice1)[z + (i >> 1 & 1)][y + (i >> 2)];
++                highest = Math.max(highest, corner);
++                lowest = Math.min(lowest, corner);
++            }
++            return highest + rounding * Math.max(Math.abs(highest), Math.abs(lowest));
++        }
++        // Weft end - open cells
+ 
+         void selectCellYZ(int y, int z) {
+             this.noise000 = this.slice0[z][y];

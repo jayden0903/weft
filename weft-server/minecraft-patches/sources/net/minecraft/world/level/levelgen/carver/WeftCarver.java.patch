@@ -1,0 +1,502 @@
+--- /dev/null
++++ b/net/minecraft/world/level/levelgen/carver/WeftCarver.java
+@@ -1,0 +_,499 @@
++package net.minecraft.world.level.levelgen.carver;
++
++import java.util.function.Function;
++import javax.annotation.Nullable;
++import net.minecraft.SharedConstants;
++import net.minecraft.core.BlockPos;
++import net.minecraft.core.Holder;
++import net.minecraft.core.QuartPos;
++import net.minecraft.core.SectionPos;
++import net.minecraft.server.level.WorldGenRegion;
++import net.minecraft.util.Mth;
++import net.minecraft.util.RandomSource;
++import net.minecraft.world.level.ChunkPos;
++import net.minecraft.world.level.biome.Biome;
++import net.minecraft.world.level.biome.BiomeGenerationSettings;
++import net.minecraft.world.level.biome.BiomeManager;
++import net.minecraft.world.level.biome.BiomeSource;
++import net.minecraft.world.level.biome.Climate;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.level.chunk.CarvingMask;
++import net.minecraft.world.level.chunk.ChunkAccess;
++import net.minecraft.world.level.chunk.LevelChunkSection;
++import net.minecraft.world.level.chunk.ProtoChunk;
++import net.minecraft.world.level.levelgen.Aquifer;
++import net.minecraft.world.level.levelgen.DensityFunction;
++import net.minecraft.world.level.levelgen.Heightmap;
++import net.minecraft.world.level.levelgen.WorldgenRandom;
++import weft.Switch;
++
++/**
++ * The carvers of one chunk: the caves and canyons of the game, with the same random numbers, the same order of blocks and the same questions to the
++ * aquifer. What is different is what a step costs: whether a carver starts in a chunk is one multiplication, a tunnel keeps its random numbers in a
++ * field of its own, the height within an ellipsoid is divided once per layer instead of once per block, and a block that is not at the surface does
++ * not go through the heightmaps. Carvers of other classes, and debug settings, are called as they are.
++ */
++public final class WeftCarver {
++    public static final Switch SWITCH = Switch.of("gen.carvers", true);
++
++    private static final long A = 25214903917L;
++    private static final long MASK = (1L << 48) - 1L;
++
++    /** LegacyRandomSource for one thread. */
++    private static final class Numbers {
++        private long seed;
++
++        Numbers(final long seed) {
++            this.seed = (seed ^ A) & MASK;
++        }
++
++        int next(final int bits) {
++            final long next = this.seed * A + 11L & MASK;
++            this.seed = next;
++            return (int)(next >> 48 - bits);
++        }
++
++        float nextFloat() {
++            return this.next(24) * 5.9604645E-8F;
++        }
++
++        long nextLong() {
++            final int high = this.next(32);
++            final int low = this.next(32);
++            return ((long)high << 32) + low;
++        }
++
++        int nextInt(final int bound) {
++            if ((bound & bound - 1) == 0) {
++                return (int)((long)bound * this.next(31) >> 31);
++            }
++            int i;
++            int value;
++            do {
++                i = this.next(31);
++                value = i % bound;
++            } while (i - value + (bound - 1) < 0);
++            return value;
++        }
++    }
++
++    /** A block that moves. */
++    private static final class Place implements DensityFunction.FunctionContext {
++        private int x;
++        private int y;
++        private int z;
++
++        @Override
++        public int blockX() {
++            return this.x;
++        }
++
++        @Override
++        public int blockY() {
++            return this.y;
++        }
++
++        @Override
++        public int blockZ() {
++            return this.z;
++        }
++    }
++
++    private final CarvingContext context;
++    private final ChunkAccess chunk;
++    private final Function<BlockPos, Holder<Biome>> biomes;
++    private final Aquifer aquifer;
++    private final CarvingMask mask;
++    private final LevelChunkSection[] sections;
++    private final int minY;
++    private final int minX;
++    private final int minZ;
++    private final double middleX;
++    private final double middleZ;
++    private final int lowest; // carved blocks are above this
++    private final int highest;
++    @Nullable
++    private final Heightmap floor;
++    @Nullable
++    private final Heightmap surface;
++    private final Place place = new Place();
++    private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
++    private final BlockPos.MutableBlockPos below = new BlockPos.MutableBlockPos();
++    // the carver at work
++    private CarverConfiguration config;
++    private boolean nether;
++    private int lavaLevel;
++    @Nullable
++    private BlockState last;
++    private boolean replaceable; // whether the carver replaces the state above
++    private double[] rows = new double[64];
++    private boolean reachedSurface;
++
++    private WeftCarver(final CarvingContext context, final ChunkAccess chunk, final Function<BlockPos, Holder<Biome>> biomes, final Aquifer aquifer, final CarvingMask mask) {
++        this.context = context;
++        this.chunk = chunk;
++        this.biomes = biomes;
++        this.aquifer = aquifer;
++        this.mask = mask;
++        this.sections = chunk.getSections();
++        this.minY = chunk.getMinY();
++        final ChunkPos pos = chunk.getPos();
++        this.minX = pos.getMinBlockX();
++        this.minZ = pos.getMinBlockZ();
++        this.middleX = pos.getMiddleBlockX();
++        this.middleZ = pos.getMiddleBlockZ();
++        this.lowest = context.getMinGenY() + 1;
++        this.highest = context.getMinGenY() + context.getGenDepth() - 1 - (chunk.isUpgrading() ? 0 : 7);
++        final java.util.Set<Heightmap.Types> types = chunk.getPersistedStatus().heightmapsAfter();
++        final boolean known = chunk.getClass() == ProtoChunk.class && types.size() == 2 && types.contains(Heightmap.Types.OCEAN_FLOOR_WG) && types.contains(Heightmap.Types.WORLD_SURFACE_WG);
++        this.floor = known && chunk.hasPrimedHeightmap(Heightmap.Types.OCEAN_FLOOR_WG) ? chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG) : null;
++        this.surface = known && chunk.hasPrimedHeightmap(Heightmap.Types.WORLD_SURFACE_WG) ? chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG) : null;
++    }
++
++    /** The loop of NoiseBasedChunkGenerator.applyCarvers. */
++    public static void carve(
++        final WorldGenRegion level, final long seed, final WorldgenRandom random, final CarvingContext context, final ChunkAccess chunk, final BiomeManager biomes,
++        final Aquifer aquifer, final CarvingMask mask, final BiomeSource source, final Function<ChunkAccess, Climate.Sampler> sampler, final Climate.Sampler plainSampler, final Function<Holder<Biome>, BiomeGenerationSettings> settings
++    ) {
++        final ChunkPos pos = chunk.getPos();
++        final boolean nothing = SharedConstants.debugVoidTerrain(pos);
++        final Function<BlockPos, Holder<Biome>> biomeOf = biomes::getBiome;
++        long[] timesX = new long[4]; // per number of the carver: WorldgenRandom.setLargeFeatureSeed
++        long[] timesZ = new long[4];
++        int known = 0;
++        BiomeGenerationSettings before = null;
++        Holder<ConfiguredWorldCarver<?>>[] carvers = null;
++        WeftCarver work = null;
++        for (int i = -8; i <= 8; ++i) {
++            for (int k = -8; k <= 8; ++k) {
++                final int chunkX = pos.x + i;
++                final int chunkZ = pos.z + k;
++                final ChunkAccess near = level.getChunk(chunkX, chunkZ);
++                final BiomeGenerationSettings of = near.carverBiome(() -> {
++                    final BiomeGenerationSettings found = settings.apply(source.getNoiseBiome(QuartPos.fromBlock(chunkX << 4), 0, QuartPos.fromBlock(chunkZ << 4), sampler.apply(near)));
++                    if (weft.Weft.VERIFY) {
++                        // Only here: of two biomes that are equally near the search keeps the one it found last, so later it may give the other one, in Paper too.
++                        // The same question again right away does not change what it remembers.
++                        final BiomeGenerationSettings plain = settings.apply(source.getNoiseBiome(QuartPos.fromBlock(chunkX << 4), 0, QuartPos.fromBlock(chunkZ << 4), plainSampler));
++                        weft.Verify.check("gen.carvers.biome", found == plain, () -> chunkX + " " + chunkZ);
++                    }
++                    return found;
++                });
++                if (of != before) {
++                    before = of;
++                    carvers = array(of.getCarvers());
++                    while (known < carvers.length) {
++                        if (known == timesX.length) {
++                            timesX = java.util.Arrays.copyOf(timesX, known * 2);
++                            timesZ = java.util.Arrays.copyOf(timesZ, known * 2);
++                        }
++                        random.setSeed(seed + known);
++                        timesX[known] = random.nextLong();
++                        timesZ[known++] = random.nextLong();
++                    }
++                }
++                for (int n = 0; n < carvers.length; ++n) {
++                    final ConfiguredWorldCarver<?> carver = carvers[n].value();
++                    final Class<?> type = carver.worldCarver().getClass();
++                    final boolean ours = !nothing && (type == CaveWorldCarver.class || type == NetherWorldCarver.class || type == CanyonWorldCarver.class) && !carver.config().debugSettings.isDebugMode();
++                    if (ours) {
++                        final long start = chunkX * timesX[n] ^ chunkZ * timesZ[n] ^ seed + n;
++                        final float first = (int)(((start ^ A) * A + 11L & MASK) >> 24) * 5.9604645E-8F;
++                        if (!(first <= carver.config().probability)) {
++                            continue;
++                        }
++                    }
++                    random.setLargeFeatureSeed(seed + n, chunkX, chunkZ);
++                    if (!carver.isStartChunk(random)) {
++                        continue;
++                    }
++                    final ChunkPos from = new ChunkPos(chunkX, chunkZ);
++                    if (!ours) {
++                        carver.carve(context, chunk, biomeOf, random, aquifer, from, mask);
++                        continue;
++                    }
++                    if (work == null) {
++                        work = new WeftCarver(context, chunk, biomeOf, aquifer, mask);
++                    }
++                    work.start(carver.config(), type == NetherWorldCarver.class);
++                    if (carver.worldCarver() instanceof final CaveWorldCarver cave) {
++                        work.caves(cave, (CaveCarverConfiguration)carver.config(), random, from);
++                    } else {
++                        work.canyon((CanyonWorldCarver)carver.worldCarver(), (CanyonCarverConfiguration)carver.config(), random, from);
++                    }
++                }
++            }
++        }
++    }
++
++    @SuppressWarnings("unchecked")
++    private static Holder<ConfiguredWorldCarver<?>>[] array(final Iterable<Holder<ConfiguredWorldCarver<?>>> carvers) {
++        final java.util.List<Holder<ConfiguredWorldCarver<?>>> list = new java.util.ArrayList<>();
++        carvers.forEach(list::add);
++        return list.toArray(new Holder[0]);
++    }
++
++    private void start(final CarverConfiguration config, final boolean nether) {
++        if (this.config != config) {
++            this.config = config;
++            this.nether = nether;
++            this.lavaLevel = nether ? this.context.getMinGenY() + 31 : config.lavaLevel.resolveY(this.context);
++            this.last = null;
++        }
++    }
++
++    // ---- caves
++
++    /** CaveWorldCarver.carve */
++    private void caves(final CaveWorldCarver carver, final CaveCarverConfiguration config, final RandomSource random, final ChunkPos from) {
++        final int range = SectionPos.sectionToBlockCoord(carver.getRange() * 2 - 1);
++        final int count = random.nextInt(random.nextInt(random.nextInt(carver.getCaveBound()) + 1) + 1);
++        for (int i = 0; i < count; ++i) {
++            final double x = from.getBlockX(random.nextInt(16));
++            final double y = config.y.sample(random, this.context);
++            final double z = from.getBlockZ(random.nextInt(16));
++            final double horizontal = config.horizontalRadiusMultiplier.sample(random);
++            final double vertical = config.verticalRadiusMultiplier.sample(random);
++            final double floorLevel = config.floorLevel.sample(random);
++            int tunnels = 1;
++            if (random.nextInt(4) == 0) {
++                final double scale = config.yScale.sample(random);
++                final float size = 1.0F + random.nextFloat() * 6.0F;
++                final double radius = 1.5 + Mth.sin((float)(Math.PI / 2)) * size;
++                this.ellipsoid(x + 1.0, y, z, radius, radius * scale, floorLevel, null);
++                tunnels += random.nextInt(4);
++            }
++            for (int t = 0; t < tunnels; ++t) {
++                final float yaw = random.nextFloat() * (float)(Math.PI * 2);
++                final float pitch = (random.nextFloat() - 0.5F) / 4.0F;
++                final float thickness = carver.getThickness(random);
++                final int steps = range - random.nextInt(range / 4);
++                this.tunnel(random.nextLong(), x, y, z, horizontal, vertical, thickness, yaw, pitch, 0, steps, carver.getYScale(), floorLevel);
++            }
++        }
++    }
++
++    /** CaveWorldCarver.createTunnel */
++    private void tunnel(
++        final long seed, double x, double y, double z, final double horizontal, final double vertical, final float thickness, float yaw, float pitch,
++        final int first, final int steps, final double ratio, final double floorLevel
++    ) {
++        final Numbers random = new Numbers(seed);
++        final int split = random.nextInt(steps / 2) + steps / 4;
++        final boolean steep = random.nextInt(6) == 0;
++        float yawChange = 0.0F;
++        float pitchChange = 0.0F;
++        for (int i = first; i < steps; ++i) {
++            final float cos = Mth.cos(pitch);
++            x += Mth.cos(yaw) * cos;
++            y += Mth.sin(pitch);
++            z += Mth.sin(yaw) * cos;
++            pitch *= steep ? 0.92F : 0.7F;
++            pitch += pitchChange * 0.1F;
++            yaw += yawChange * 0.1F;
++            pitchChange *= 0.9F;
++            yawChange *= 0.75F;
++            pitchChange += (random.nextFloat() - random.nextFloat()) * random.nextFloat() * 2.0F;
++            yawChange += (random.nextFloat() - random.nextFloat()) * random.nextFloat() * 4.0F;
++            if (i == split && thickness > 1.0F) {
++                this.tunnel(random.nextLong(), x, y, z, horizontal, vertical, random.nextFloat() * 0.5F + 0.5F, yaw - (float)(Math.PI / 2), pitch / 3.0F, i, steps, 1.0, floorLevel);
++                this.tunnel(random.nextLong(), x, y, z, horizontal, vertical, random.nextFloat() * 0.5F + 0.5F, yaw + (float)(Math.PI / 2), pitch / 3.0F, i, steps, 1.0, floorLevel);
++                return;
++            }
++            if (random.nextInt(4) != 0) {
++                if (!this.canReach(x, z, i, steps, thickness)) {
++                    return;
++                }
++                final double radius = 1.5 + Mth.sin((float)Math.PI * i / steps) * thickness;
++                this.ellipsoid(x, y, z, radius * horizontal, radius * ratio * vertical, floorLevel, null);
++            }
++        }
++    }
++
++    /** WorldCarver.canReach */
++    private boolean canReach(final double x, final double z, final int step, final int steps, final float width) {
++        final double dx = x - this.middleX;
++        final double dz = z - this.middleZ;
++        final double left = steps - step;
++        final double near = width + 2.0F + 16.0F;
++        return dx * dx + dz * dz - left * left <= near * near;
++    }
++
++    // ---- canyons
++
++    /** CanyonWorldCarver.carve and doCarve */
++    private void canyon(final CanyonWorldCarver carver, final CanyonCarverConfiguration config, final RandomSource start, final ChunkPos from) {
++        final int range = (carver.getRange() * 2 - 1) * 16;
++        double x = from.getBlockX(start.nextInt(16));
++        double y = config.y.sample(start, this.context);
++        double z = from.getBlockZ(start.nextInt(16));
++        float yaw = start.nextFloat() * (float)(Math.PI * 2);
++        float pitch = config.verticalRotation.sample(start);
++        final double ratio = config.yScale.sample(start);
++        final float thickness = config.shape.thickness.sample(start);
++        final int steps = (int)(range * config.shape.distanceFactor.sample(start));
++        final RandomSource random = new net.minecraft.world.level.levelgen.SingleThreadedRandomSource(start.nextLong());
++        final float[] widths = carver.initWidthFactors(this.context, config, random);
++        float yawChange = 0.0F;
++        float pitchChange = 0.0F;
++        for (int i = 0; i < steps; ++i) {
++            double radius = 1.5 + Mth.sin(i * (float)Math.PI / steps) * thickness;
++            double height = radius * ratio;
++            radius *= config.shape.horizontalRadiusFactor.sample(random);
++            height = carver.updateVerticalRadius(config, random, height, steps, i);
++            final float cos = Mth.cos(pitch);
++            final float sin = Mth.sin(pitch);
++            x += Mth.cos(yaw) * cos;
++            y += sin;
++            z += Mth.sin(yaw) * cos;
++            pitch *= 0.7F;
++            pitch += pitchChange * 0.05F;
++            yaw += yawChange * 0.05F;
++            pitchChange *= 0.8F;
++            yawChange *= 0.5F;
++            pitchChange += (random.nextFloat() - random.nextFloat()) * random.nextFloat() * 2.0F;
++            yawChange += (random.nextFloat() - random.nextFloat()) * random.nextFloat() * 4.0F;
++            if (random.nextInt(4) != 0) {
++                if (!this.canReach(x, z, i, steps, thickness)) {
++                    return;
++                }
++                this.ellipsoid(x, y, z, radius, height, 0.0, widths);
++            }
++        }
++    }
++
++    // ---- blocks
++
++    /** WorldCarver.carveEllipsoid, with the shape of a cave, or of a canyon if there are widths. */
++    private void ellipsoid(final double x, final double y, final double z, final double horizontal, final double vertical, final double floorLevel, @Nullable final float[] widths) {
++        final double reach = 16.0 + horizontal * 2.0;
++        if (Math.abs(x - this.middleX) > reach || Math.abs(z - this.middleZ) > reach) {
++            return;
++        }
++        final int fromX = Math.max(Mth.floor(x - horizontal) - this.minX - 1, 0);
++        final int toX = Math.min(Mth.floor(x + horizontal) - this.minX, 15);
++        final int fromZ = Math.max(Mth.floor(z - horizontal) - this.minZ - 1, 0);
++        final int toZ = Math.min(Mth.floor(z + horizontal) - this.minZ, 15);
++        final int bottom = Math.max(Mth.floor(y - vertical) - 1, this.lowest);
++        final int top = Math.min(Mth.floor(y + vertical) + 1, this.highest);
++        if (fromX > toX || fromZ > toZ || top <= bottom) {
++            return;
++        }
++        double[] rows = this.rows; // from the top down: the height in the ellipsoid
++        final int count = top - bottom;
++        if (rows.length < count) {
++            this.rows = rows = new double[count * 2];
++        }
++        for (int i = 0; i < count; ++i) {
++            rows[i] = (top - i - 0.5 - y) / vertical;
++        }
++        int start = 0;
++        int end = count;
++        if (widths == null) {
++            // rows that no column can have: they are too far up or down, or below the floor
++            while (start < end && (rows[start] * rows[start] >= 1.0 || rows[start] <= floorLevel)) {
++                ++start;
++            }
++            while (end > start && (rows[end - 1] <= floorLevel || rows[end - 1] * rows[end - 1] >= 1.0)) {
++                --end;
++            }
++            if (start == end) {
++                return;
++            }
++        }
++        for (int i = fromX; i <= toX; ++i) {
++            final double dx = (this.minX + i + 0.5 - x) / horizontal;
++            for (int k = fromZ; k <= toZ; ++k) {
++                final double dz = (this.minZ + k + 0.5 - z) / horizontal;
++                if (dx * dx + dz * dz >= 1.0) {
++                    continue;
++                }
++                this.reachedSurface = false;
++                if (widths != null) {
++                    for (int row = 0; row < count; ++row) {
++                        final double dy = rows[row];
++                        if ((dx * dx + dz * dz) * widths[top - row - this.context.getMinGenY() - 1] + dy * dy / 6.0 >= 1.0) {
++                            continue;
++                        }
++                        this.block(i, top - row, k);
++                    }
++                    continue;
++                }
++                int row = start;
++                while (row < end && dx * dx + rows[row] * rows[row] + dz * dz >= 1.0) {
++                    ++row;
++                }
++                for (; row < end && !(dx * dx + rows[row] * rows[row] + dz * dz >= 1.0); ++row) {
++                    this.block(i, top - row, k);
++                }
++            }
++        }
++    }
++
++    /** The rest of WorldCarver.carveEllipsoid and carveBlock. */
++    private void block(final int i, final int y, final int k) {
++        if (this.mask.get(i, y, k)) {
++            return;
++        }
++        this.mask.set(i, y, k);
++        final int height = y - this.minY;
++        // the noise of a data pack can be higher than its world
++        final LevelChunkSection section = height >= 0 && height >> 4 < this.sections.length ? this.sections[height >> 4] : null;
++        final BlockState state = section == null ? Blocks.VOID_AIR.defaultBlockState() : section.hasOnlyAir() ? WorldCarver.AIR : section.getBlockState(i, height & 15, k);
++        if (state != this.last) {
++            this.last = state;
++            this.replaceable = state.is(this.config.replaceable);
++        }
++        if (this.nether) {
++            if (this.replaceable) {
++                this.set(section, i, y, k, y <= this.lavaLevel ? WorldCarver.LAVA.createLegacyBlock() : WorldCarver.CAVE_AIR);
++            }
++            return;
++        }
++        if (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.MYCELIUM)) {
++            this.reachedSurface = true;
++        }
++        if (!this.replaceable) {
++            return;
++        }
++        final BlockState carved;
++        if (y <= this.lavaLevel) {
++            carved = WorldCarver.LAVA.createLegacyBlock();
++        } else {
++            final Place place = this.place;
++            place.x = this.minX + i;
++            place.y = y;
++            place.z = this.minZ + k;
++            carved = this.aquifer.computeSubstance(place, 0.0);
++            if (carved == null) {
++                return;
++            }
++        }
++        this.set(section, i, y, k, carved);
++        final boolean fluid = !carved.getFluidState().isEmpty();
++        if (fluid && this.aquifer.shouldScheduleFluidUpdate()) {
++            this.chunk.markPosForPostprocessing(this.pos.set(this.minX + i, y, this.minZ + k));
++        }
++        if (this.reachedSurface) {
++            this.below.set(this.minX + i, y - 1, this.minZ + k);
++            if (this.chunk.getBlockState(this.below).is(Blocks.DIRT)) {
++                this.context.topMaterial(this.biomes, this.chunk, this.below, fluid).ifPresent(top -> {
++                    this.chunk.setBlockState(this.below, top, false);
++                    if (!top.getFluidState().isEmpty()) {
++                        this.chunk.markPosForPostprocessing(this.below);
++                    }
++                });
++            }
++        }
++    }
++
++    private void set(@Nullable final LevelChunkSection section, final int i, final int y, final int k, final BlockState state) {
++        // a heightmap only looks at its highest block and what is above it
++        if (section != null && this.floor != null && this.surface != null && !section.hasOnlyAir() && y <= this.floor.getFirstAvailable(i, k) - 2 && y <= this.surface.getFirstAvailable(i, k) - 2) {
++            section.setBlockState(i, y - this.minY & 15, k, state, false);
++        } else {
++            this.chunk.setBlockState(this.pos.set(this.minX + i, y, this.minZ + k), state, false);
++        }
++    }
++}

@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/state/BlockBehaviour.java
 +++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
-@@ -454,6 +_,34 @@
+@@ -454,6 +_,54 @@
          private VoxelShape[] occlusionShapesByFace;
          private boolean propagatesSkylightDown;
          private int lightBlock;
@@ -32,6 +32,26 @@
 +            return this.weft$floor == 2;
 +        }
 +        // Weft end - spawn walk
++        // Weft start - faces of veins and lichen
++        private int weft$faces; // 0 not asked yet
++
++        /** See {@link weft.worldgen.Faces}. */
++        public final int weft$faces() {
++            final int faces = this.weft$faces;
++            return faces != 0 ? faces : (this.weft$faces = weft.worldgen.Faces.describe(this.asState(), this.cache != null));
++        }
++        // Weft end - faces of veins and lichen
++
++        // Weft start - points of interest
++        private byte weft$poi; // 0 not asked yet, 1 no, 2 yes; the types are registered before there is a world
++
++        public final boolean weft$hasPoi() {
++            if (this.weft$poi == 0) {
++                this.weft$poi = (byte)(net.minecraft.world.entity.ai.village.poi.PoiTypes.hasPoi(this.asState()) ? 2 : 1);
++            }
++            return this.weft$poi == 2;
++        }
++        // Weft end - points of interest
  
          // Paper start - rewrite chunk system
          private boolean isConditionallyFullOpaque;
@@ -53,7 +73,7 @@
          }
          // Paper end - Perf: impl cached craft block data, lazy load to fix issue with loading at the wrong time
  
-@@ -638,6 +_,17 @@
+@@ -638,6 +_,18 @@
                  }
              }
              // Paper end - optimise collisions
@@ -67,6 +87,7 @@
 +            this.weft$passiveInside = weft.entity.InsideBlocks.isPassive(this.owner) && !(this.fluidState.getType() instanceof net.minecraft.world.level.material.LavaFluid);
 +            // Weft end - block state flags
 +            this.weft$floor = 0; // Weft - spawn walk
++            this.weft$faces = 0; // Weft - faces of veins and lichen
 +            weft.ai.StateFacts.stateChanged(); // Weft - block state facts - last, whoever sees the new generation sees the new state
          }
  

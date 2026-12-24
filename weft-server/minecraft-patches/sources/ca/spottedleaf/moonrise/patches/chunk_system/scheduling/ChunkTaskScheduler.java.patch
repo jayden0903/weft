@@ -1,5 +1,32 @@
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
+@@ -65,7 +_,10 @@
+ 
+     private static final Logger LOGGER = LogUtils.getClassLogger();
+ 
++    private static volatile boolean weft$parallelGen; // Weft - what the owner has set, for the worlds that come later
++
+     public static void init(final boolean useParallelGen) {
++        weft$parallelGen = useParallelGen; // Weft - Paper sets this before there is a world, so it never arrived anywhere
+         for (final PrioritisedThreadPool.ExecutorGroup.ThreadPoolExecutor executor : MoonriseCommon.RADIUS_AWARE_GROUP.getAllExecutors()) {
+             executor.setMaxParallelism(useParallelGen ? -1 : 1);
+         }
+@@ -292,9 +_,14 @@
+         this.schedulingLockArea = new ReentrantAreaLock(this.getChunkSystemLockShift());
+ 
+         this.parallelGenExecutor = MoonriseCommon.PARALLEL_GEN_GROUP.createExecutor(-1, MoonriseCommon.WORKER_QUEUE_HOLD_TIME, 0);
+-        this.radiusAwareGenExecutor = MoonriseCommon.RADIUS_AWARE_GROUP.createExecutor(1, MoonriseCommon.WORKER_QUEUE_HOLD_TIME, 0);
++        this.radiusAwareGenExecutor = MoonriseCommon.RADIUS_AWARE_GROUP.createExecutor(weft$parallelGen && weft.worldgen.GenPipe.PARALLEL.on() ? -1 : 1, MoonriseCommon.WORKER_QUEUE_HOLD_TIME, 0); // Weft - gen-parallelism of paper-global.yml
+         this.loadExecutor = MoonriseCommon.LOAD_GROUP.createExecutor(-1, MoonriseCommon.WORKER_QUEUE_HOLD_TIME, 0);
+         this.radiusAwareScheduler = new RadiusAwarePrioritisedExecutor(this.radiusAwareGenExecutor, 16);
++        // Weft start - near chunks first
++        if (weft.worldgen.ChunkOrder.SWITCH.on()) {
++            this.radiusAwareScheduler.weft$order = (final int chunkX, final int chunkZ) -> ((ChunkSystemServerLevel)world).moonrise$getPlayerChunkLoader().weft$order.due(chunkX, chunkZ);
++        }
++        // Weft end - near chunks first
+         this.ioExecutor = MoonriseCommon.SERVER_REGION_IO_GROUP.createExecutor(-1, MoonriseCommon.IO_QUEUE_HOLD_TIME, 0);
+         // we need a separate executor here so that on shutdown we can continue to process I/O tasks
+         this.compressionExecutor = MoonriseCommon.LOAD_GROUP.createExecutor(-1, MoonriseCommon.WORKER_QUEUE_HOLD_TIME, 0);
 @@ -342,6 +_,26 @@
          ((ChunkSystemMinecraftServer)this.world.getServer()).moonrise$setChunkSystemCrash(new RuntimeException("Chunk system crash propagated from unrecoverableChunkSystemFailure", reportedException));
      }
@@ -129,3 +156,18 @@
          }
  
          for (int i = 0, len = tasks.size(); i < len; ++i) {
+@@ -835,6 +_,14 @@
+     public PrioritisedExecutor.PrioritisedTask createChunkTask(final int chunkX, final int chunkZ, final Runnable run) {
+         return this.createChunkTask(chunkX, chunkZ, run, Priority.NORMAL);
+     }
++
++    // Weft start - the main thread sleeps until the next tick unless somebody wakes it
++    public void weft$wakeMain() {
++        if (weft.worldgen.GenPipe.WAKE.on()) {
++            this.world.getServer().weft$wakeForChunks();
++        }
++    }
++    // Weft end
+ 
+     public PrioritisedExecutor.PrioritisedTask createChunkTask(final int chunkX, final int chunkZ, final Runnable run,
+                                                                final Priority priority) {

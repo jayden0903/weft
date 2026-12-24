@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/levelgen/placement/HeightRangePlacement.java
++++ b/net/minecraft/world/level/levelgen/placement/HeightRangePlacement.java
+@@ -37,6 +_,13 @@
+         return Stream.of(pos.atY(this.height.sample(random, context)));
+     }
+ 
++    // Weft start - feature positions without streams
++    @Override
++    public void weft$positions(weft.worldgen.Positions positions, int next, BlockPos pos) {
++        positions.next(next, pos.atY(this.height.sample(positions.random, positions.context)));
++    }
++    // Weft end - feature positions without streams
++
+     @Override
+     public PlacementModifierType<?> type() {
+         return PlacementModifierType.HEIGHT_RANGE;

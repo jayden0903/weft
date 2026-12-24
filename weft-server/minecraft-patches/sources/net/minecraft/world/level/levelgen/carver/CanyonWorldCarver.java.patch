@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/level/levelgen/carver/CanyonWorldCarver.java
++++ b/net/minecraft/world/level/levelgen/carver/CanyonWorldCarver.java
+@@ -110,7 +_,7 @@
+         }
+     }
+ 
+-    private float[] initWidthFactors(CarvingContext context, CanyonCarverConfiguration config, RandomSource random) {
++    float[] initWidthFactors(CarvingContext context, CanyonCarverConfiguration config, RandomSource random) {
+         int genDepth = context.getGenDepth();
+         float[] floats = new float[genDepth];
+         float f = 1.0F;
+@@ -126,7 +_,7 @@
+         return floats;
+     }
+ 
+-    private double updateVerticalRadius(CanyonCarverConfiguration config, RandomSource random, double verticalRadius, float branchCount, float currentBranch) {
++    double updateVerticalRadius(CanyonCarverConfiguration config, RandomSource random, double verticalRadius, float branchCount, float currentBranch) {
+         float f = 1.0F - Mth.abs(0.5F - currentBranch / branchCount) * 2.0F;
+         float f1 = config.shape.verticalRadiusDefaultFactor + config.shape.verticalRadiusCenterFactor * f;
+         return f1 * verticalRadius * Mth.randomBetween(random, 0.75F, 1.0F);

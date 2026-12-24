@@ -471,6 +471,21 @@
              }
          });
      }
+@@ -789,7 +_,14 @@
+ 
+         @Override
+         public void managedBlock(BooleanSupplier isDone) {
++            // Weft start - generation gives way to the tick, but not if the tick waits for it
++            final boolean weftTicking = weft.worldgen.GiveWay.waits();
++            try {
+             super.managedBlock(() -> MinecraftServer.throwIfFatalException() && isDone.getAsBoolean());
++            } finally {
++                weft.worldgen.GiveWay.waited(weftTicking);
++            }
++            // Weft end - generation gives way to the tick, but not if the tick waits for it
+         }
+ 
+         @Override
 @@ -820,6 +_,17 @@
  
          @Override

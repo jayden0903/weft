@@ -1,0 +1,37 @@
+--- a/net/minecraft/world/level/chunk/ChunkGenerator.java
++++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+@@ -85,6 +_,7 @@
+     protected final BiomeSource biomeSource;
+     private final Supplier<List<FeatureSorter.StepFeatureData>> featuresPerStep;
+     public final Function<Holder<Biome>, BiomeGenerationSettings> generationSettingsGetter;
++    private final weft.worldgen.Decoration weft$decoration = new weft.worldgen.Decoration(this); // Weft - lists of features kept per set of biomes
+ 
+     public ChunkGenerator(BiomeSource biomeSource) {
+         this(biomeSource, biome -> biome.value().getGenerationSettings());
+@@ -338,6 +_,12 @@
+     public void addVanillaDecorations(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) { // CraftBukkit - rename
+         ChunkPos pos = chunk.getPos();
+         if (!SharedConstants.debugVoidTerrain(pos)) {
++            // Weft start - lists of features kept per set of biomes
++            if (weft.worldgen.Decoration.SWITCH.on()) {
++                this.weft$decoration.run(level, chunk, structureManager, this.featuresPerStep.get(), getWritableArea(chunk));
++                return;
++            }
++            // Weft end - lists of features kept per set of biomes
+             SectionPos sectionPos = SectionPos.of(pos, level.getMinSectionY());
+             BlockPos blockPos = sectionPos.origin();
+             Registry<Structure> registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+@@ -453,11 +_,13 @@
+             org.bukkit.craftbukkit.generator.CraftLimitedRegion limitedRegion = new org.bukkit.craftbukkit.generator.CraftLimitedRegion(level, chunk.getPos());
+             int x = chunk.getPos().x;
+             int z = chunk.getPos().z;
++            synchronized (world.getPopulators()) { // Weft - features run on several threads, but plugins know only one per world
+             for (org.bukkit.generator.BlockPopulator populator : world.getPopulators()) {
+                 WorldgenRandom seededrandom = new WorldgenRandom(new net.minecraft.world.level.levelgen.LegacyRandomSource(level.getSeed()));
+                 seededrandom.setDecorationSeed(level.getSeed(), x, z);
+                 populator.populate(world, new org.bukkit.craftbukkit.util.RandomSourceWrapper.RandomWrapper(seededrandom), x, z, limitedRegion);
+             }
++            } // Weft
+             limitedRegion.saveEntities();
+             limitedRegion.breakLink();
+         }

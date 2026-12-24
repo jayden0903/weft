@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/level/levelgen/placement/RandomOffsetPlacement.java
++++ b/net/minecraft/world/level/levelgen/placement/RandomOffsetPlacement.java
+@@ -44,6 +_,16 @@
+         return Stream.of(new BlockPos(i, i1, i2));
+     }
+ 
++    // Weft start - feature positions without streams
++    @Override
++    public void weft$positions(weft.worldgen.Positions positions, int next, BlockPos pos) {
++        final int x = pos.getX() + this.xzSpread.sample(positions.random);
++        final int y = pos.getY() + this.ySpread.sample(positions.random);
++        final int z = pos.getZ() + this.xzSpread.sample(positions.random);
++        positions.next(next, new BlockPos(x, y, z));
++    }
++    // Weft end - feature positions without streams
++
+     @Override
+     public PlacementModifierType<?> type() {
+         return PlacementModifierType.RANDOM_OFFSET;

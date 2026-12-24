@@ -1,0 +1,1283 @@
+--- /dev/null
++++ b/net/minecraft/world/level/levelgen/WeftSurface.java
+@@ -1,0 +_,1280 @@
++package net.minecraft.world.level.levelgen;
++
++import it.unimi.dsi.fastutil.ints.IntArrayList;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++import javax.annotation.Nullable;
++import net.minecraft.core.BlockPos;
++import net.minecraft.core.Holder;
++import net.minecraft.util.Mth;
++import net.minecraft.util.BitStorage;
++import net.minecraft.world.level.biome.Biome;
++import net.minecraft.world.level.biome.BiomeManager;
++import net.minecraft.world.level.biome.Biomes;
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.level.chunk.BlockColumn;
++import net.minecraft.world.level.chunk.ChunkAccess;
++import net.minecraft.world.level.chunk.LevelChunkSection;
++import net.minecraft.world.level.chunk.Palette;
++import net.minecraft.world.level.chunk.PalettedContainer;
++import net.minecraft.world.level.chunk.ProtoChunk;
++import net.minecraft.world.level.levelgen.placement.CaveSurface;
++import net.minecraft.world.level.levelgen.synth.NormalNoise;
++import net.minecraft.world.level.levelgen.synth.WeftOctaves;
++import weft.Switch;
++
++/**
++ * The surface step of one chunk without asking the surface rules for every block.
++ * <p>
++ * The rules are turned into a graph of tests once per world. Every test knows down to which height its answer stays the same within an unbroken
++ * run of solid blocks: a depth below the surface grows by one per block, a height is passed once, a noise has one value per column, a biome lasts
++ * for a cell of four blocks. So one walk through the graph is good for all blocks down to the lowest height that all of its answers share. Below
++ * the preliminary surface the answer often depends on the height alone; those layers are written sixteen blocks at a time.
++ * <p>
++ * Blocks are written in the order of the original (columns, top down), because that order is visible: the list of ticking blocks and the marks for
++ * post-processing keep it. Rules or conditions that are not from the game switch this off for the world.
++ */
++final class WeftSurface {
++    static final Switch SWITCH = Switch.of("gen.surfaceruns", true);
++    /** The noises of the rules and the depth of the surface, worked out for 16 columns at once. */
++    static final Switch NOISE_ROWS = Switch.of("gen.noiserows", true);
++
++    private static final int BIOME = 0;
++    private static final int ABOVE_PRELIMINARY = 1;
++    private static final int GRADIENT = 2;
++    private static final int FLOOR = 3;
++    private static final int CEILING = 4;
++    private static final int HEIGHT = 5;
++    private static final int WATER = 6;
++    private static final int NOISE = 7;
++    private static final int STEEP = 8;
++    private static final int HOLE = 9;
++    private static final int TEMPERATURE = 10;
++    private static final int BANDS = 11;
++
++    // what a layer below the preliminary surface needs
++    private static final byte SAME = 0; // the same state for every block of the default kind
++    private static final byte RANDOM = 1; // depends on the position alone, and only on states that change nothing but the block
++    private static final byte VARIES = 2;
++
++    private static final int NONE = Integer.MIN_VALUE;
++
++    /** What {@code factory.at(x, y, z).nextFloat()} is compared with, without making the two or three objects per block. */
++    private static final class Draw {
++        static final Switch SWITCH = Switch.of("gen.draws", true);
++        private static final long LEGACY = 25214903917L;
++        private static final long LEGACY_MASK = (1L << 48) - 1L;
++        private static final int XOROSHIRO = 0;
++        private static final int CONGRUENTIAL = 1;
++        private static final int OTHER = 2;
++        final int kind;
++        final long lo;
++        final long hi;
++        final PositionalRandomFactory factory;
++
++        Draw(final PositionalRandomFactory factory) {
++            this.factory = factory;
++            if (factory.getClass() == XoroshiroRandomSource.XoroshiroPositionalRandomFactory.class) {
++                this.kind = XOROSHIRO;
++                this.lo = (long)WeftRouterReader.get(factory, "seedLo");
++                this.hi = (long)WeftRouterReader.get(factory, "seedHi");
++            } else if (factory.getClass() == LegacyRandomSource.LegacyPositionalRandomFactory.class) {
++                this.kind = CONGRUENTIAL;
++                this.lo = (long)WeftRouterReader.get(factory, "seed");
++                this.hi = 0L;
++            } else {
++                this.kind = OTHER;
++                this.lo = 0L;
++                this.hi = 0L;
++            }
++        }
++
++        /** A float is 24 bits times 2^-24, so it is below the chance if the bits are below this. */
++        static long limit(final double chance) {
++            return (long)Math.ceil(chance * 0x1.0p24);
++        }
++
++        private static long place(final long x, final long rest) {
++            final long l = x ^ rest;
++            return l * l * 42317861L + l * 11L >> 16; // Mth.getSeed
++        }
++
++        private static long xoroshiro(final long seed, final long hi) {
++            if ((seed | hi) == 0L) {
++                return Long.rotateLeft(-7046029254386353131L + 7640891576956012809L, 17) - 7046029254386353131L >>> 40;
++            }
++            return Long.rotateLeft(seed + hi, 17) + seed >>> 40;
++        }
++
++        private static long congruential(final long seed) {
++            return ((seed ^ LEGACY) * LEGACY + 11L & LEGACY_MASK) >> 24;
++        }
++
++        /** {@code factory.at(x, y, z).nextDouble()} */
++        double value(final int x, final int y, final int z) {
++            if (this.kind == OTHER) {
++                return this.factory.at(x, y, z).nextDouble();
++            }
++            final long seed = place(x * 3129871, z * 116129781L ^ y) ^ this.lo;
++            if (this.kind == XOROSHIRO) {
++                if ((seed | this.hi) == 0L) {
++                    return this.factory.at(x, y, z).nextDouble();
++                }
++                return (Long.rotateLeft(seed + this.hi, 17) + seed >>> 11) * 1.110223E-16F;
++            }
++            final long first = (seed ^ LEGACY) * LEGACY + 11L & LEGACY_MASK;
++            final long second = first * LEGACY + 11L & LEGACY_MASK;
++            return ((first >> 22 << 27) + (second >> 21)) * 1.110223E-16F;
++        }
++
++        boolean below(final int x, final int y, final int z, final long limit) {
++            if (this.kind == OTHER || !SWITCH.on()) {
++                return (long)(this.factory.at(x, y, z).nextFloat() * 0x1.0p24) < limit;
++            }
++            final long seed = place(x * 3129871, z * 116129781L ^ y) ^ this.lo;
++            return (this.kind == XOROSHIRO ? xoroshiro(seed, this.hi) : congruential(seed)) < limit;
++        }
++
++        /** The same for 16 blocks along x: the lowest of four bits per block. */
++        long row(final int minX, final int y, final int z, final long limit) {
++            final long rest = z * 116129781L ^ y;
++            long below = 0L;
++            if (this.kind == XOROSHIRO) {
++                for (int i = 0; i < 16; ++i) {
++                    below |= (xoroshiro(place((minX + i) * 3129871, rest) ^ this.lo, this.hi) - limit >>> 63) << (i << 2);
++                }
++            } else if (this.kind == CONGRUENTIAL) {
++                for (int i = 0; i < 16; ++i) {
++                    below |= (congruential(place((minX + i) * 3129871, rest) ^ this.lo) - limit >>> 63) << (i << 2);
++                }
++            } else {
++                for (int i = 0; i < 16; ++i) {
++                    below |= (this.below(minX + i, y, z, limit) ? 1L : 0L) << (i << 2);
++                }
++            }
++            return below;
++        }
++    }
++
++    /** The rules of one world. Nodes are numbered so that both ways from a node lead to smaller numbers; a negative number is ~(index of a state). */
++    static final class Program {
++        final SurfaceRules.RuleSource source;
++        final int minGenY;
++        final int genDepth;
++        final boolean flatBedrock;
++        final BlockState defaultBlock;
++        boolean usable = true;
++        final IntArrayList building = new IntArrayList();
++        int[] nodes; // kind, condition, yes, no
++        int entry;
++        final List<BlockState> stateList = new ArrayList<>();
++        BlockState[] states; // 0: null, nothing to do
++        boolean[] plain; // the state changes no heightmap and has no fluid
++        // conditions
++        final List<SurfaceRules.ConditionSource> sources = new ArrayList<>();
++        final List<int[]> numberList = new ArrayList<>();
++        int[][] numbers;
++        final List<NormalNoise> noiseList = new ArrayList<>();
++        NormalNoise[] noises;
++        int depthNoise;
++        int secondaryNoise;
++        WeftOctaves[] octaves;
++        final Draw depthDraw;
++        final List<Draw> drawList = new ArrayList<>();
++        Draw[] draws;
++        final List<double[]> limitList = new ArrayList<>();
++        double[][] limits; // of a noise condition: from, to
++        final List<long[]> chanceList = new ArrayList<>();
++        long[][] chances; // of a gradient: per layer, see Draw.limit
++        boolean asksPreliminary;
++        int minY;
++        byte[] deep; // per layer from minY on, when the block is not above the preliminary surface
++        int[] deepState;
++        int[] deepTest; // the condition of the one random number of a layer, or -1 if there are several; then what it leads to
++        int[] deepYes;
++        int[] deepNo;
++        int highestVarying = Integer.MIN_VALUE; // of those layers
++        int lowestVarying = Integer.MAX_VALUE;
++        final Map<Holder<Biome>, int[]> byBiome = new ConcurrentHashMap<>();
++
++        Program(final SurfaceSystem system, final SurfaceRules.RuleSource source, final BlockState defaultBlock, final RandomState random, final WorldGenerationContext context, final boolean flatBedrock, final int minY, final int height) {
++            this.source = source;
++            this.minGenY = context.getMinGenY();
++            this.genDepth = context.getGenDepth();
++            this.flatBedrock = flatBedrock;
++            this.defaultBlock = defaultBlock;
++            this.stateList.add(null);
++            this.entry = this.rule(source, ~0, random, context);
++            this.depthDraw = new Draw(system.weft$noiseRandom());
++            if (defaultBlock.isAir() || !defaultBlock.getFluidState().isEmpty()) {
++                this.usable = false;
++            }
++            if (!this.usable) {
++                return;
++            }
++            this.nodes = this.building.toIntArray();
++            this.states = this.stateList.toArray(new BlockState[0]);
++            this.plain = new boolean[this.states.length];
++            for (int i = 1; i < this.states.length; ++i) {
++                this.plain[i] = plain(this.states[i], defaultBlock);
++            }
++            this.numbers = this.numberList.toArray(new int[0][]);
++            this.depthNoise = this.number(system.weft$surfaceNoise());
++            this.secondaryNoise = this.number(system.weft$secondaryNoise());
++            this.noises = this.noiseList.toArray(new NormalNoise[0]);
++            this.octaves = new WeftOctaves[this.noises.length];
++            for (int i = 0; i < this.noises.length; ++i) {
++                this.octaves[i] = WeftOctaves.of(this.noises[i]);
++            }
++            this.draws = this.drawList.toArray(new Draw[0]);
++            this.limits = this.limitList.toArray(new double[0][]);
++            this.chances = this.chanceList.toArray(new long[0][]);
++            this.minY = minY;
++            this.deep = new byte[height];
++            this.deepState = new int[height];
++            this.deepTest = new int[height];
++            this.deepYes = new int[height];
++            this.deepNo = new int[height];
++            for (int i = 0; i < height; ++i) {
++                this.layer(i);
++                if (this.deep[i] == VARIES) {
++                    this.highestVarying = minY + i;
++                    this.lowestVarying = Math.min(this.lowestVarying, minY + i);
++                }
++            }
++        }
++
++        boolean fits(final SurfaceRules.RuleSource source, final WorldGenerationContext context, final boolean flatBedrock, final int minY, final int height) {
++            return this.source == source && this.minGenY == context.getMinGenY() && this.genDepth == context.getGenDepth() && this.flatBedrock == flatBedrock
++                && (!this.usable || this.minY == minY && this.deep.length == height);
++        }
++
++        private static boolean plain(final BlockState state, final BlockState defaultBlock) {
++            if (state.isAir() || !state.getFluidState().isEmpty()) {
++                return false;
++            }
++            for (final Heightmap.Types type : Heightmap.Types.values()) {
++                if (type.isOpaque().test(state) != type.isOpaque().test(defaultBlock)) {
++                    return false;
++                }
++            }
++            return defaultBlock.blocksMotion();
++        }
++
++        /** Whether nobody can see in which order such blocks replaced the default block. */
++        private boolean quiet(final int state) {
++            return state == 0 || this.states[state] == this.defaultBlock || this.plain[state]
++                && !this.states[state].isRandomlyTicking() && !this.defaultBlock.isRandomlyTicking()
++                && ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(this.states[state]) == ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(this.defaultBlock);
++        }
++
++        private int rule(final SurfaceRules.RuleSource rule, final int next, final RandomState random, final WorldGenerationContext context) {
++            if (rule instanceof SurfaceRules.BlockRuleSource block) {
++                int state = this.stateList.indexOf(block.resultState());
++                if (state <= 0) {
++                    state = this.stateList.size();
++                    this.stateList.add(block.resultState());
++                }
++                return ~state;
++            }
++            if (rule instanceof SurfaceRules.SequenceRuleSource sequence) {
++                int node = next;
++                for (int i = sequence.sequence().size() - 1; i >= 0; --i) {
++                    node = this.rule(sequence.sequence().get(i), node, random, context);
++                }
++                return node;
++            }
++            if (rule instanceof SurfaceRules.TestRuleSource test) {
++                return this.test(test.ifTrue(), this.rule(test.thenRun(), next, random, context), next, random, context);
++            }
++            if (rule == SurfaceRules.Bandlands.INSTANCE) {
++                return this.node(BANDS, -1, 0, 1);
++            }
++            this.usable = false;
++            return next;
++        }
++
++        private int node(final int kind, final int condition, final int yes, final int no) {
++            this.building.add(kind);
++            this.building.add(condition);
++            this.building.add(yes);
++            this.building.add(no);
++            return this.building.size() / 4 - 1;
++        }
++
++        private int test(final SurfaceRules.ConditionSource condition, final int yes, final int no, final RandomState random, final WorldGenerationContext context) {
++            if (yes == no) {
++                return yes;
++            }
++            if (condition instanceof SurfaceRules.NotConditionSource not) {
++                return this.test(not.target(), no, yes, random, context);
++            }
++            final int kind;
++            final int[] numbers;
++            if (condition instanceof SurfaceRules.BiomeConditionSource) {
++                kind = BIOME;
++                numbers = new int[0];
++            } else if (condition == SurfaceRules.AbovePreliminarySurface.INSTANCE) {
++                kind = ABOVE_PRELIMINARY;
++                numbers = new int[0];
++                this.asksPreliminary = true;
++            } else if (condition == SurfaceRules.Steep.INSTANCE) {
++                kind = STEEP;
++                numbers = new int[0];
++            } else if (condition == SurfaceRules.Hole.INSTANCE) {
++                kind = HOLE;
++                numbers = new int[0];
++            } else if (condition == SurfaceRules.Temperature.INSTANCE) {
++                kind = TEMPERATURE;
++                numbers = new int[0];
++            } else if (condition instanceof SurfaceRules.StoneDepthCheck depth) {
++                kind = depth.surfaceType() == CaveSurface.CEILING ? CEILING : FLOOR;
++                numbers = new int[]{depth.offset(), depth.addSurfaceDepth() ? 1 : 0, depth.secondaryDepthRange()};
++            } else if (condition instanceof SurfaceRules.YConditionSource height) {
++                kind = HEIGHT;
++                numbers = new int[]{height.anchor().resolveY(context), height.surfaceDepthMultiplier(), height.addStoneDepth() ? 1 : 0};
++            } else if (condition instanceof SurfaceRules.WaterConditionSource water) {
++                kind = WATER;
++                numbers = new int[]{water.offset(), water.surfaceDepthMultiplier(), water.addStoneDepth() ? 1 : 0};
++            } else if (condition instanceof SurfaceRules.NoiseThresholdConditionSource noise) {
++                kind = NOISE;
++                numbers = new int[]{this.number(random.getOrCreateNoise(noise.noise())), this.limitList.size()};
++                this.limitList.add(new double[]{noise.minThreshold(), noise.maxThreshold()});
++            } else if (condition instanceof SurfaceRules.VerticalGradientConditionSource gradient) {
++                kind = GRADIENT;
++                numbers = this.gradient(gradient.trueAtAndBelow().resolveY(context), gradient.falseAtAndAbove().resolveY(context), random.getOrCreateRandomFactory(gradient.randomName()));
++            } else if (condition instanceof io.papermc.paper.world.worldgen.OptionallyFlatBedrockConditionSource gradient) {
++                kind = GRADIENT;
++                int below = gradient.trueAtAndBelow().resolveY(context);
++                int above = gradient.falseAtAndAbove().resolveY(context);
++                if (this.flatBedrock) {
++                    below = above = gradient.isRoof() ? Math.max(above, below) - 1 : Math.min(above, below);
++                }
++                numbers = this.gradient(below, above, random.getOrCreateRandomFactory(gradient.randomName()));
++            } else {
++                this.usable = false;
++                return no;
++            }
++            this.sources.add(condition);
++            this.numberList.add(numbers);
++            return this.node(kind, this.sources.size() - 1, yes, no);
++        }
++
++        private int[] gradient(final int below, final int above, final PositionalRandomFactory random) {
++            final long[] chances = new long[Math.max(0, above - below - 1)];
++            for (int i = 0; i < chances.length; ++i) {
++                chances[i] = Draw.limit(Mth.map((double)(below + 1 + i), (double)below, (double)above, 1.0, 0.0));
++            }
++            this.chanceList.add(chances);
++            this.drawList.add(new Draw(random));
++            return new int[]{below, above, this.drawList.size() - 1, this.chanceList.size() - 1};
++        }
++
++        private int number(final NormalNoise noise) {
++            int index = this.noiseList.indexOf(noise);
++            if (index < 0) {
++                index = this.noiseList.size();
++                this.noiseList.add(noise);
++            }
++            return index;
++        }
++
++        /** What every block of a layer gets if it is not above the preliminary surface. */
++        private void layer(final int index) {
++            final int y = this.minY + index;
++            final java.util.BitSet seen = new java.util.BitSet();
++            final IntArrayList open = new IntArrayList();
++            open.add(this.entry);
++            int leaf = -1;
++            boolean several = false;
++            while (!open.isEmpty()) {
++                final int node = open.popInt();
++                if (node < 0) {
++                    if (!this.quiet(~node)) {
++                        this.deep[index] = VARIES;
++                        return;
++                    }
++                    several |= leaf >= 0 && leaf != ~node;
++                    leaf = ~node;
++                    continue;
++                }
++                if (seen.get(node)) {
++                    continue;
++                }
++                seen.set(node);
++                final int kind = this.nodes[node * 4];
++                final int[] numbers = kind == BANDS ? null : this.numbers[this.nodes[node * 4 + 1]];
++                final int yes = this.nodes[node * 4 + 2];
++                final int no = this.nodes[node * 4 + 3];
++                if (kind == ABOVE_PRELIMINARY) {
++                    open.add(no);
++                } else if (kind == GRADIENT) {
++                    if (y < numbers[1] || y <= numbers[0]) {
++                        open.add(yes);
++                    }
++                    if (y > numbers[0]) {
++                        open.add(no);
++                    }
++                } else if (kind == HEIGHT && numbers[1] == 0 && numbers[2] == 0) {
++                    open.add(y >= numbers[0] ? yes : no);
++                } else {
++                    this.deep[index] = VARIES;
++                    return;
++                }
++            }
++            this.deep[index] = several ? RANDOM : SAME;
++            this.deepState[index] = leaf;
++            if (several) {
++                final int test = this.next(this.entry, y);
++                this.deepTest[index] = -1;
++                if (test >= 0) {
++                    final int yes = this.next(this.nodes[test * 4 + 2], y);
++                    final int no = this.next(this.nodes[test * 4 + 3], y);
++                    if (yes < 0 && no < 0) {
++                        this.deepTest[index] = this.nodes[test * 4 + 1];
++                        this.deepYes[index] = ~yes;
++                        this.deepNo[index] = ~no;
++                    }
++                }
++            }
++        }
++
++        /** From here on the first node of such a layer that asks for a random number, or the end. */
++        private int next(final int from, final int y) {
++            int node = from;
++            while (node >= 0) {
++                final int[] numbers = this.numbers[this.nodes[node * 4 + 1]];
++                final boolean answer;
++                switch (this.nodes[node * 4]) {
++                    case ABOVE_PRELIMINARY -> answer = false;
++                    case HEIGHT -> answer = y >= numbers[0];
++                    default -> { // GRADIENT, see above
++                        if (y > numbers[0] && y < numbers[1]) {
++                            return node;
++                        }
++                        answer = y <= numbers[0];
++                    }
++                }
++                node = this.nodes[node * 4 + (answer ? 2 : 3)];
++            }
++            return node;
++        }
++
++        /** The graph for a block in this biome: for every node where to go on, then where its answers yes and no lead. Without tests of the biome. */
++        int[] inBiome(final Holder<Biome> biome) {
++            int[] known = this.byBiome.get(biome);
++            if (known == null) {
++                final int count = this.nodes.length / 4;
++                known = new int[count * 3];
++                for (int node = 0; node < count; ++node) {
++                    final int kind = this.nodes[node * 4];
++                    if (kind == BANDS) {
++                        known[node * 3] = node;
++                        continue;
++                    }
++                    final int first = this.nodes[node * 4 + 2];
++                    final int second = this.nodes[node * 4 + 3];
++                    final int yes = first < 0 ? first : known[first * 3];
++                    final int no = second < 0 ? second : known[second * 3];
++                    known[node * 3 + 1] = yes;
++                    known[node * 3 + 2] = no;
++                    if (kind == BIOME) {
++                        known[node * 3] = biome.is(((SurfaceRules.BiomeConditionSource)this.sources.get(this.nodes[node * 4 + 1])).biomeNameTest) ? yes : no;
++                    } else {
++                        known[node * 3] = yes == no ? yes : node;
++                    }
++                }
++                this.byBiome.put(biome, known);
++            }
++            return known;
++        }
++    }
++
++    private static final int WIDTH = 6; // biome cells that a chunk's blocks can ask for along x and z: one before the chunk, one behind it
++
++    private final Program program;
++    private final SurfaceSystem system;
++    private final ChunkAccess chunk;
++    private final LevelChunkSection[] sections;
++    private final NoiseChunk noiseChunk;
++    private final int minY;
++    private final int[] nodes;
++    private final long[][] masks; // per section and column: 16 bits solid, 16 bits fluid, 16 bits of the default block
++    // biomes
++    private final BiomeManager biomes;
++    private final int cellX;
++    private final int cellY;
++    private final int cellZ;
++    private final int cellCount;
++    private final short[] cells; // index of the biome + 1
++    private final short[] same; // of the eight cells from here on: index of their one biome + 2, or 1 if they have several
++    @SuppressWarnings("unchecked")
++    private Holder<Biome>[] present = new Holder[8];
++    private int[][] graphs = new int[8][];
++    private int presentCount;
++    // the column
++    private int x;
++    private int z;
++    private int column;
++    private int surfaceDepth;
++    private int minSurface;
++    private final double[] noiseValue;
++    private final int[] noiseColumn;
++    private final double[][] noiseRows; // per noise and column
++    private final int[] noiseKnown; // bits of the rows that are filled
++    private final int[] limitValue;
++    private final int[] limitColumn;
++    private int steepColumn = -1;
++    private boolean steep;
++    private double secondary;
++    private int secondaryColumn = -1;
++    // the run of solid blocks
++    private int depthAbove; // of the block asked for
++    private int waterHeight;
++    private int runBottom;
++    private int runSearched; // solid from the block asked for down to here
++    private int until;
++    private int biomeUntil;
++    private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
++
++    private WeftSurface(final Program program, final SurfaceSystem system, final ChunkAccess chunk, final NoiseChunk noiseChunk, final BiomeManager biomes) {
++        this.program = program;
++        this.nodes = program.nodes;
++        this.system = system;
++        this.chunk = chunk;
++        this.sections = chunk.getSections();
++        this.noiseChunk = noiseChunk;
++        this.minY = chunk.getMinY();
++        this.masks = new long[this.sections.length][];
++        this.biomes = biomes;
++        this.cellX = (chunk.getPos().getMinBlockX() >> 2) - 1;
++        this.cellZ = (chunk.getPos().getMinBlockZ() >> 2) - 1;
++        this.cellY = (this.minY >> 2) - 1;
++        this.cellCount = (chunk.getHeight() >> 2) + 3;
++        this.cells = new short[WIDTH * WIDTH * this.cellCount];
++        this.same = new short[WIDTH * WIDTH * this.cellCount];
++        this.noiseValue = new double[program.noises.length];
++        this.noiseColumn = new int[program.noises.length];
++        this.noiseRows = new double[program.noises.length][];
++        this.noiseKnown = new int[program.noises.length];
++        this.limitValue = new int[program.numbers.length];
++        this.limitColumn = new int[program.numbers.length];
++        Arrays.fill(this.noiseColumn, -1);
++        Arrays.fill(this.limitColumn, -1);
++    }
++
++    private static boolean flatBedrock(final WorldGenerationContext context) {
++        return context.level().paperConfig().environment.generateFlatBedrock;
++    }
++
++    private static Program program(final SurfaceSystem system, final RandomState random, final WorldGenerationContext context, final SurfaceRules.RuleSource source, final BlockState defaultBlock, final ChunkAccess chunk) {
++        final boolean flat = flatBedrock(context);
++        Program program = system.weft$program;
++        if (program == null || !program.fits(source, context, flat, chunk.getMinY(), chunk.getHeight())) {
++            system.weft$program = program = new Program(system, source, defaultBlock, random, context, flat, chunk.getMinY(), chunk.getHeight());
++        }
++        return program;
++    }
++
++    /** @return false if this has to be done the old way; nothing has been changed then */
++    static boolean build(
++        final SurfaceSystem system, final RandomState random, final BiomeManager biomes, final boolean legacyRandom, final WorldGenerationContext context,
++        final ChunkAccess chunk, final NoiseChunk noiseChunk, final SurfaceRules.RuleSource source, final BlockState defaultBlock,
++        final BlockColumn blocks, final BlockPos.MutableBlockPos blocksPos
++    ) {
++        // a chunk from before 1.18 may only be changed below zero
++        if (chunk.getClass() != ProtoChunk.class || chunk.isUpgrading() || chunk.getPersistedStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.INITIALIZE_LIGHT)) {
++            return false;
++        }
++        for (final Heightmap.Types type : chunk.getPersistedStatus().heightmapsAfter()) {
++            if (!chunk.hasPrimedHeightmap(type)) {
++                return false;
++            }
++        }
++        for (final LevelChunkSection section : chunk.getSections()) {
++            if (!section.weft$plain || section.states.weft$section != 0) {
++                return false;
++            }
++        }
++        final Program program = program(system, random, context, source, defaultBlock, chunk);
++        if (!program.usable) {
++            return false;
++        }
++        new WeftSurface(program, system, chunk, noiseChunk, biomes).build(legacyRandom, blocks, blocksPos);
++        return true;
++    }
++
++    private void build(final boolean legacyRandom, final BlockColumn blocks, final BlockPos.MutableBlockPos blocksPos) {
++        final Program program = this.program;
++        final int minX = this.chunk.getPos().getMinBlockX();
++        final int minZ = this.chunk.getPos().getMinBlockZ();
++        final int[] depths = new int[256];
++        final int[] levels = new int[256];
++        Arrays.fill(levels, Integer.MIN_VALUE);
++        final boolean columns = program.asksPreliminary || program.highestVarying != Integer.MIN_VALUE;
++        int stop = program.lowestVarying; // the lowest layer that is looked at column by column
++        if (columns) {
++            this.depths(depths);
++        }
++        if (program.asksPreliminary) {
++            this.levels(depths, levels);
++            for (int i = 0; i < 256; ++i) {
++                stop = Math.min(stop, levels[i]);
++            }
++        }
++        final BlockPos.MutableBlockPos top = new BlockPos.MutableBlockPos();
++        for (int i = 0; i < 16; ++i) {
++            for (int k = 0; k < 16; ++k) {
++                final int x = minX + i;
++                final int z = minZ + k;
++                final int column = i << 4 | k;
++                this.x = x;
++                this.z = z;
++                this.column = column;
++                final int height = this.chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, i, k) + 1;
++                blocksPos.setX(x).setZ(z);
++                final Holder<Biome> biome = this.biomeAt(legacyRandom ? 0 : height, Integer.MAX_VALUE);
++                int start = height;
++                if (biome.is(Biomes.ERODED_BADLANDS)) {
++                    this.system.erodedBadlandsExtension(blocks, x, z, height, this.chunk);
++                    start = this.chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, i, k) + 1;
++                    if (start != height) {
++                        this.columnChanged(i, k);
++                    }
++                }
++                if (columns) {
++                    this.surfaceDepth = depths[column];
++                    this.minSurface = levels[column];
++                    if (start >= stop) {
++                        this.column(start, Math.max(stop, this.minY), blocks);
++                    }
++                }
++                if (biome.is(Biomes.FROZEN_OCEAN) || biome.is(Biomes.DEEP_FROZEN_OCEAN)) {
++                    if (levels[column] == Integer.MIN_VALUE) {
++                        this.depths(depths);
++                        this.levels(depths, levels);
++                    }
++                    this.system.frozenOceanExtension(levels[column], biome.value(), blocks, top, x, z, height);
++                }
++            }
++        }
++        this.layers(minX, minZ, stop);
++    }
++
++    /** SurfaceSystem.getSurfaceDepth of every column. */
++    private void depths(final int[] depths) {
++        final int minX = this.chunk.getPos().getMinBlockX();
++        final int minZ = this.chunk.getPos().getMinBlockZ();
++        if (!NOISE_ROWS.on()) {
++            for (int i = 0; i < 256; ++i) {
++                depths[i] = this.system.getSurfaceDepth(minX + (i >> 4), minZ + (i & 15));
++            }
++            return;
++        }
++        final Draw draw = this.program.depthDraw;
++        for (int i = 0; i < 16; ++i) {
++            final double[] values = this.noiseRow(this.program.depthNoise, i);
++            for (int k = 0; k < 16; ++k) {
++                depths[i << 4 | k] = (int)(values[i << 4 | k] * 2.75 + 3.0 + draw.value(minX + i, 0, minZ + k) * 0.25);
++            }
++        }
++    }
++
++    /** The values of a noise with at least those of one row of columns along z: where a rule asks for one of them it asks for nearly all. */
++    private double[] noiseRow(final int noise, final int row) {
++        double[] values = this.noiseRows[noise];
++        if (values == null) {
++            this.noiseRows[noise] = values = new double[256];
++        }
++        if ((this.noiseKnown[noise] >> row & 1) == 0) {
++            this.noiseKnown[noise] |= 1 << row;
++            this.program.octaves[noise].row(this.chunk.getPos().getMinBlockX() + row, this.chunk.getPos().getMinBlockZ(), values, row << 4);
++        }
++        return values;
++    }
++
++    /** The value of a noise in this column. */
++    private double noise(final int noise) {
++        if (NOISE_ROWS.on()) {
++            return this.noiseRow(noise, this.column >> 4)[this.column];
++        }
++        if (this.noiseColumn[noise] != this.column) {
++            this.noiseColumn[noise] = this.column;
++            this.noiseValue[noise] = this.program.noises[noise].getValue(this.x, 0.0, this.z);
++        }
++        return this.noiseValue[noise];
++    }
++
++    /** As SurfaceRules.Context.getMinSurfaceLevel. */
++    private void levels(final int[] depths, final int[] levels) {
++        final int x = this.chunk.getPos().getMinBlockX();
++        final int z = this.chunk.getPos().getMinBlockZ();
++        final int a = this.noiseChunk.preliminarySurfaceLevel(x, z);
++        final int b = this.noiseChunk.preliminarySurfaceLevel(x + 16, z);
++        final int c = this.noiseChunk.preliminarySurfaceLevel(x, z + 16);
++        final int d = this.noiseChunk.preliminarySurfaceLevel(x + 16, z + 16);
++        for (int i = 0; i < 256; ++i) {
++            levels[i] = Mth.floor(Mth.lerp2((i >> 4) / 16.0F, (i & 15) / 16.0F, a, b, c, d)) + depths[i] - 8;
++        }
++    }
++
++    // ---- which blocks are where
++
++    private long[] masks(final int section) {
++        long[] masks = this.masks[section];
++        if (masks == null) {
++            this.masks[section] = masks = new long[256]; // column = x << 4 | z
++            final LevelChunkSection blocks = this.sections[section];
++            if (!blocks.hasOnlyAir()) {
++                scan(blocks.states.data.palette(), blocks.states.data.storage(), this.program.defaultBlock, masks);
++            }
++        }
++        return masks;
++    }
++
++    private static long kind(final BlockState state, final BlockState defaultBlock) {
++        return state.isAir() ? 0L : !state.getFluidState().isEmpty() ? 1L << 16 : state == defaultBlock ? 1L << 32 | 1L : 1L;
++    }
++
++    private static void scan(final Palette<BlockState> palette, final BitStorage storage, final BlockState defaultBlock, final long[] masks) {
++        final int size = palette.getSize();
++        final int bits = storage.getBits();
++        if (size == 1) {
++            Arrays.fill(masks, kind(palette.valueFor(0), defaultBlock) * 0xFFFFL);
++            return;
++        }
++        final long idMask = (1L << bits) - 1L;
++        if (bits <= 8) {
++            final long[] kinds = new long[1 << bits];
++            for (int id = 0; id < size; ++id) {
++                kinds[id] = kind(palette.valueFor(id), defaultBlock);
++            }
++            final long[] words = storage.getRaw();
++            if (bits == 4) {
++                scan(words, kinds, masks);
++                return;
++            }
++            int index = 0;
++            for (long word : words) {
++                for (int left = 64 / bits; left > 0 && index < 4096; --left, ++index, word >>>= bits) {
++                    masks[(index & 15) << 4 | index >> 4 & 15] |= kinds[(int)(word & idMask)] << (index >> 8);
++                }
++            }
++            return;
++        }
++        for (int index = 0; index < 4096; ++index) {
++            masks[(index & 15) << 4 | index >> 4 & 15] |= kind(palette.valueFor(storage.get(index)), defaultBlock) << (index >> 8);
++        }
++    }
++
++    private static void scan(final long[] words, final long[] kinds, final long[] masks) {
++        for (int y = 0; y < 16; ++y) {
++            for (int z = 0; z < 16; ++z) {
++                final long word = words[y << 4 | z];
++                for (int x = 0; x < 16; ++x) {
++                    masks[x << 4 | z] |= kinds[(int)(word >>> (x << 2)) & 15] << y;
++                }
++            }
++        }
++    }
++
++    private void columnChanged(final int i, final int k) {
++        for (int section = 0; section < this.sections.length; ++section) {
++            if (this.masks[section] == null) {
++                continue; // looked at when somebody asks
++            }
++            long mask = 0L;
++            if (!this.sections[section].hasOnlyAir()) {
++                for (int y = 0; y < 16; ++y) {
++                    mask |= kind(this.sections[section].getBlockState(i, y, k), this.program.defaultBlock) << y;
++                }
++            }
++            this.masks[section][i << 4 | k] = mask;
++        }
++    }
++
++    /** The highest solid block at or below y, or NONE if there is none down to the given one. */
++    private int solidBelow(final int y, final int lowest) {
++        int at = y - this.minY;
++        final int end = lowest - this.minY;
++        while (at >= end) {
++            final long solid = this.masks(at >> 4)[this.column] & 0xFFFFL & (2L << (at & 15)) - 1L;
++            if (solid != 0L) {
++                final int found = (at & ~15) + 63 - Long.numberOfLeadingZeros(solid);
++                return found < end ? NONE : found + this.minY;
++            }
++            at = (at & ~15) - 1;
++        }
++        return NONE;
++    }
++
++    /** The lowest block of the solid run that holds y, but at least the given one. */
++    private int solidDownTo(final int y, final int lowest) {
++        int at = y - this.minY;
++        final int end = lowest - this.minY;
++        while (at >= end) {
++            final long open = ~this.masks(at >> 4)[this.column] & 0xFFFFL & (2L << (at & 15)) - 1L;
++            if (open != 0L) {
++                return Math.max(lowest, (at & ~15) + 64 - Long.numberOfLeadingZeros(open) + this.minY);
++            }
++            at = (at & ~15) - 1;
++        }
++        return lowest;
++    }
++
++    /** The lowest block above y without fluid. */
++    private int aboveFluid(final int y) {
++        int at = y + 1 - this.minY;
++        while (at >> 4 < this.sections.length) {
++            final long dry = ~(this.masks(at >> 4)[this.column] >>> 16) & 0xFFFFL & -1L << (at & 15);
++            if (dry != 0L) {
++                return (at & ~15) + Long.numberOfTrailingZeros(dry) + this.minY;
++            }
++            at = (at & ~15) + 16;
++        }
++        return at + this.minY;
++    }
++
++    // ---- columns
++
++    private void column(final int start, final int stop, final BlockColumn blocks) {
++        final Program program = this.program;
++        final BlockState defaultBlock = program.defaultBlock;
++        int y = Math.min(start, this.minY + (this.sections.length << 4) - 1);
++        int depth = 0; // solid blocks since the last air
++        int water = NONE;
++        int above = Integer.MAX_VALUE; // the lowest block of the run before
++        while (true) {
++            y = this.solidBelow(y, stop);
++            if (y == NONE) {
++                return;
++            }
++            final int dry = this.aboveFluid(y);
++            if (dry != above) {
++                depth = 0;
++                water = dry == y + 1 ? NONE : dry;
++            } else if (water == NONE) {
++                water = above;
++            }
++            final int bottom = this.solidDownTo(y, stop);
++            this.waterHeight = water;
++            this.runBottom = NONE;
++            this.runSearched = bottom;
++            final int top = y;
++            // the blocks of the default kind in the run
++            int from = y;
++            while (from >= bottom) {
++                final int at = from - this.minY;
++                final long[] masks = this.masks(at >> 4);
++                final long bits = masks[this.column] >>> 32 & (2L << (at & 15)) - 1L;
++                if (bits == 0L) {
++                    from = (at & ~15) - 1 + this.minY;
++                    continue;
++                }
++                from = (at & ~15) + 63 - Long.numberOfLeadingZeros(bits) + this.minY;
++                if (from < bottom) {
++                    break;
++                }
++                this.depthAbove = depth + top - from + 1;
++                final int leaf = this.evaluate(from, bottom);
++                final BlockState state = leaf >= 0 ? program.states[leaf] : this.system.getBand(this.x, from, this.z);
++                final int last = this.until;
++                if (state != null && state != defaultBlock) {
++                    this.write(from, last, state, leaf >= 0 && program.plain[leaf], blocks);
++                }
++                from = last - 1;
++            }
++            depth += top - bottom + 1;
++            above = bottom;
++            y = bottom - 1;
++        }
++    }
++
++    private void write(final int from, final int last, final BlockState state, final boolean plain, final BlockColumn blocks) {
++        final int i = this.column >> 4;
++        final int k = this.column & 15;
++        int at = from - this.minY;
++        final int end = last - this.minY;
++        while (at >= end) {
++            final int base = at & ~15;
++            long bits = this.masks(at >> 4)[this.column] >>> 32 & (2L << (at & 15)) - 1L;
++            if (base < end) {
++                bits &= -1L << (end & 15);
++            }
++            final LevelChunkSection section = this.sections[at >> 4];
++            while (bits != 0L) {
++                final int bit = 63 - Long.numberOfLeadingZeros(bits);
++                bits ^= 1L << bit;
++                if (plain) {
++                    section.setBlockState(i, bit, k, state, false);
++                } else {
++                    blocks.setBlock(base + bit + this.minY, state);
++                }
++            }
++            at = base - 1;
++        }
++    }
++
++    /** The state that the rules give the block, as an index into the states of the program, or -1 for the bands of the badlands. Sets until. */
++    private int evaluate(final int y, final int bottom) {
++        final Program program = this.program;
++        final int[] nodes = this.nodes;
++        int[] graph = null;
++        int until = bottom;
++        int node = program.entry;
++        while (node >= 0) {
++            final int[] numbers = nodes[node * 4] == BANDS ? null : program.numbers[nodes[node * 4 + 1]];
++            final boolean answer;
++            switch (nodes[node * 4]) {
++                case BIOME: {
++                    final int biome = this.biome(y, bottom);
++                    until = Math.max(until, this.biomeUntil);
++                    graph = this.graphs[biome];
++                    node = graph[node * 3];
++                    continue;
++                }
++                case ABOVE_PRELIMINARY:
++                    answer = y >= this.minSurface;
++                    if (answer) {
++                        until = Math.max(until, this.minSurface);
++                    }
++                    break;
++                case GRADIENT:
++                    if (y <= numbers[0]) {
++                        answer = true;
++                    } else if (y >= numbers[1]) {
++                        answer = false;
++                        until = Math.max(until, numbers[1]);
++                    } else {
++                        answer = program.draws[numbers[2]].below(this.x, y, this.z, program.chances[numbers[3]][y - numbers[0] - 1]);
++                        until = y;
++                    }
++                    break;
++                case FLOOR: {
++                    final int limit = this.limit(nodes[node * 4 + 1], numbers);
++                    answer = this.depthAbove <= limit;
++                    if (answer) {
++                        until = Math.max(until, y - (limit - this.depthAbove));
++                    }
++                    break;
++                }
++                case CEILING: {
++                    final int limit = this.limit(nodes[node * 4 + 1], numbers);
++                    if (this.runBottom == NONE) {
++                        this.runBottom = this.solidDownTo(this.runSearched, this.minY);
++                    }
++                    answer = y - this.runBottom + 1 <= limit;
++                    if (!answer) {
++                        until = Math.max(until, this.runBottom + limit);
++                    }
++                    break;
++                }
++                case HEIGHT: {
++                    final int threshold = numbers[0] + this.surfaceDepth * numbers[1];
++                    if (numbers[2] != 0) {
++                        answer = y + this.depthAbove >= threshold;
++                    } else {
++                        answer = y >= threshold;
++                        if (answer) {
++                            until = Math.max(until, threshold);
++                        }
++                    }
++                    break;
++                }
++                case WATER: {
++                    if (this.waterHeight == NONE) {
++                        answer = true;
++                        break;
++                    }
++                    final int threshold = this.waterHeight + numbers[0] + this.surfaceDepth * numbers[1];
++                    if (numbers[2] != 0) {
++                        answer = y + this.depthAbove >= threshold;
++                    } else {
++                        answer = y >= threshold;
++                        if (answer) {
++                            until = Math.max(until, threshold);
++                        }
++                    }
++                    break;
++                }
++                case NOISE: {
++                    final double value = this.noise(numbers[0]);
++                    final double[] limits = program.limits[numbers[1]];
++                    answer = value >= limits[0] && value <= limits[1];
++                    break;
++                }
++                case STEEP:
++                    if (this.steepColumn != this.column) {
++                        this.steepColumn = this.column;
++                        this.steep = this.steep();
++                    }
++                    answer = this.steep;
++                    break;
++                case HOLE:
++                    answer = this.surfaceDepth <= 0;
++                    break;
++                case TEMPERATURE: {
++                    final Holder<Biome> biome = this.biomeAt(y, bottom);
++                    until = Math.max(until, this.biomeUntil);
++                    final int seaLevel = this.system.getSeaLevel();
++                    if (y > seaLevel + 17) {
++                        until = y;
++                    }
++                    answer = biome.value().coldEnoughToSnow(this.pos.set(this.x, y, this.z), seaLevel);
++                    break;
++                }
++                default: // BANDS
++                    this.until = y;
++                    return -1;
++            }
++            node = graph != null ? graph[node * 3 + (answer ? 1 : 2)] : nodes[node * 4 + (answer ? 2 : 3)];
++        }
++        this.until = until;
++        return ~node;
++    }
++
++    private int limit(final int condition, final int[] numbers) {
++        if (this.limitColumn[condition] != this.column) {
++            this.limitColumn[condition] = this.column;
++            int range = 0;
++            if (numbers[2] != 0) {
++                if (this.secondaryColumn != this.column) {
++                    this.secondaryColumn = this.column;
++                    this.secondary = this.noise(this.program.secondaryNoise);
++                }
++                range = (int)Mth.map(this.secondary, -1.0, 1.0, 0.0, (double)numbers[2]);
++            }
++            this.limitValue[condition] = 1 + numbers[0] + (numbers[1] != 0 ? this.surfaceDepth : 0) + range;
++        }
++        return this.limitValue[condition];
++    }
++
++    /** As SurfaceRules.Context.SteepMaterialCondition. */
++    private boolean steep() {
++        final int i = this.x & 15;
++        final int k = this.z & 15;
++        final int north = this.chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, i, Math.max(k - 1, 0));
++        final int south = this.chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, i, Math.min(k + 1, 15));
++        if (south >= north + 4) {
++            return true;
++        }
++        final int west = this.chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, Math.max(i - 1, 0), k);
++        final int east = this.chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, Math.min(i + 1, 15), k);
++        return west >= east + 4;
++    }
++
++    // ---- biomes, see weft.worldgen.BiomeCells
++
++    private Holder<Biome> biomeAt(final int y, final int bottom) {
++        final int number = this.biome(y, bottom); // can replace the array by a longer one
++        return this.present[number];
++    }
++
++    /** The index of the biome of the block of this column. Sets biomeUntil: it is the same down to there, which is not looked for below bottom. */
++    private int biome(final int y, final int bottom) {
++        final int cellX = (this.x - 2 >> 2) - this.cellX;
++        final int cellY = (y - 2 >> 2) - this.cellY;
++        final int cellZ = (this.z - 2 >> 2) - this.cellZ;
++        this.biomeUntil = y;
++        if (cellY < 0 || cellY + 1 >= this.cellCount) {
++            return this.index(this.biomes.getBiome(this.pos.set(this.x, y, this.z)));
++        }
++        int at = (cellY * WIDTH + cellZ) * WIDTH + cellX;
++        final int biome = this.same(at);
++        if (biome < 0) {
++            return this.index(this.biomes.getBiome(this.pos.set(this.x, y, this.z)));
++        }
++        int lowest = (cellY + this.cellY << 2) + 2;
++        while (lowest > bottom && at >= WIDTH * WIDTH && this.same(at - WIDTH * WIDTH) == biome) {
++            at -= WIDTH * WIDTH;
++            lowest -= 4;
++        }
++        this.biomeUntil = Math.min(y, lowest);
++        return biome;
++    }
++
++    private int same(final int at) {
++        int known = this.same[at];
++        if (known == 0) {
++            final int first = this.cell(at);
++            known = first + 2;
++            for (int i = 1; i < 8; ++i) {
++                if (this.cell(at + ((i >> 2) * WIDTH + (i >> 1 & 1)) * WIDTH + (i & 1)) != first) {
++                    known = 1;
++                    break;
++                }
++            }
++            this.same[at] = (short)known;
++        }
++        return known - 2;
++    }
++
++    private int cell(final int at) {
++        int known = this.cells[at];
++        if (known == 0) {
++            known = this.index(this.biomes.getNoiseBiomeAtQuart(this.cellX + at % WIDTH, this.cellY + at / (WIDTH * WIDTH), this.cellZ + at / WIDTH % WIDTH)) + 1;
++            this.cells[at] = (short)known;
++        }
++        return known - 1;
++    }
++
++    private int index(final Holder<Biome> biome) {
++        for (int i = 0; i < this.presentCount; ++i) {
++            if (this.present[i] == biome) {
++                return i;
++            }
++        }
++        if (this.presentCount == this.present.length) {
++            this.present = Arrays.copyOf(this.present, this.presentCount * 2);
++            this.graphs = Arrays.copyOf(this.graphs, this.presentCount * 2);
++        }
++        this.present[this.presentCount] = biome;
++        this.graphs[this.presentCount] = this.program.inBiome(biome);
++        return this.presentCount++;
++    }
++
++    // ---- the layers below
++
++    /** All layers below stop: nothing in them depends on what is around a block. */
++    private void layers(final int minX, final int minZ, final int stop) {
++        final Program program = this.program;
++        for (int s = 0; s < this.sections.length && this.minY + (s << 4) < stop; ++s) {
++            final LevelChunkSection section = this.sections[s];
++            if (section.hasOnlyAir()) {
++                continue;
++            }
++            boolean changed = false;
++            for (int layer = 0; layer < 16 && this.minY + (s << 4) + layer < stop; ++layer) {
++                final int index = (s << 4) + layer;
++                if (program.deep[index] == RANDOM) {
++                    changed |= this.randomLayer(section, layer, this.minY + index, minX, minZ);
++                } else {
++                    final BlockState state = program.states[program.deepState[index]];
++                    if (state != null && state != program.defaultBlock) {
++                        changed |= sameLayer(section.states, layer, program.defaultBlock, state);
++                    }
++                }
++            }
++            if (changed) {
++                section.states.weft$writtenDirectly();
++            }
++        }
++    }
++
++    private static int idOf(final PalettedContainer<BlockState> states, final BlockState state) {
++        final Palette<BlockState> palette = states.data.palette();
++        for (int id = 0, size = palette.getSize(); id < size; ++id) {
++            if (palette.valueFor(id) == state) {
++                return id;
++            }
++        }
++        return -1;
++    }
++
++    private static boolean sameLayer(final PalettedContainer<BlockState> states, final int layer, final BlockState from, final BlockState to) {
++        if (states.data.storage().getBits() > 8) {
++            for (int index = layer << 8; index < layer + 1 << 8; ++index) {
++                if (states.get(index) == from) {
++                    states.getAndSetUnchecked(index & 15, layer, index >> 4 & 15, to);
++                }
++            }
++            return true;
++        }
++        if (idOf(states, from) < 0) {
++            return false;
++        }
++        final int toId = states.data.palette().idFor(to); // can replace the data
++        final int fromId = idOf(states, from);
++        final BitStorage storage = states.data.storage();
++        if (storage.getBits() == 4) {
++            replace(storage.getRaw(), layer << 4, (layer << 4) + 16, fromId, toId);
++            return true;
++        }
++        for (int index = layer << 8; index < layer + 1 << 8; ++index) {
++            if (storage.get(index) == fromId) {
++                storage.set(index, toId);
++            }
++        }
++        return true;
++    }
++
++    /** Sixteen values of four bits per word. */
++    private static void replace(final long[] words, final int first, final int end, final int from, final int to) {
++        final long pattern = from * 0x1111111111111111L;
++        final long change = from ^ to;
++        for (int i = first; i < end; ++i) {
++            words[i] ^= (equal(words[i], pattern) >>> 3) * change;
++        }
++    }
++
++    /** The highest bit of every group of four bits that is the same in both. */
++    private static long equal(final long word, final long pattern) {
++        final long different = word ^ pattern;
++        return ~((different & 0x7777777777777777L) + 0x7777777777777777L | different) & 0x8888888888888888L;
++    }
++
++    private boolean randomLayer(final LevelChunkSection section, final int layer, final int y, final int minX, final int minZ) {
++        final PalettedContainer<BlockState> states = section.states;
++        final Program program = this.program;
++        if (states.data.storage().getBits() <= 8 && idOf(states, program.defaultBlock) < 0) {
++            return false;
++        }
++        final int index0 = y - this.minY;
++        if (program.deepTest[index0] >= 0 && Draw.SWITCH.on() && this.drawnLayer(states, layer, y, minX, minZ, program.deepTest[index0], program.states[program.deepYes[index0]], program.states[program.deepNo[index0]])) {
++            return true;
++        }
++        this.minSurface = Integer.MAX_VALUE;
++        for (int index = layer << 8; index < layer + 1 << 8; ++index) {
++            if (states.get(index) != program.defaultBlock) {
++                continue;
++            }
++            this.x = minX + (index & 15);
++            this.z = minZ + (index >> 4 & 15);
++            final BlockState state = program.states[this.evaluate(y, y)];
++            if (state != null && state != program.defaultBlock) {
++                states.getAndSetUnchecked(index & 15, layer, index >> 4 & 15, state);
++            }
++        }
++        return true;
++    }
++
++    /** One random number per block decides between two states: 16 blocks at a time. False if the storage is not made for that. */
++    private boolean drawnLayer(
++        final PalettedContainer<BlockState> states, final int layer, final int y, final int minX, final int minZ, final int test, final BlockState yes, final BlockState no
++    ) {
++        final BlockState defaultBlock = this.program.defaultBlock;
++        final Palette<BlockState> palette = states.data.palette();
++        if (states.data.storage().getBits() != 4 || palette.getSize() > 14) { // new entries must not replace the storage
++            return false;
++        }
++        final long[] words = states.data.storage().getRaw();
++        final int[] numbers = this.program.numbers[test];
++        final Draw draw = this.program.draws[numbers[2]];
++        final long limit = this.program.chances[numbers[3]][y - numbers[0] - 1];
++        final int from = idOf(states, defaultBlock);
++        final long pattern = from * 0x1111111111111111L;
++        long yesChange = yes == null || yes == defaultBlock ? 0L : -1L; // -1: not in the palette yet
++        long noChange = no == null || no == defaultBlock ? 0L : -1L;
++        for (int k = 0; k < 16; ++k) {
++            final int at = layer << 4 | k;
++            final long here = equal(words[at], pattern) >>> 3;
++            if (here == 0L) {
++                continue;
++            }
++            final long below = draw.row(minX, y, minZ + k, limit);
++            final long toYes = here & below;
++            final long toNo = here & ~below;
++            if (yesChange == -1L && toYes != 0L) {
++                yesChange = from ^ palette.idFor(yes);
++            }
++            if (noChange == -1L && toNo != 0L) {
++                noChange = from ^ palette.idFor(no);
++            }
++            words[at] ^= toYes * yesChange ^ toNo * noChange;
++        }
++        return true;
++    }
++}

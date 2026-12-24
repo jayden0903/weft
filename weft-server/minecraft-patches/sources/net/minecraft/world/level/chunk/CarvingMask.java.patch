@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/level/chunk/CarvingMask.java
++++ b/net/minecraft/world/level/chunk/CarvingMask.java
+@@ -45,6 +_,14 @@
+         });
+     }
+ 
++    // Weft start - carvers
++    public CarvingMask weft$copy() {
++        final CarvingMask copy = new CarvingMask(this.toArray(), this.minY);
++        copy.additionalMask = this.additionalMask;
++        return copy;
++    }
++    // Weft end - carvers
++
+     public long[] toArray() {
+         return this.mask.toLongArray();
+     }

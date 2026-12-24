@@ -1,0 +1,10 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
+@@ -44,6 +_,7 @@
+         } else {
+             defaultWorkerThreads = defaultWorkerThreads / 2;
+         }
++        defaultWorkerThreads = weft.worldgen.GiveWay.threads(defaultWorkerThreads); // Weft - more threads, which give way to the tick
+         defaultWorkerThreads = Integer.getInteger(PlatformHooks.get().getBrand() + ".WorkerThreadCount", Integer.valueOf(defaultWorkerThreads));
+ 
+         int workerThreads = configWorkerThreads;

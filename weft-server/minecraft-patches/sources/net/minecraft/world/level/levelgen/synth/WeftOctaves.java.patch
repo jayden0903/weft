@@ -1,0 +1,514 @@
+--- /dev/null
++++ b/net/minecraft/world/level/levelgen/synth/WeftOctaves.java
+@@ -1,0 +_,511 @@
++package net.minecraft.world.level.levelgen.synth;
++
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++import net.minecraft.util.Mth;
++
++/**
++ * The octaves of a noise as plain arrays, and the values of a column of heights at once. The order of every sum is that of {@link NormalNoise},
++ * {@link PerlinNoise}, {@link BlendedNoise} and {@link ImprovedNoise}, so the values are the same to the last bit.
++ */
++public final class WeftOctaves {
++    private static final double SECOND = 1.0181268882175227; // NormalNoise.INPUT_FACTOR
++    // gradients of two corners that are neighbours in z, as in the table r
++    private static final double[] PX = new double[512];
++    private static final double[] PY = new double[512];
++    private static final double[] PZ = new double[512];
++
++    static {
++        for (int i = 0; i < 512; ++i) {
++            final int[] gradient = SimplexNoise.GRADIENT[(i & 1) == 0 ? i >> 1 & 15 : i >> 5];
++            PX[i] = gradient[0];
++            PY[i] = gradient[1];
++            PZ[i] = gradient[2];
++        }
++    }
++
++    final int octaves;
++    private final int first; // the octaves of the first sum, the others are those of the second
++    private final short[][] q; // p[i] | p[i + 1] << 8
++    private final byte[][] r; // p[i] & 15 | (p[i + 1] & 15) << 4
++    private final double[] xo;
++    private final double[] yo;
++    private final double[] zo;
++    private final double[] input;
++    private final double[] amplitude;
++    private final double[] value;
++    private final double factor;
++    /** No value is further away from 0: an octave stays within 1.5 (2 if its height is smeared). */
++    public final double bound;
++
++    private WeftOctaves(final List<ImprovedNoise> levels, final List<double[]> numbers, final int first, final double factor, final double most) {
++        this.octaves = levels.size();
++        this.first = first;
++        this.factor = factor;
++        this.q = new short[this.octaves][256];
++        this.r = new byte[this.octaves][256];
++        this.xo = new double[this.octaves];
++        this.yo = new double[this.octaves];
++        this.zo = new double[this.octaves];
++        this.input = new double[this.octaves];
++        this.amplitude = new double[this.octaves];
++        this.value = new double[this.octaves];
++        double bound = 0.0;
++        for (int o = 0; o < this.octaves; ++o) {
++            final ImprovedNoise level = levels.get(o);
++            final byte[] p = level.weft$p();
++            for (int i = 0; i < 256; ++i) {
++                final int a = p[i] & 255;
++                final int b = p[i + 1 & 255] & 255;
++                this.q[o][i] = (short)(a | b << 8);
++                this.r[o][i] = (byte)(a & 15 | (b & 15) << 4);
++            }
++            this.xo[o] = level.xo;
++            this.yo[o] = level.yo;
++            this.zo[o] = level.zo;
++            this.input[o] = numbers.get(o)[0];
++            this.amplitude[o] = numbers.get(o)[1];
++            this.value[o] = numbers.get(o)[2];
++            bound += Math.abs(this.amplitude[o]) * most * Math.abs(this.value[o]);
++        }
++        this.bound = bound * Math.abs(factor) * (1.0 + 1.0E-9);
++    }
++
++    public static WeftOctaves of(final NormalNoise noise) {
++        final List<ImprovedNoise> levels = new ArrayList<>();
++        final List<double[]> numbers = new ArrayList<>();
++        add(noise.weft$first(), 1.0, levels, numbers);
++        final int first = levels.size();
++        add(noise.weft$second(), SECOND, levels, numbers);
++        return new WeftOctaves(levels, numbers, first, noise.weft$valueFactor(), 1.5);
++    }
++
++    private static void add(final PerlinNoise noise, final double scale, final List<ImprovedNoise> levels, final List<double[]> numbers) {
++        double input = noise.weft$inputFactor();
++        double value = noise.weft$valueFactor();
++        final ImprovedNoise[] all = noise.weft$levels();
++        for (int i = 0; i < all.length; ++i) {
++            if (all[i] != null) {
++                levels.add(all[i]);
++                numbers.add(new double[]{scale * input, noise.amplitudes().getDouble(i), value}); // input is a power of two
++            }
++            input *= 2.0;
++            value /= 2.0;
++        }
++    }
++
++    private static WeftOctaves blended(final PerlinNoise noise, final int count) {
++        final List<ImprovedNoise> levels = new ArrayList<>();
++        final List<double[]> numbers = new ArrayList<>();
++        double input = 1.0;
++        for (int i = 0; i < count; ++i) {
++            final ImprovedNoise level = noise.getOctaveNoise(i);
++            if (level != null) {
++                levels.add(level);
++                numbers.add(new double[]{input, 1.0, 1.0 / input});
++            }
++            input /= 2.0;
++        }
++        return new WeftOctaves(levels, numbers, levels.size(), 1.0, 2.0);
++    }
++
++    // ---- one point
++
++    private static int floor(final double v) {
++        final int i = (int)v;
++        return v < i ? i - 1 : i;
++    }
++
++    private static double wrap(final double v) {
++        if (v > -1.6E7 && v < 1.6E7) {
++            return v; // minus 0 times the period
++        }
++        return PerlinNoise.wrap(v);
++    }
++
++    private static double smooth(final double t) {
++        return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
++    }
++
++    private static double point(final short[] q, final byte[] r, final double x, final double y, final double z) {
++        final int gx = floor(x);
++        final int gy = floor(y);
++        final int gz = floor(z);
++        final double fx = x - gx;
++        final double fy = y - gy;
++        final double fz = z - gz;
++        final double fx1 = fx - 1.0;
++        final double fy1 = fy - 1.0;
++        final double fz1 = fz - 1.0;
++        final double sx = smooth(fx);
++        final double sy = smooth(fy);
++        final double sz = smooth(fz);
++        final int a = q[gx & 255];
++        final int c0 = q[(a & 255) + gy & 255];
++        final int c1 = q[(a >> 8 & 255) + gy & 255];
++        final int h0 = (r[c0 + gz & 255] & 255) << 1;
++        final int h2 = (r[(c0 >> 8) + gz & 255] & 255) << 1;
++        final int h1 = (r[c1 + gz & 255] & 255) << 1;
++        final int h3 = (r[(c1 >> 8) + gz & 255] & 255) << 1;
++        final double d0 = PX[h0] * fx + PY[h0] * fy + PZ[h0] * fz;
++        final double d1 = PX[h1] * fx1 + PY[h1] * fy + PZ[h1] * fz;
++        final double d2 = PX[h2] * fx + PY[h2] * fy1 + PZ[h2] * fz;
++        final double d3 = PX[h3] * fx1 + PY[h3] * fy1 + PZ[h3] * fz;
++        final double d4 = PX[h0 + 1] * fx + PY[h0 + 1] * fy + PZ[h0 + 1] * fz1;
++        final double d5 = PX[h1 + 1] * fx1 + PY[h1 + 1] * fy + PZ[h1 + 1] * fz1;
++        final double d6 = PX[h2 + 1] * fx + PY[h2 + 1] * fy1 + PZ[h2 + 1] * fz1;
++        final double d7 = PX[h3 + 1] * fx1 + PY[h3 + 1] * fy1 + PZ[h3 + 1] * fz1;
++        final double e0 = d0 + sx * (d1 - d0);
++        final double e1 = d2 + sx * (d3 - d2);
++        final double e2 = d4 + sx * (d5 - d4);
++        final double e3 = d6 + sx * (d7 - d6);
++        final double f0 = e0 + sy * (e1 - e0);
++        final double f1 = e2 + sy * (e3 - e2);
++        return f0 + sz * (f1 - f0);
++    }
++
++    /** {@link NormalNoise#getValue}. */
++    public double at(final double x, final double y, final double z) {
++        double a = 0.0;
++        double b = 0.0;
++        for (int o = 0; o < this.octaves; ++o) {
++            final double f = this.input[o];
++            final double v = this.amplitude[o]
++                * point(this.q[o], this.r[o], wrap(x * f) + this.xo[o], wrap(y * f) + this.yo[o], wrap(z * f) + this.zo[o])
++                * this.value[o];
++            if (o < this.first) {
++                a += v;
++            } else {
++                b += v;
++            }
++        }
++        return (a + b) * this.factor;
++    }
++
++    // ---- a row
++
++    /** {@link NormalNoise#getValue} at height 0 for 16 places along z, into out from at on. What only x or the cell of an octave decides is worked out once. */
++    public void row(final double x, final double z, final double[] out, final int at) {
++        final double[] sum = new double[32]; // the first sum, the second sum
++        for (int o = 0; o < this.octaves; ++o) {
++            final short[] q = this.q[o];
++            final byte[] r = this.r[o];
++            final double f = this.input[o];
++            final double zo = this.zo[o];
++            final double amplitude = this.amplitude[o];
++            final double value = this.value[o];
++            final double px = wrap(x * f) + this.xo[o];
++            final double py = this.yo[o];
++            final int gx = floor(px);
++            final int gy = floor(py);
++            final double fx = px - gx;
++            final double fy = py - gy;
++            final double fx1 = fx - 1.0;
++            final double fy1 = fy - 1.0;
++            final double sx = smooth(fx);
++            final double sy = smooth(fy);
++            final int a = q[gx & 255];
++            final int c0 = q[(a & 255) + gy & 255];
++            final int c1 = q[(a >> 8 & 255) + gy & 255];
++            final int to = o < this.first ? 0 : 16;
++            for (int i = 0; i < 16; ) {
++                double pz = wrap((z + i) * f) + zo;
++                final int gz = floor(pz);
++                final int h0 = (r[c0 + gz & 255] & 255) << 1;
++                final int h2 = (r[(c0 >> 8) + gz & 255] & 255) << 1;
++                final int h1 = (r[c1 + gz & 255] & 255) << 1;
++                final int h3 = (r[(c1 >> 8) + gz & 255] & 255) << 1;
++                final double b0 = PX[h0] * fx + PY[h0] * fy;
++                final double b1 = PX[h1] * fx1 + PY[h1] * fy;
++                final double b2 = PX[h2] * fx + PY[h2] * fy1;
++                final double b3 = PX[h3] * fx1 + PY[h3] * fy1;
++                final double b4 = PX[h0 + 1] * fx + PY[h0 + 1] * fy;
++                final double b5 = PX[h1 + 1] * fx1 + PY[h1 + 1] * fy;
++                final double b6 = PX[h2 + 1] * fx + PY[h2 + 1] * fy1;
++                final double b7 = PX[h3 + 1] * fx1 + PY[h3 + 1] * fy1;
++                final double z0 = PZ[h0];
++                final double z1 = PZ[h1];
++                final double z2 = PZ[h2];
++                final double z3 = PZ[h3];
++                final double z4 = PZ[h0 + 1];
++                final double z5 = PZ[h1 + 1];
++                final double z6 = PZ[h2 + 1];
++                final double z7 = PZ[h3 + 1];
++                do {
++                    final double fz = pz - gz;
++                    final double fz1 = fz - 1.0;
++                    final double sz = smooth(fz);
++                    final double d0 = b0 + z0 * fz;
++                    final double d1 = b1 + z1 * fz;
++                    final double d2 = b2 + z2 * fz;
++                    final double d3 = b3 + z3 * fz;
++                    final double d4 = b4 + z4 * fz1;
++                    final double d5 = b5 + z5 * fz1;
++                    final double d6 = b6 + z6 * fz1;
++                    final double d7 = b7 + z7 * fz1;
++                    final double e0 = d0 + sx * (d1 - d0);
++                    final double e1 = d2 + sx * (d3 - d2);
++                    final double e2 = d4 + sx * (d5 - d4);
++                    final double e3 = d6 + sx * (d7 - d6);
++                    final double f0 = e0 + sy * (e1 - e0);
++                    final double f1 = e2 + sy * (e3 - e2);
++                    sum[to + i] += amplitude * (f0 + sz * (f1 - f0)) * value;
++                    if (++i == 16) {
++                        break;
++                    }
++                    pz = wrap((z + i) * f) + zo;
++                } while (floor(pz) == gz);
++            }
++        }
++        for (int i = 0; i < 16; ++i) {
++            out[at + i] = (sum[i] + sum[16 + i]) * this.factor;
++        }
++    }
++
++    // ---- a column
++
++    /** What the heights of the corners are for each octave. */
++    public static final class Heights {
++        private final int[][] grid;
++        private final double[][] fraction; // for the gradients, smeared
++        private final double[][] smooth;
++        private final boolean[] kept; // a grid cell holds two heights or more
++
++        private Heights(final int octaves, final int heights) {
++            this.grid = new int[octaves][heights];
++            this.fraction = new double[octaves][heights];
++            this.smooth = new double[octaves][heights];
++            this.kept = new boolean[octaves];
++        }
++    }
++
++    /** @param y the height as the noise is asked for it */
++    public Heights heights(final double[] y) {
++        return this.heights(y, 0.0);
++    }
++
++    private Heights heights(final double[] y, final double smear) {
++        final Heights heights = new Heights(this.octaves, y.length);
++        for (int o = 0; o < this.octaves; ++o) {
++            for (int i = 0; i < y.length; ++i) {
++                final double at = PerlinNoise.wrap(y[i] * this.input[o]) + this.yo[o];
++                final int grid = Mth.floor(at);
++                final double fraction = at - grid;
++                final double scale = smear * this.input[o];
++                double cut = 0.0;
++                if (scale != 0.0) {
++                    final double most = y[i] * this.input[o];
++                    cut = Mth.floor((most >= 0.0 && most < fraction ? most : fraction) / scale + 1.0E-7F) * scale;
++                }
++                heights.grid[o][i] = grid;
++                heights.fraction[o][i] = fraction - cut;
++                heights.smooth[o][i] = Mth.smoothstep(fraction);
++            }
++            heights.kept[o] = Math.abs(heights.grid[o][y.length - 1] - heights.grid[o][0]) <= y.length >> 1;
++        }
++        return heights;
++    }
++
++    /** Adds one octave at the heights at[0..n) to sum[0..n). */
++    private static void octave(
++        final short[] q, final byte[] r, final double x, final double z, final int[] grid, final double[] fraction, final double[] smooth,
++        final int[] at, final int n, final double amplitude, final double value, final double[] sum
++    ) {
++        final int gx = floor(x);
++        final int gz = floor(z);
++        final double fx = x - gx;
++        final double fz = z - gz;
++        final double fx1 = fx - 1.0;
++        final double fz1 = fz - 1.0;
++        final double sx = smooth(fx);
++        final double sz = smooth(fz);
++        final int a = q[gx & 255];
++        final int a0 = a & 255;
++        final int a1 = a >> 8 & 255;
++        for (int k = 0; k < n; ++k) {
++            final int i = at[k];
++            final int gy = grid[i];
++            final double fy = fraction[i];
++            final double fy1 = fy - 1.0;
++            final double sy = smooth[i];
++            final int c0 = q[a0 + gy & 255];
++            final int c1 = q[a1 + gy & 255];
++            final int h0 = (r[c0 + gz & 255] & 255) << 1;
++            final int h2 = (r[(c0 >> 8) + gz & 255] & 255) << 1;
++            final int h1 = (r[c1 + gz & 255] & 255) << 1;
++            final int h3 = (r[(c1 >> 8) + gz & 255] & 255) << 1;
++            final double d0 = PX[h0] * fx + PY[h0] * fy + PZ[h0] * fz;
++            final double d1 = PX[h1] * fx1 + PY[h1] * fy + PZ[h1] * fz;
++            final double d2 = PX[h2] * fx + PY[h2] * fy1 + PZ[h2] * fz;
++            final double d3 = PX[h3] * fx1 + PY[h3] * fy1 + PZ[h3] * fz;
++            final double d4 = PX[h0 + 1] * fx + PY[h0 + 1] * fy + PZ[h0 + 1] * fz1;
++            final double d5 = PX[h1 + 1] * fx1 + PY[h1 + 1] * fy + PZ[h1 + 1] * fz1;
++            final double d6 = PX[h2 + 1] * fx + PY[h2 + 1] * fy1 + PZ[h2 + 1] * fz1;
++            final double d7 = PX[h3 + 1] * fx1 + PY[h3 + 1] * fy1 + PZ[h3 + 1] * fz1;
++            final double e0 = d0 + sx * (d1 - d0);
++            final double e1 = d2 + sx * (d3 - d2);
++            final double e2 = d4 + sx * (d5 - d4);
++            final double e3 = d6 + sx * (d7 - d6);
++            final double f0 = e0 + sy * (e1 - e0);
++            final double f1 = e2 + sy * (e3 - e2);
++            sum[k] += amplitude * (f0 + sz * (f1 - f0)) * value;
++        }
++    }
++
++    /** The same for octaves of low frequency, where several heights lie in one cell of the grid: its gradients are looked up once. */
++    private static void octaveKept(
++        final short[] q, final byte[] r, final double x, final double z, final int[] grid, final double[] fraction, final double[] smooth,
++        final int[] at, final int n, final double amplitude, final double value, final double[] sum
++    ) {
++        final int gx = floor(x);
++        final int gz = floor(z);
++        final double fx = x - gx;
++        final double fz = z - gz;
++        final double fx1 = fx - 1.0;
++        final double fz1 = fz - 1.0;
++        final double sx = smooth(fx);
++        final double sz = smooth(fz);
++        final int a = q[gx & 255];
++        final int a0 = a & 255;
++        final int a1 = a >> 8 & 255;
++        int last = Integer.MIN_VALUE;
++        double x0 = 0, x1 = 0, x2 = 0, x3 = 0, x4 = 0, x5 = 0, x6 = 0, x7 = 0;
++        double y0 = 0, y1 = 0, y2 = 0, y3 = 0, y4 = 0, y5 = 0, y6 = 0, y7 = 0;
++        double z0 = 0, z1 = 0, z2 = 0, z3 = 0, z4 = 0, z5 = 0, z6 = 0, z7 = 0;
++        for (int k = 0; k < n; ++k) {
++            final int i = at[k];
++            final int gy = grid[i];
++            if (gy != last) {
++                last = gy;
++                final int c0 = q[a0 + gy & 255];
++                final int c1 = q[a1 + gy & 255];
++                final int h0 = (r[c0 + gz & 255] & 255) << 1;
++                final int h2 = (r[(c0 >> 8) + gz & 255] & 255) << 1;
++                final int h1 = (r[c1 + gz & 255] & 255) << 1;
++                final int h3 = (r[(c1 >> 8) + gz & 255] & 255) << 1;
++                x0 = PX[h0] * fx; x1 = PX[h1] * fx1; x2 = PX[h2] * fx; x3 = PX[h3] * fx1;
++                x4 = PX[h0 + 1] * fx; x5 = PX[h1 + 1] * fx1; x6 = PX[h2 + 1] * fx; x7 = PX[h3 + 1] * fx1;
++                y0 = PY[h0]; y1 = PY[h1]; y2 = PY[h2]; y3 = PY[h3];
++                y4 = PY[h0 + 1]; y5 = PY[h1 + 1]; y6 = PY[h2 + 1]; y7 = PY[h3 + 1];
++                z0 = PZ[h0] * fz; z1 = PZ[h1] * fz; z2 = PZ[h2] * fz; z3 = PZ[h3] * fz;
++                z4 = PZ[h0 + 1] * fz1; z5 = PZ[h1 + 1] * fz1; z6 = PZ[h2 + 1] * fz1; z7 = PZ[h3 + 1] * fz1;
++            }
++            final double fy = fraction[i];
++            final double fy1 = fy - 1.0;
++            final double sy = smooth[i];
++            final double d0 = x0 + y0 * fy + z0;
++            final double d1 = x1 + y1 * fy + z1;
++            final double d2 = x2 + y2 * fy1 + z2;
++            final double d3 = x3 + y3 * fy1 + z3;
++            final double d4 = x4 + y4 * fy + z4;
++            final double d5 = x5 + y5 * fy + z5;
++            final double d6 = x6 + y6 * fy1 + z6;
++            final double d7 = x7 + y7 * fy1 + z7;
++            final double e0 = d0 + sx * (d1 - d0);
++            final double e1 = d2 + sx * (d3 - d2);
++            final double e2 = d4 + sx * (d5 - d4);
++            final double e3 = d6 + sx * (d7 - d6);
++            final double f0 = e0 + sy * (e1 - e0);
++            final double f1 = e2 + sy * (e3 - e2);
++            sum[k] += amplitude * (f0 + sz * (f1 - f0)) * value;
++        }
++    }
++
++    private void sum(final int from, final int to, final Heights heights, final double x, final double z, final int[] at, final int n, final double[] sum) {
++        Arrays.fill(sum, 0, n, 0.0);
++        for (int o = from; o < to; ++o) {
++            final double f = this.input[o];
++            final double ox = wrap(x * f) + this.xo[o];
++            final double oz = wrap(z * f) + this.zo[o];
++            if (heights.kept[o]) {
++                octaveKept(this.q[o], this.r[o], ox, oz, heights.grid[o], heights.fraction[o], heights.smooth[o], at, n, this.amplitude[o], this.value[o], sum);
++            } else {
++                octave(this.q[o], this.r[o], ox, oz, heights.grid[o], heights.fraction[o], heights.smooth[o], at, n, this.amplitude[o], this.value[o], sum);
++            }
++        }
++    }
++
++    /** {@link NormalNoise#getValue} at the heights at[0..n) of a column. */
++    public void column(final Heights heights, final double x, final double z, final int[] at, final int n, final double[] out, final double[] second) {
++        this.sum(0, this.first, heights, x, z, at, n, out);
++        this.sum(this.first, this.octaves, heights, x, z, at, n, second);
++        final double factor = this.factor;
++        for (int k = 0; k < n; ++k) {
++            out[k] = (out[k] + second[k]) * factor;
++        }
++    }
++
++    /** {@link BlendedNoise}. */
++    public static final class Blended {
++        private final WeftOctaves main;
++        private final WeftOctaves low;
++        private final WeftOctaves high;
++        private final Heights mainHeights;
++        private final Heights lowHeights;
++        private final Heights highHeights;
++        private final double scale;
++        private final double factor;
++        public final double bound;
++
++        public Blended(final BlendedNoise noise, final int[] blockY) {
++            this.main = blended(noise.weft$main(), 8);
++            this.low = blended(noise.weft$min(), 16);
++            this.high = blended(noise.weft$max(), 16);
++            this.scale = noise.weft$xzMultiplier();
++            this.factor = noise.weft$xzFactor();
++            final double[] y = new double[blockY.length];
++            final double[] yMain = new double[blockY.length];
++            for (int i = 0; i < y.length; ++i) {
++                y[i] = blockY[i] * noise.weft$yMultiplier();
++                yMain[i] = y[i] / noise.weft$yFactor();
++            }
++            final double smear = noise.weft$yMultiplier() * noise.weft$smear();
++            this.mainHeights = this.main.heights(yMain, smear / noise.weft$yFactor());
++            this.lowHeights = this.low.heights(y, smear);
++            this.highHeights = this.high.heights(y, smear);
++            this.bound = Math.max(this.low.bound, this.high.bound) / 512.0 / 128.0 * (1.0 + 1.0E-9);
++        }
++
++        public void column(final int blockX, final int blockZ, final int[] at, final int n, final double[] out, final double[] t1, final double[] t2, final double[] t3, final int[] some, final int[] where) {
++            final double x = blockX * this.scale;
++            final double z = blockZ * this.scale;
++            this.main.sum(0, this.main.octaves, this.mainHeights, x / this.factor, z / this.factor, at, n, t1);
++            int count = 0;
++            for (int k = 0; k < n; ++k) {
++                final double v = t1[k] = (t1[k] / 10.0 + 1.0) / 2.0;
++                t2[k] = 0.0;
++                t3[k] = 0.0;
++                if (!(v >= 1.0)) {
++                    some[count] = at[k];
++                    where[count++] = k;
++                }
++            }
++            if (count > 0) {
++                this.low.sum(0, this.low.octaves, this.lowHeights, x, z, some, count, out);
++                for (int k = 0; k < count; ++k) {
++                    t2[where[k]] = out[k];
++                }
++            }
++            count = 0;
++            for (int k = 0; k < n; ++k) {
++                if (!(t1[k] <= 0.0)) {
++                    some[count] = at[k];
++                    where[count++] = k;
++                }
++            }
++            if (count > 0) {
++                this.high.sum(0, this.high.octaves, this.highHeights, x, z, some, count, out);
++                for (int k = 0; k < count; ++k) {
++                    t3[where[k]] = out[k];
++                }
++            }
++            for (int k = 0; k < n; ++k) {
++                final double v = t1[k];
++                final double a = t2[k] / 512.0;
++                final double b = t3[k] / 512.0;
++                out[k] = (v < 0.0 ? a : v > 1.0 ? b : a + v * (b - a)) / 128.0;
++            }
++        }
++    }
++}

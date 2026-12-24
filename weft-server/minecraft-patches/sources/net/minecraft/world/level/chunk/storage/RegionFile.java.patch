@@ -1,0 +1,14 @@
+--- a/net/minecraft/world/level/chunk/storage/RegionFile.java
++++ b/net/minecraft/world/level/chunk/storage/RegionFile.java
+@@ -401,7 +_,10 @@
+         final RegionFile.ChunkBuffer buffer = ((RegionFile)(Object)this).new ChunkBuffer(pos);
+         ((ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkSystemChunkBuffer)buffer).moonrise$setWriteOnClose(false);
+ 
+-        final DataOutputStream out = new DataOutputStream(this.version.wrap(buffer));
++        // Weft start - pack chunks with libdeflate
++        final java.io.OutputStream weftPack = this.version == RegionFileVersion.VERSION_DEFLATE ? weft.world.SavePack.open(buffer) : null;
++        final DataOutputStream out = weftPack != null ? weft.world.SavePack.stream(weftPack) : new DataOutputStream(this.version.wrap(buffer));
++        // Weft end - pack chunks with libdeflate
+ 
+         return new ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController.WriteData(
+             data, ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController.WriteData.WriteResult.WRITE,

@@ -1,0 +1,106 @@
+--- /dev/null
++++ b/net/minecraft/world/level/levelgen/WeftFlat.java
+@@ -1,0 +_,103 @@
++package net.minecraft.world.level.levelgen;
++
++import net.minecraft.util.CubicSpline;
++
++/** Proves that a density function does not look at the height. */
++public final class WeftFlat {
++    private WeftFlat() {
++    }
++
++    /** Whether the function has one value per column for the columns of this chunk (positions in units of 4 blocks). */
++    public static boolean of(final DensityFunction f, final int quartX, final int quartZ) {
++        if (f instanceof final NoiseChunk.FlatCache cache) {
++            return cache.weft$covers(quartX, quartZ) && cache.weft$covers(quartX + 3, quartZ + 3); // filled once, at height 0
++        }
++        // Weft start - noise step
++        if (f instanceof final weft.worldgen.ColumnValues values) {
++            return values.covers(quartX, quartZ);
++        }
++        // Weft end - noise step
++        if (f instanceof final NoiseChunk.Cache2D cache) {
++            return of(cache.wrapped(), quartX, quartZ);
++        }
++        if (f instanceof DensityFunctions.Constant || f instanceof DensityFunctions.ShiftA || f instanceof DensityFunctions.ShiftB
++            || f == DensityFunctions.BlendAlpha.INSTANCE || f == DensityFunctions.BlendOffset.INSTANCE) {
++            return true;
++        }
++        if (f instanceof final DensityFunctions.ShiftedNoise noise) {
++            // -64 * 0.0 is -0.0, which a sum with anything but -0.0 forgets
++            return noise.yScale() == 0.0 && noise.shiftY() instanceof final DensityFunctions.Constant shift && !(shift.value() == 0.0 && 1.0 / shift.value() < 0.0)
++                && of(noise.shiftX(), quartX, quartZ) && of(noise.shiftZ(), quartX, quartZ);
++        }
++        if (f instanceof final DensityFunctions.MulOrAdd op) {
++            return of(op.input(), quartX, quartZ);
++        }
++        if (f instanceof final DensityFunctions.Ap2 op) {
++            return of(op.argument1(), quartX, quartZ) && of(op.argument2(), quartX, quartZ);
++        }
++        if (f instanceof final DensityFunctions.Mapped mapped) {
++            return of(mapped.input(), quartX, quartZ);
++        }
++        if (f instanceof final DensityFunctions.Clamp clamp) {
++            return of(clamp.input(), quartX, quartZ);
++        }
++        if (f instanceof final DensityFunctions.HolderHolder holder) {
++            return of(holder.function().value(), quartX, quartZ);
++        }
++        if (f instanceof final DensityFunctions.Spline spline) {
++            return spline(spline.spline(), quartX, quartZ);
++        }
++        return false;
++    }
++
++    private static boolean spline(final CubicSpline<DensityFunctions.Spline.Point, DensityFunctions.Spline.Coordinate> spline, final int quartX, final int quartZ) {
++        if (spline instanceof CubicSpline.Constant) {
++            return true;
++        }
++        if (!(spline instanceof final CubicSpline.Multipoint<DensityFunctions.Spline.Point, DensityFunctions.Spline.Coordinate> points)
++            || !of(points.coordinate().function().value(), quartX, quartZ)) {
++            return false;
++        }
++        for (final CubicSpline<DensityFunctions.Spline.Point, DensityFunctions.Spline.Coordinate> value : points.values()) {
++            if (!spline(value, quartX, quartZ)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    /**
++     * Fills in the function for a chunk's columns (x << 2 | z) and heights, if it is the sum of a function of the height and one of the column.
++     *
++     * @return false if it is something else; nothing is filled in then
++     */
++    public static boolean sum(final DensityFunction f, final int quartX, final int quartZ, final int minQuartY, final double[] ofHeight, final double[] ofColumn) {
++        final DensityFunction height;
++        final DensityFunction column;
++        if (of(f, quartX, quartZ)) {
++            height = null;
++            column = f;
++        } else if (f instanceof final DensityFunctions.Ap2 op && op.type() == DensityFunctions.TwoArgumentSimpleFunction.Type.ADD) {
++            // the sum of two numbers does not depend on their order
++            if (op.argument1() instanceof DensityFunctions.YClampedGradient && of(op.argument2(), quartX, quartZ)) {
++                height = op.argument1();
++                column = op.argument2();
++            } else if (op.argument2() instanceof DensityFunctions.YClampedGradient && of(op.argument1(), quartX, quartZ)) {
++                height = op.argument2();
++                column = op.argument1();
++            } else {
++                return false;
++            }
++        } else {
++            return false;
++        }
++        for (int i = 0; i < 16; ++i) {
++            ofColumn[i] = column.compute(new DensityFunction.SinglePointContext(quartX + (i >> 2) << 2, 0, quartZ + (i & 3) << 2));
++        }
++        for (int i = 0; i < ofHeight.length; ++i) {
++            // adding -0.0 changes nothing
++            ofHeight[i] = height == null ? -0.0 : height.compute(new DensityFunction.SinglePointContext(quartX << 2, minQuartY + i << 2, quartZ << 2));
++        }
++        return true;
++    }
++}

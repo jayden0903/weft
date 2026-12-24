@@ -20,7 +20,7 @@
          return this.cursors;
      }
  
-@@ -150,6 +_,7 @@
+@@ -150,11 +_,27 @@
              }
              // CraftBukkit end
              this.cursors.add(cursor);
@@ -28,3 +28,23 @@
          }
      }
  
+     public void updateCursors(LevelAccessor level, BlockPos pos, RandomSource random, boolean shouldConvertBlocks) {
+         if (!this.cursors.isEmpty()) {
++            // Weft start - faces of veins and lichen: while a chunk is built nobody hears the events and no cursors are put together
++            if (this.isWorldGeneration() && level instanceof net.minecraft.server.level.WorldGenRegion && weft.worldgen.Faces.SWITCH.on()) {
++                final List<SculkSpreader.ChargeCursor> left = new ArrayList<>(this.cursors.size());
++                for (final SculkSpreader.ChargeCursor cursor : this.cursors) {
++                    if (!cursor.isPosUnreasonable(pos)) {
++                        cursor.update(level, pos, random, this, shouldConvertBlocks);
++                        if (cursor.charge > 0) {
++                            left.add(cursor);
++                        }
++                    }
++                }
++                this.cursors = left;
++                return;
++            }
++            // Weft end - faces of veins and lichen
+             List<SculkSpreader.ChargeCursor> list = new ArrayList<>();
+             Map<BlockPos, SculkSpreader.ChargeCursor> map = new HashMap<>();
+             Object2IntMap<BlockPos> map1 = new Object2IntOpenHashMap<>();

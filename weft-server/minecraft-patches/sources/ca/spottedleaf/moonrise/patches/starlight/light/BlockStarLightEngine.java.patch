@@ -1,0 +1,62 @@
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
+@@ -235,6 +_,48 @@
+         return sources;
+     }
+ 
++    // Weft start - light of new chunks
++    private final weft.worldgen.NewLight.Sources weft$sources = new weft.worldgen.NewLight.Sources();
++
++    /** Sets the levels of all sources, and queues those that have a way to go. */
++    private void weft$addSources(final ChunkAccess chunk) {
++        final weft.worldgen.NewLight.Sources sources = this.weft$sources;
++        sources.find(chunk.getSections());
++        final int offX = chunk.getPos().x << 4;
++        final int offZ = chunk.getPos().z << 4;
++        for (int i = 0; i < sources.size; ++i) {
++            final int source = sources.found[i];
++            final int x = offX | source & 15;
++            final int z = offZ | source >>> 4 & 15;
++            final int y = (this.minSection << 4) + (source >>> 8 & 0xFFF);
++            final int level = source >>> 20 & this.emittedLightMask & 0xF;
++            if (level <= this.getLightLevel(x, y, z)) {
++                continue;
++            }
++            this.setLightLevel(x, y, z, level);
++            if (source >>> 25 != 0) {
++                this.appendToIncreaseQueue(
++                    ((x + (z << 6) + (y << (6 + 6)) + this.coordinateOffset) & ((1L << (6 + 6 + 16)) - 1))
++                        | (level & 0xFL) << (6 + 6 + 16)
++                        | (long)(source >>> 25) << (6 + 6 + 16 + 4)
++                        | ((source & 1 << 24) != 0 ? FLAG_HAS_SIDED_TRANSPARENT_BLOCKS : 0)
++                );
++            }
++        }
++        if (weft.Weft.VERIFY) {
++            for (int i = 0; i < sources.size; ++i) {
++                final int source = sources.found[i];
++                final int x = offX | source & 15;
++                final int z = offZ | source >>> 4 & 15;
++                final int y = (this.minSection << 4) + (source >>> 8 & 0xFFF);
++                for (final AxisDirection left : OLD_CHECK_DIRECTIONS[~(source >>> 25) & 63]) {
++                    weft.Verify.check("gen.light sources", this.getLightLevel(x + left.x, y + left.y, z + left.z) >= (source >>> 20 & 0xF) - 1, () -> x + " " + y + " " + z + " " + left);
++                }
++            }
++        }
++    }
++    // Weft end - light of new chunks
++
+     @Override
+     public void lightChunk(final LightChunkGetter lightAccess, final ChunkAccess chunk, final boolean needsEdgeChecks) {
+         // setup sources
+@@ -242,7 +_,9 @@
+         final PlatformHooks platformHooks = PlatformHooks.get();
+ 
+         final int emittedMask = this.emittedLightMask;
+-        final List<BlockPos> positions = this.getSources(lightAccess, chunk);
++        final boolean weft$known = weft.worldgen.NewLight.SWITCH.on(); // Weft - light of new chunks
++        if (weft$known) this.weft$addSources(chunk); // Weft - light of new chunks
++        final List<BlockPos> positions = weft$known ? List.of() : this.getSources(lightAccess, chunk); // Weft - light of new chunks
+         for (int i = 0, len = positions.size(); i < len; ++i) {
+             final BlockPos pos = positions.get(i);
+             final BlockState blockState = this.getBlockState(pos.getX(), pos.getY(), pos.getZ());

@@ -1,0 +1,47 @@
+--- a/net/minecraft/world/level/chunk/ProtoChunk.java
++++ b/net/minecraft/world/level/chunk/ProtoChunk.java
+@@ -125,6 +_,13 @@
+         }
+     }
+ 
++    // Weft start - heightmaps of the status remembered
++    private static final weft.Switch WEFT_SWITCH = weft.Switch.of("gen.maps", true);
++    @Nullable
++    private Heightmap[] weft$maps;
++    private ChunkStatus weft$mapsOf;
++    // Weft end - heightmaps of the status remembered
++
+     @Nullable
+     @Override
+     public BlockState setBlockState(BlockPos pos, BlockState state, boolean isMoving) {
+@@ -156,6 +_,16 @@
+                     }
+                 }
+ 
++                // Weft start - heightmaps of the status remembered
++                final ChunkStatus weft$status = this.getPersistedStatus();
++                final Heightmap[] weft$maps = this.weft$maps;
++                if (weft$maps != null && this.weft$mapsOf == weft$status) {
++                    for (final Heightmap map : weft$maps) {
++                        map.update(relativeBlockPosX, y, relativeBlockPosZ, state);
++                    }
++                    return blockState;
++                }
++                // Weft end - heightmaps of the status remembered
+                 EnumSet<Heightmap.Types> set = this.getPersistedStatus().heightmapsAfter();
+                 EnumSet<Heightmap.Types> set1 = null;
+ 
+@@ -177,6 +_,13 @@
+                 for (Heightmap.Types typesx : set) {
+                     this.heightmaps.get(typesx).update(relativeBlockPosX, y, relativeBlockPosZ, state);
+                 }
++                // Weft start - heightmaps of the status remembered: a map is never replaced by another one
++                if (WEFT_SWITCH.on()) {
++                    this.weft$maps = null; // never the maps of one status with the name of another
++                    this.weft$mapsOf = weft$status;
++                    this.weft$maps = set.stream().map(this.heightmaps::get).toArray(Heightmap[]::new);
++                }
++                // Weft end - heightmaps of the status remembered
+ 
+                 return blockState;
+             }

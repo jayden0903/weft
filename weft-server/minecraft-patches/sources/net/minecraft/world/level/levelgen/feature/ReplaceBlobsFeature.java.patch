@@ -1,0 +1,14 @@
+--- a/net/minecraft/world/level/levelgen/feature/ReplaceBlobsFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/ReplaceBlobsFeature.java
+@@ -33,6 +_,11 @@
+             int i2 = replaceSphereConfiguration.radius().sample(randomSource);
+             int max = Math.max(i, Math.max(i1, i2));
+             boolean flag = false;
++            // Weft start - blobs by rows
++            if (weft.worldgen.Blobs.SWITCH.on() && worldGenLevel instanceof net.minecraft.server.level.WorldGenRegion weft$region && weft.worldgen.Blobs.fits(weft$region, blockPos, i, i2, block)) {
++                return weft.worldgen.Blobs.replace(weft$region, blockPos, i, i1, i2, block, replaceSphereConfiguration.replaceState);
++            }
++            // Weft end - blobs by rows
+ 
+             for (BlockPos blockPos1 : BlockPos.withinManhattan(blockPos, i, i1, i2)) {
+                 if (blockPos1.distManhattan(blockPos) > max) {

@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/level/levelgen/placement/InSquarePlacement.java
++++ b/net/minecraft/world/level/levelgen/placement/InSquarePlacement.java
+@@ -20,6 +_,19 @@
+         return Stream.of(new BlockPos(i, pos.getY(), i1));
+     }
+ 
++    // Weft start - feature positions without streams
++    @Override
++    public void weft$positions(weft.worldgen.Positions positions, int next, BlockPos pos) {
++        if (this.getClass() != InSquarePlacement.class) {
++            super.weft$positions(positions, next, pos);
++            return;
++        }
++        final int x = positions.random.nextInt(16) + pos.getX();
++        final int z = positions.random.nextInt(16) + pos.getZ();
++        positions.next(next, new BlockPos(x, pos.getY(), z));
++    }
++    // Weft end - feature positions without streams
++
+     @Override
+     public PlacementModifierType<?> type() {
+         return PlacementModifierType.IN_SQUARE;

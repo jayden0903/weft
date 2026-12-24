@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 public final class AbTest {
 
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final boolean HAND = Boolean.getBoolean("weft.ab.hand"); // a test plugin sets the side
     /** Ticks after each change of sides that do not count. More for a switch that throws away what it has built, like {@code areas}. */
     private static final int SKIPPED = Integer.getInteger("weft.ab.skip", 2);
     private static final int BLOCK = SKIPPED + 20;
@@ -31,7 +32,7 @@ public final class AbTest {
     }
 
     static void startTick() {
-        if (tick != 0) {
+        if (HAND || tick != 0) {
             return;
         }
         if ((block & 1) == 0) {
@@ -41,6 +42,9 @@ public final class AbTest {
     }
 
     static void endTick(final long[] phases) {
+        if (HAND) {
+            return;
+        }
         if (tick >= SKIPPED) {
             for (int i = 0; i < SUMS.length; ++i) {
                 SUMS[i] += phases[i];

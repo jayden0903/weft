@@ -1,0 +1,23 @@
+--- a/net/minecraft/world/level/levelgen/synth/NormalNoise.java
++++ b/net/minecraft/world/level/levelgen/synth/NormalNoise.java
+@@ -64,6 +_,20 @@
+         this.maxValue = (this.first.maxValue() + this.second.maxValue()) * this.valueFactor;
+     }
+ 
++    // Weft start - noise by cells
++    PerlinNoise weft$first() {
++        return this.first;
++    }
++
++    PerlinNoise weft$second() {
++        return this.second;
++    }
++
++    double weft$valueFactor() {
++        return this.valueFactor;
++    }
++    // Weft end - noise by cells
++
+     public double maxValue() {
+         return this.maxValue;
+     }

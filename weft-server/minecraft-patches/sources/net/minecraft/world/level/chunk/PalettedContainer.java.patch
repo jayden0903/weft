@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/chunk/PalettedContainer.java
 +++ b/net/minecraft/world/level/chunk/PalettedContainer.java
-@@ -102,6 +_,58 @@
+@@ -102,6 +_,64 @@
      }
      // Paper end - optimise palette reads
  
@@ -33,6 +33,12 @@
 +            this.weft$verify();
 +        }
 +        return data;
++    }
++
++    /** After somebody wrote to the storage without this class, on the one thread that has the section. */
++    public final void weft$writtenDirectly() {
++        final PalettedContainer.Data<T> data = this.data;
++        data.weft$masksUntil = weft.ai.StateFacts.stateGeneration(); // no writes left until the next scan
 +    }
 +
 +    private synchronized PalettedContainer.Data<T> weft$scan() {
@@ -68,7 +74,7 @@
          this.data = data1;
          // Paper start - Anti-Xray
          this.addPresetValues();
-@@ -226,8 +_,13 @@
+@@ -226,10 +_,118 @@
          // Paper start - optimise palette reads
          final int paletteIdx = this.data.palette.idFor(state);
          final PalettedContainer.Data<T> data = this.data;
@@ -82,7 +88,112 @@
 +        // Weft end - surroundings
          // Paper end - optimise palette reads
      }
++
++    // Weft start - noise step
++    private static final java.lang.invoke.VarHandle WEFT_EIGHT = java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
++
++    /**
++     * Replaces everything at once. The palette gets its entries in the given order, as if the blocks had been set one after the other.
++     *
++     * @param cells one number per block from the given index on, in the order of the storage
++     * @param states what the numbers stand for, at most 16
++     * @param first the number that is not in the order: what the container holds now
++     * @param order the other numbers in the order in which they appear, 4 bits each
++     * @param firsts how many blocks have the first number
++     */
++    public final synchronized void weft$fill(final byte[] cells, final int from, final T[] states, final int first, final long order, final int count, final int firsts, final int cellWidth, final int cellHeight) {
++        if (count == 0) {
++            return;
++        }
++        int entries = 1 + count;
++        int width = 4;
++        if (this.presetValues != null) { // Anti-Xray, as in onResize for the first new state
++            final List<T> presets = Arrays.asList(this.presetValues);
++            final int duplicates = (presets.contains(states[(int)order & 15]) ? 1 : 0) + (presets.contains(states[first]) ? 1 : 0);
++            width = Mth.ceillog2((1 << this.strategy.calculateBitsForSerialization(this.registry, 2)) + presets.size() - duplicates);
++            entries += presets.size();
++        }
++        if (!(this.data.palette instanceof SingleValuePalette) || this.data.palette.valueFor(0) != states[first] || width < 4 || width <= 8 && entries > 1 << width) {
++            this.weft$fillSlowly(cells, from, states, first, cellWidth, cellHeight);
++            return;
++        }
++        // what onResize does, without a copy of the blocks, which are all replaced
++        final PalettedContainer.Data<T> fresh = this.createOrReuseData(null, width);
++        final int[] ids = new int[16];
++        ids[first] = fresh.palette.idFor(states[first]);
++        if (this.presetValues != null && fresh.configuration().factory() != PalettedContainer.Strategy.GLOBAL_PALETTE_FACTORY) {
++            for (final T preset : this.presetValues) {
++                fresh.palette.idFor(preset);
++            }
++        }
++        for (int i = 0; i < count; ++i) {
++            final int state = (int)(order >>> i * 4) & 15;
++            ids[state] = fresh.palette.idFor(states[state]);
++        }
++        this.updateData(fresh); // Weft - palette order - other threads never see the data without its palette
++        this.data = fresh;
++        final PalettedContainer.Data<T> data = this.data;
++        data.weft$masksUntil = weft.ai.StateFacts.stateGeneration(); // Weft - cell masks - no longer valid
++        final BitStorage storage = data.storage;
++        final long[] raw = storage.getRaw();
++        if (storage.getBits() != 4) {
++            final int bits = storage.getBits();
++            final int perLong = 64 / bits;
++            for (int word = 0, i = 0; i < 4096; ++word) {
++                long packed = 0L;
++                for (int j = 0; j < perLong && i < 4096; ++j, ++i) {
++                    packed |= (long)ids[cells[from + i]] << j * bits;
++                }
++                raw[word] = packed;
++            }
++            return;
++        }
++        if (count == 1 && firsts == 0) {
++            Arrays.fill(raw, ids[(int)order & 15] * 0x1111111111111111L);
++            return;
++        }
++        long last = -1L; // no number is that large
++        long packed = 0L;
++        for (int i = 0; i < raw.length; ++i) {
++            long word = 0L;
++            for (int half = 0; half < 2; ++half) {
++                final long eight = (long)WEFT_EIGHT.get(cells, from + i * 16 + half * 8);
++                if (eight != last) {
++                    last = eight;
++                    packed = 0L;
++                    for (int j = 0; j < 8; ++j) {
++                        packed |= (long)ids[(int)(eight >>> j * 8) & 15] << j * 4;
++                    }
++                }
++                word |= packed << half * 32;
++            }
++            raw[i] = word;
++        }
++    }
++
++    /** Block by block in the order of the original, because the palette can grow in between. */
++    private void weft$fillSlowly(final byte[] cells, final int from, final T[] states, final int first, final int cellWidth, final int cellHeight) {
++        for (int cellX = 0; cellX < 16; cellX += cellWidth) {
++            for (int cellZ = 0; cellZ < 16; cellZ += cellWidth) {
++                for (int cellY = 16 - cellHeight; cellY >= 0; cellY -= cellHeight) {
++                    for (int y = cellY + cellHeight - 1; y >= cellY; --y) {
++                        for (int x = cellX; x < cellX + cellWidth; ++x) {
++                            for (int z = cellZ; z < cellZ + cellWidth; ++z) {
++                                final int state = cells[from + (y << 8 | z << 4 | x)];
++                                if (state != first) {
++                                    this.getAndSet(y << 8 | z << 4 | x, states[state]);
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
++    // Weft end - noise step
  
+     public synchronized void set(int x, int y, int z, T state) { // Paper - synchronize
+         this.acquire();
 @@ -243,7 +_,10 @@
  
      private void set(int index, T state) {
@@ -94,7 +205,61 @@
      }
  
      @Override
-@@ -271,7 +_,7 @@
+@@ -266,12 +_,61 @@
+         set.forEach(id -> consumer.accept(palette.valueFor(id)));
+     }
+ 
++    // Weft start - rows of ore
++    /** Whether an entity remembers the blocks here. */
++    final boolean weft$isWatched() {
++        return this.weft$section != 0;
++    }
++
++    /** {@link #getAndSetUnchecked} for a value whose id is known, if nobody watches. */
++    public final void weft$setId(final int index, final int id, final T value) {
++        final PalettedContainer.Data<T> data = this.data;
++        data.weft$beforeWrite(index, value);
++        data.storage.set(index, id);
++    }
++    // Weft end - rows of ore
++
++    // Weft start - lists of features kept per set of biomes
++    /** Every value that is used, once: what {@link #getAll} does, without a set of ids. */
++    public final void weft$each(final Consumer<T> consumer) {
++        if (this.getClass() != PalettedContainer.class) {
++            this.getAll(consumer);
++            return;
++        }
++        final PalettedContainer.Data<T> data = this.data;
++        final BitStorage storage = data.storage;
++        final int bits = storage.getBits();
++        if (bits == 0) {
++            consumer.accept(data.palette.valueFor(0));
++            return;
++        }
++        if (bits > 6) {
++            this.getAll(consumer);
++            return;
++        }
++        long ids = 0L;
++        final int perWord = 64 / bits;
++        final long mask = (1L << bits) - 1L;
++        int left = storage.getSize();
++        for (long word : storage.getRaw()) {
++            for (int i = Math.min(perWord, left); i > 0; --i) {
++                ids |= 1L << (word & mask);
++                word >>>= bits;
++            }
++            left -= perWord;
++        }
++        for (; ids != 0L; ids &= ids - 1L) {
++            consumer.accept(data.palette.valueFor(Long.numberOfTrailingZeros(ids)));
++        }
++    }
++    // Weft end - lists of features kept per set of biomes
++
+     public synchronized void read(FriendlyByteBuf buffer) { // Paper - synchronize
+         this.acquire();
  
          try {
              int _byte = buffer.readByte();
@@ -103,11 +268,62 @@
              data.palette.read(buffer);
              buffer.readLongArray(data.storage.getRaw());
              this.data = data;
-@@ -464,6 +_,47 @@
-             this.moonrise$palette = palette;
+@@ -340,6 +_,37 @@
+         return DataResult.success(new PalettedContainer<>(registry, strategy, configuration, bitStorage, list, defaultValue, presetValues)); // Paper - Anti-Xray - Add preset values
+     }
+ 
++    // Weft start - sections saved without codecs
++    /** What {@link #pack} finds out. The list of values stays empty if this has to be asked for instead; without a storage there is only one value. */
++    public final synchronized long @org.jetbrains.annotations.Nullable [] weft$pack(final List<T> entries, final PalettedContainer.Strategy strategy) {
++        this.acquire();
++        try {
++            final BitStorage storage = this.data.storage;
++            final Palette<T> palette = this.data.palette;
++            final int bits = storage.getBits();
++            if (bits == 0) {
++                entries.add(palette.valueFor(0));
++                return null;
++            }
++            if (bits > 8) {
++                return null;
++            }
++            final long[] words = storage.getRaw();
++            final int[] order = new int[1 << bits];
++            final int[] ids = weft.world.SaveSections.order(words, bits, strategy.size(), palette.getSize(), order);
++            boolean same = true;
++            for (int i = 0; i < order.length && ids[order[i]] == i + 1; ++i) {
++                entries.add(palette.valueFor(order[i]));
++                same &= order[i] == i;
++            }
++            final int newBits = strategy.calculateBitsForSerialization(this.registry, entries.size());
++            return newBits == 0 ? null : same && newBits == bits ? words.clone() : weft.world.SaveSections.renumber(words, bits, strategy.size(), ids, newBits);
++        } finally {
++            this.release();
++        }
++    }
++    // Weft end - sections saved without codecs
++
+     @Override
+     public synchronized PalettedContainerRO.PackedData<T> pack(IdMap<T> registry, PalettedContainer.Strategy strategy) { // Paper - synchronize
+         this.acquire();
+@@ -403,6 +_,13 @@
+         return new PalettedContainer<>(this.registry, this.data.palette.valueFor(0), this.strategy, this.presetValues); // Paper - Anti-Xray - Add preset values
+     }
+ 
++    // Weft start - biome columns
++    /** A new container of the same kind with one value everywhere. */
++    final PalettedContainer<T> weft$filled(final T value) {
++        return new PalettedContainer<>(this.registry, value, this.strategy, this.presetValues);
++    }
++    // Weft end - biome columns
++
+     @Override
+     public void count(PalettedContainer.CountConsumer<T> countConsumer) {
+         if (this.data.palette.getSize() == 1) {
+@@ -465,7 +_,72 @@
          }
          // Paper end - optimise palette reads
-+
+ 
 +        // Weft start - cell masks
 +        // Written by whoever may write to the storage. Other threads can read them, but see a write that runs at the same time late.
 +        private long weft$fluidCells;
@@ -148,6 +364,32 @@
 +            this.weft$masksUntil = other.weft$masksUntil;
 +        }
 +        // Weft end - cell masks
- 
++
          public void copyFrom(Palette<T> palette, BitStorage bitStorage) {
++            // Weft start - a palette asked once per value
++            if (weft.worldgen.GenPipe.RESIZE.on() && palette.getSize() <= 256) {
++                final int size = bitStorage.getSize();
++                final int[] ids = new int[palette.getSize()]; // the new id + 1; in the order of the original, so the new palette has the same order
++                if (bitStorage.getBits() == 0) {
++                    final int id = this.palette.idFor(palette.valueFor(0));
++                    if (id != 0) {
++                        for (int i = 0; i < size; i++) {
++                            this.storage.set(i, id);
++                        }
++                    }
++                    return;
++                }
++                for (int i = 0; i < size; i++) {
++                    final int old = bitStorage.get(i);
++                    int id = ids[old];
++                    if (id == 0) {
++                        ids[old] = id = this.palette.idFor(palette.valueFor(old)) + 1;
++                    }
++                    this.storage.set(i, id - 1);
++                }
++                return;
++            }
++            // Weft end - a palette asked once per value
              for (int i = 0; i < bitStorage.getSize(); i++) {
+                 T object = palette.valueFor(bitStorage.get(i));
+                 this.storage.set(i, this.palette.idFor(object));

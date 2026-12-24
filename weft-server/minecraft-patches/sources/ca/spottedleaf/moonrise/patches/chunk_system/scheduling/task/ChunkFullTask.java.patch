@@ -1,0 +1,10 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkFullTask.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkFullTask.java
+@@ -111,6 +_,7 @@
+             throw new IllegalStateException("Cannot double call schedule()");
+         }
+         this.convertToFullTask.queue();
++        this.scheduler.weft$wakeMain(); // Weft - do not wait for the next tick
+     }
+ 
+     @Override

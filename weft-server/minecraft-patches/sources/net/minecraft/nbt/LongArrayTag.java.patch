@@ -1,0 +1,10 @@
+--- a/net/minecraft/nbt/LongArrayTag.java
++++ b/net/minecraft/nbt/LongArrayTag.java
+@@ -77,6 +_,7 @@
+     @Override
+     public void write(DataOutput output) throws IOException {
+         output.writeInt(this.data.length);
++        if (output instanceof NbtIo.StringFallbackDataOutput fallback && fallback.weft$parent instanceof weft.world.SavePack.Collector collector) { collector.writeLongs(this.data); return; } // Weft - sections saved without codecs
+ 
+         for (long l : this.data) {
+             output.writeLong(l);

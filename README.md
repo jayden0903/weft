@@ -153,6 +153,13 @@ java -Xms4G -Xmx4G -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=weft.jsa -
 - 시작 명령에 `-javaagent`(예: authlib-injector), `-agentlib`, `-agentpath`가 있으면 이 옵션을 넣지 마세요. `weft.jsa`가 없을 때 자바가 `Error occurred during CDS dumping`이라고 하고 서버를 켜지 않은 채 끝납니다.
 - `-XX:+VerifySharedSpaces`는 꼭 같이 넣으세요. 디스크에서 파일이 상했을 때 이 옵션이 없으면 서버가 켜지지 않을 수 있습니다.
 
+## 월드 파일 크기
+
+Weft는 청크를 Paper보다 가볍게 압축해서 저장이 빠릅니다. 그 대신 `region` 폴더의 파일이 6~8% 커집니다(데이터팩 세 개로 만든 오버월드, 네더, 엔드에서 잰 값). 형식과 안에 든 내용은 Paper와 같아서 다른 서버와 프로그램도 그대로 읽습니다.
+
+- 시작 명령에 `-Dweft.savepack.level=6`을 넣으면 Paper와 같은 크기로 저장합니다.
+- 이 옵션이 없고 `config/paper-global.yml`의 `misc.compression-level`에 숫자를 적어 두었으면 그 값을 씁니다. Paper에서 이 값은 네트워크 압축에만 쓰입니다.
+
 ## 라이선스
 
 Paper에서 물려받은 GPL-3.0입니다. [LICENSE.md](LICENSE.md)를 보세요.

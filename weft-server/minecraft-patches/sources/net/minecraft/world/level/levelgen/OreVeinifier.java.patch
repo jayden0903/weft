@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/level/levelgen/OreVeinifier.java
++++ b/net/minecraft/world/level/levelgen/OreVeinifier.java
+@@ -56,6 +_,22 @@
+         };
+     }
+ 
++    // Weft start - noise step
++    public static int weft$minY(final boolean copper) {
++        return (copper ? VeinType.COPPER : VeinType.IRON).minY;
++    }
++
++    public static int weft$maxY(final boolean copper) {
++        return (copper ? VeinType.COPPER : VeinType.IRON).maxY;
++    }
++
++    /** The ore, the block of raw metal and the stone around them. */
++    public static BlockState[] weft$states(final boolean copper) {
++        final VeinType type = copper ? VeinType.COPPER : VeinType.IRON;
++        return new BlockState[]{type.ore, type.rawOreBlock, type.filler};
++    }
++    // Weft end - noise step
++
+     protected static enum VeinType {
+         COPPER(Blocks.COPPER_ORE.defaultBlockState(), Blocks.RAW_COPPER_BLOCK.defaultBlockState(), Blocks.GRANITE.defaultBlockState(), 0, 50),
+         IRON(Blocks.DEEPSLATE_IRON_ORE.defaultBlockState(), Blocks.RAW_IRON_BLOCK.defaultBlockState(), Blocks.TUFF.defaultBlockState(), -60, -8);

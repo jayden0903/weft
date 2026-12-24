@@ -1,0 +1,31 @@
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
+@@ -441,6 +_,7 @@
+     }
+ 
+     protected final int[] heightMapGen = new int[32 * 32];
++    private final int[] weft$lit = new int[16 * 16]; // Weft - light of new chunks - per column the lowest block with full light
+ 
+     @Override
+     protected void lightChunk(final LightChunkGetter lightAccess, final ChunkAccess chunk, final boolean needsEdgeChecks) {
+@@ -531,11 +_,20 @@
+             final int minZ = chunkPos.z << 4;
+             final int maxZ = chunkPos.z << 4 | 15;
+             final int startY = highestNonEmptySection << 4 | 15;
++            final int weft$from = this.increaseQueueInitialLength; // Weft - light of new chunks
+             for (int currZ = minZ; currZ <= maxZ; ++currZ) {
+                 for (int currX = minX; currX <= maxX; ++currX) {
++                    this.weft$lit[currX & 15 | (currZ & 15) << 4] = 1 + // Weft - light of new chunks
+                     this.tryPropagateSkylight(world, currX, startY + 1, currZ, false, false);
+                 }
+             }
++            // Weft start - light of new chunks
++            if (weft.worldgen.NewLight.SWITCH.on()) {
++                this.increaseQueueInitialLength = weft.worldgen.NewLight.thin(
++                    this.increaseQueue, weft$from, this.increaseQueueInitialLength, this.weft$lit, this.encodeOffsetX, this.encodeOffsetY, this.encodeOffsetZ
++                );
++            }
++            // Weft end - light of new chunks
+         } // else: apparently the chunk is empty
+ 
+         if (needsEdgeChecks) {

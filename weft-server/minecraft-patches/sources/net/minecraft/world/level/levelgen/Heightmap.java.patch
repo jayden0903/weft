@@ -1,0 +1,174 @@
+--- a/net/minecraft/world/level/levelgen/Heightmap.java
++++ b/net/minecraft/world/level/levelgen/Heightmap.java
+@@ -37,6 +_,7 @@
+ 
+     public static void primeHeightmaps(ChunkAccess chunk, Set<Heightmap.Types> types) {
+         if (!types.isEmpty()) {
++            if (WEFT_SWITCH.on() && weft$prime(chunk, types)) return; // Weft - rows of blocks
+             int size = types.size();
+             ObjectList<Heightmap> list = new ObjectArrayList<>(size);
+             ObjectListIterator<Heightmap> objectListIterator = list.iterator();
+@@ -73,6 +_,128 @@
+         }
+     }
+ 
++    // Weft start - rows of blocks
++    private static final weft.Switch WEFT_SWITCH = weft.Switch.of("gen.heightmaps", true);
++
++    /**
++     * The same as below, 16 blocks at a time from the top: rows of air, and columns whose heights are known, are not looked at block by block.
++     *
++     * <p>The original keeps what a column did not find (the void of the end) in its list. If there is also a block that only some of the types want
++     * (chorus of the neighbour chunk), it gets out of step and writes heights that are too low. Those are part of the world, so that case is left to it.</p>
++     */
++    private static boolean weft$prime(final ChunkAccess chunk, final Set<Heightmap.Types> types) {
++        final net.minecraft.world.level.chunk.LevelChunkSection[] sections = chunk.getSections();
++        for (final net.minecraft.world.level.chunk.LevelChunkSection section : sections) {
++            if (!section.weft$plain) {
++                return false;
++            }
++        }
++        final int n = types.size();
++        final Heightmap[] maps = new Heightmap[n];
++        int count = 0;
++        for (final Heightmap.Types type : types) {
++            maps[count++] = chunk.getOrCreateHeightmapUnprimed(type);
++        }
++        final int[][] missing = new int[n][16]; // per map and z: the columns without a height
++        final int[] any = new int[16];
++        for (final int[] rows : missing) {
++            java.util.Arrays.fill(rows, 0xFFFF);
++        }
++        java.util.Arrays.fill(any, 0xFFFF);
++        final int[][] heights = new int[n][256];
++        final int all = 1 << 30 | (1 << n) - 1;
++        boolean some = false; // a block that is not wanted by all types
++        int left = 16; // rows with columns that miss something
++        final int[] seenBy = new int[16];
++        for (int index = chunk.getHighestFilledSectionIndex(); index >= 0 && left > 0; --index) {
++            final net.minecraft.world.level.chunk.LevelChunkSection section = sections[index];
++            if (section.hasOnlyAir()) {
++                some |= section.states.data.palette().getSize() != 1 || !section.states.data.palette().valueFor(0).is(Blocks.AIR); // cave air counts as a block here
++                continue; // no map wants air
++            }
++            final int bottom = net.minecraft.core.SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(index));
++            final net.minecraft.world.level.chunk.PalettedContainer.Data<BlockState> data = section.states.data;
++            final long[] words = data.storage().getBits() == 4 ? data.storage().getRaw() : null;
++            long air = 0L;
++            if (words != null) {
++                for (int id = Math.min(16, data.palette().getSize()) - 1; id >= 0; --id) {
++                    seenBy[id] = weft$seenBy(maps, data.palette().valueFor(id));
++                    if (seenBy[id] == 0) {
++                        air = id * 0x1111111111111111L;
++                    }
++                }
++                if (seenBy[(int)(air & 15L)] != 0) {
++                    air = -1L; // 16 blocks of the last entry: looked at like others
++                }
++            }
++            for (int y = 15; y >= 0 && left > 0; --y) {
++                for (int z = 0; z < 16; ++z) {
++                    int row = any[z];
++                    if (row == 0) {
++                        continue;
++                    }
++                    final long word = words == null ? 0L : words[y << 4 | z];
++                    if (words != null && word == air && air != -1L) {
++                        continue;
++                    }
++                    int found = 0;
++                    for (; row != 0; row &= row - 1) {
++                        final int x = Integer.numberOfTrailingZeros(row);
++                        final int by = words != null ? seenBy[(int)(word >>> (x << 2)) & 15] : weft$seenBy(maps, section.states.get(y << 8 | z << 4 | x));
++                        if (by == 0) {
++                            continue;
++                        }
++                        some |= by != all;
++                        for (int bits = by & ~(1 << 30); bits != 0; bits &= bits - 1) {
++                            final int map = Integer.numberOfTrailingZeros(bits);
++                            if ((missing[map][z] & 1 << x) != 0) {
++                                missing[map][z] &= ~(1 << x);
++                                heights[map][z << 4 | x] = bottom + y + 1 - chunk.getMinY();
++                                found |= 1 << x;
++                            }
++                        }
++                    }
++                    if (found != 0) {
++                        int still = 0;
++                        for (final int[] rows : missing) {
++                            still |= rows[z];
++                        }
++                        any[z] = still;
++                        if (still == 0) {
++                            --left;
++                        }
++                    }
++                }
++            }
++        }
++        if (some && left > 0) {
++            return false;
++        }
++        for (int map = 0; map < n; ++map) {
++            for (int i = 0; i < 256; ++i) {
++                if (heights[map][i] != 0) {
++                    maps[map].setHeight(i & 15, i >> 4, heights[map][i] + chunk.getMinY());
++                }
++            }
++        }
++        return true;
++    }
++
++    /** 0 for air, else bit 30 and a bit for every map that wants the block. */
++    private static int weft$seenBy(final Heightmap[] maps, final BlockState state) {
++        if (state.is(Blocks.AIR)) {
++            return 0;
++        }
++        int by = 1 << 30;
++        for (int i = 0; i < maps.length; ++i) {
++            if (maps[i].isOpaque.test(state)) {
++                by |= 1 << i;
++            }
++        }
++        return by;
++    }
++    // Weft end - rows of blocks
++
+     public boolean update(int x, int y, int z, BlockState state) {
+         int firstAvailable = this.getFirstAvailable(x, z);
+         if (y <= firstAvailable - 2) {
+@@ -117,6 +_,34 @@
+     private void setHeight(int x, int z, int value) {
+         this.data.set(getIndex(x, z), value - this.chunk.getMinY());
+     }
++
++    // Weft start - noise step
++    /** Sets every height, counted from the lowest block of the world, that is above the present one. Index x + z * 16. */
++    public void weft$raise(final int[] heights) {
++        final long[] raw = this.data.getRaw();
++        long some = 0L;
++        for (final long word : raw) {
++            some |= word;
++        }
++        if (some == 0L) { // a new one
++            final int bits = this.data.getBits();
++            final int perLong = 64 / bits;
++            for (int word = 0, i = 0; i < 256; ++word) {
++                long packed = 0L;
++                for (int j = 0; j < perLong && i < 256; ++j, ++i) {
++                    packed |= (long)heights[i] << j * bits;
++                }
++                raw[word] = packed;
++            }
++            return;
++        }
++        for (int i = 0; i < 256; ++i) {
++            if (heights[i] > this.data.get(i)) {
++                this.data.set(i, heights[i]);
++            }
++        }
++    }
++    // Weft end - noise step
+ 
+     public void setRawData(ChunkAccess chunk, Heightmap.Types type, long[] data) {
+         long[] raw = this.data.getRaw();

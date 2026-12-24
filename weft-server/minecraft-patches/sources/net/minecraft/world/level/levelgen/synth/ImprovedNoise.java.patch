@@ -1,0 +1,86 @@
+--- a/net/minecraft/world/level/levelgen/synth/ImprovedNoise.java
++++ b/net/minecraft/world/level/levelgen/synth/ImprovedNoise.java
+@@ -58,6 +_,11 @@
+             d7 = 0.0;
+         }
+ 
++        // Weft start - flat noise
++        if (WEFT_SWITCH.on()) {
++            return this.weft$sample(floor, floor1, floor2, d3, d4 - d7, d5, d4);
++        }
++        // Weft end - flat noise
+         return this.sampleAndLerp(floor, floor1, floor2, d3, d4 - d7, d5, d4);
+     }
+ 
+@@ -78,9 +_,71 @@
+         return SimplexNoise.dot(SimplexNoise.GRADIENT[gradIndex & 15], xFactor, yFactor, zFactor);
+     }
+ 
++    // Weft start - noise by cells
++    byte[] weft$p() {
++        return this.p;
++    }
++    // Weft end - noise by cells
++
+     private int p(int index) {
+         return this.p[index & 0xFF] & 0xFF;
+     }
++
++    // Weft start - flat noise
++    private static final weft.Switch WEFT_SWITCH = weft.Switch.of("gen.flatnoise", true);
++    private static final double[] WEFT_GRADIENTS = new double[SimplexNoise.GRADIENT.length * 4];
++    static {
++        for (int i = 0; i < SimplexNoise.GRADIENT.length; ++i) {
++            for (int axis = 0; axis < 3; ++axis) {
++                WEFT_GRADIENTS[i * 4 + axis] = SimplexNoise.GRADIENT[i][axis];
++            }
++        }
++    }
++
++    /**
++     * {@link #sampleAndLerp} written out: the same operations in the same order without a call. The original is 30 small calls deep, and whether
++     * the JIT compiler puts them all in one place differs from start to start; the noise step then takes twice as long.
++     */
++    private double weft$sample(final int gridX, final int gridY, final int gridZ, final double x0, final double y0, final double z0, final double deltaY) {
++        final byte[] p = this.p;
++        final double[] gradients = WEFT_GRADIENTS;
++        final int i = p[gridX & 255] & 255;
++        final int i1 = p[gridX + 1 & 255] & 255;
++        final int i2 = p[i + gridY & 255] & 255;
++        final int i3 = p[i + gridY + 1 & 255] & 255;
++        final int i4 = p[i1 + gridY & 255] & 255;
++        final int i5 = p[i1 + gridY + 1 & 255] & 255;
++        final double x1 = x0 - 1.0;
++        final double y1 = y0 - 1.0;
++        final double z1 = z0 - 1.0;
++        final int c000g = (p[i2 + gridZ & 255] & 15) << 2;
++        final double c000 = gradients[c000g] * x0 + gradients[c000g + 1] * y0 + gradients[c000g + 2] * z0;
++        final int c100g = (p[i4 + gridZ & 255] & 15) << 2;
++        final double c100 = gradients[c100g] * x1 + gradients[c100g + 1] * y0 + gradients[c100g + 2] * z0;
++        final int c010g = (p[i3 + gridZ & 255] & 15) << 2;
++        final double c010 = gradients[c010g] * x0 + gradients[c010g + 1] * y1 + gradients[c010g + 2] * z0;
++        final int c110g = (p[i5 + gridZ & 255] & 15) << 2;
++        final double c110 = gradients[c110g] * x1 + gradients[c110g + 1] * y1 + gradients[c110g + 2] * z0;
++        final int c001g = (p[i2 + gridZ + 1 & 255] & 15) << 2;
++        final double c001 = gradients[c001g] * x0 + gradients[c001g + 1] * y0 + gradients[c001g + 2] * z1;
++        final int c101g = (p[i4 + gridZ + 1 & 255] & 15) << 2;
++        final double c101 = gradients[c101g] * x1 + gradients[c101g + 1] * y0 + gradients[c101g + 2] * z1;
++        final int c011g = (p[i3 + gridZ + 1 & 255] & 15) << 2;
++        final double c011 = gradients[c011g] * x0 + gradients[c011g + 1] * y1 + gradients[c011g + 2] * z1;
++        final int c111g = (p[i5 + gridZ + 1 & 255] & 15) << 2;
++        final double c111 = gradients[c111g] * x1 + gradients[c111g + 1] * y1 + gradients[c111g + 2] * z1;
++        final double sx = x0 * x0 * x0 * (x0 * (x0 * 6.0 - 15.0) + 10.0);
++        final double sy = deltaY * deltaY * deltaY * (deltaY * (deltaY * 6.0 - 15.0) + 10.0);
++        final double sz = z0 * z0 * z0 * (z0 * (z0 * 6.0 - 15.0) + 10.0);
++        final double e00 = c000 + sx * (c100 - c000);
++        final double e10 = c010 + sx * (c110 - c010);
++        final double e01 = c001 + sx * (c101 - c001);
++        final double e11 = c011 + sx * (c111 - c011);
++        final double f0 = e00 + sy * (e10 - e00);
++        final double f1 = e01 + sy * (e11 - e01);
++        return f0 + sz * (f1 - f0);
++    }
++    // Weft end - flat noise
+ 
+     private double sampleAndLerp(int gridX, int gridY, int gridZ, double deltaX, double weirdDeltaY, double deltaZ, double deltaY) {
+         int i = this.p(gridX);

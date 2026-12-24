@@ -1,0 +1,14 @@
+--- a/net/minecraft/world/level/levelgen/placement/PlacementModifier.java
++++ b/net/minecraft/world/level/levelgen/placement/PlacementModifier.java
+@@ -14,4 +_,11 @@
+     public abstract Stream<BlockPos> getPositions(PlacementContext context, RandomSource random, BlockPos pos);
+ 
+     public abstract PlacementModifierType<?> type();
++
++    // Weft start - feature positions without streams
++    /** Calls {@code positions.next(next, place)} for the places of {@link #getPositions} in the same order. Rules that are not the server's own come here. */
++    public void weft$positions(weft.worldgen.Positions positions, int next, BlockPos pos) {
++        this.getPositions(positions.context, positions.random, pos).forEach(found -> positions.next(next, found));
++    }
++    // Weft end - feature positions without streams
+ }

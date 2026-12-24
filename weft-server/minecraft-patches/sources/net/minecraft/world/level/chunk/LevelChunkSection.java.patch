@@ -111,14 +111,82 @@
      }
      // Paper end - block counting
  
-@@ -250,6 +_,10 @@
+@@ -250,7 +_,34 @@
              }
          }
          // Paper end - block counting
+-    }
 +        this.weft$randomTicksChanged(); // Weft - random ticks
 +        if (this.states.weft$section != 0) weft.entity.Surroundings.blocksCounted(this.states.weft$section); // Weft - surroundings
 +        if (this.weft$randomTickOwner != null) this.weft$randomTickOwner.weft$startsChanged(); // Weft - tick table
 +        if (this.weft$randomTickOwner != null && weft.world.LiveTicks.SWITCH.enabled()) weft.world.LiveTicks.forgetAround(this.weft$randomTickOwner); // Weft - live ticks
-     }
++    }
++
++    // Weft start - noise step
++    /**
++     * Fills an empty section, see {@link PalettedContainer#weft$fill}. No state may tick randomly or have a special shape; those that tick are added with
++     * {@link #weft$addTicking}.
++     */
++    public final void weft$fill(final byte[] cells, final int from, final BlockState[] states, final int air, final long order, final int count, final int airBlocks) {
++        this.weft$fill(cells, from, states, air, order, count, airBlocks, 4, 8);
++    }
++
++    /** The same for a world with other cells than the overworld. */
++    public final void weft$fill(final byte[] cells, final int from, final BlockState[] states, final int air, final long order, final int count, final int airBlocks, final int width, final int height) {
++        this.states.weft$fill(cells, from, states, air, order, count, airBlocks, width, height);
++        this.nonEmptyBlockCount = (short)(SECTION_SIZE - airBlocks);
++    }
++
++    /** Counts a block that is lava already, position y << 8 | z << 4 | x. */
++    public final void weft$addTicking(final short position) {
++        ++this.tickingBlockCount;
++        ++this.tickingFluidCount;
++        this.tickingBlocks.add(position);
++    }
++    // Weft end - noise step
  
      public PalettedContainer<BlockState> getStates() {
+         return this.states;
+@@ -307,6 +_,42 @@
+         this.biomes.set(x, y, z, biome);
+     }
+     // CraftBukkit end
++
++    // Weft start - rows of ore
++    /** Whether nothing here has to know that one block takes the place of the other, so that it may be written into {@link #states} directly. */
++    public final boolean weft$countsAlike(final BlockState before, final BlockState after) {
++        return this.weft$plain && !this.isClient && this.weft$randomTickOwner == null && this.weft$watched == 0L && !this.states.weft$isWatched() && !before.isAir() && !after.isAir()
++            && !before.isRandomlyTicking() && !after.isRandomlyTicking() && !before.getFluidState().isRandomlyTicking() && !after.getFluidState().isRandomlyTicking()
++            && ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(before) == ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(after);
++    }
++    // Weft end - rows of ore
++
++    // Weft start - biome columns
++    /** False if a plugin passed its own subclass of PalettedContainer. */
++    public final boolean weft$plainBiomes() {
++        return this.biomes.getClass() == PalettedContainer.class;
++    }
++
++    /** Every biome of the section, some maybe twice. */
++    public final void weft$eachBiome(final java.util.function.Consumer<Holder<Biome>> consumer) {
++        this.biomes.weft$each(consumer);
++    }
++
++    /** All biomes of the section, index y << 4 | z << 2 | x. */
++    @SuppressWarnings("unchecked")
++    public final void weft$setBiomes(final Object[] cells, final boolean several) {
++        final Holder<Biome> first = (Holder<Biome>)cells[0];
++        final PalettedContainer<Holder<Biome>> biomes = this.biomes.weft$filled(first);
++        if (several) {
++            for (int i = 1; i < 64; ++i) {
++                if (cells[i] != first) {
++                    biomes.getAndSetUnchecked(i & 3, i >> 4, i >> 2 & 3, (Holder<Biome>)cells[i]);
++                }
++            }
++        }
++        this.biomes = biomes;
++    }
++    // Weft end - biome columns
+ 
+     public void fillBiomesFromNoise(BiomeResolver biomeResolver, Climate.Sampler climateSampler, int x, int y, int z) {
+         PalettedContainer<Holder<Biome>> palettedContainer = this.biomes.recreate();

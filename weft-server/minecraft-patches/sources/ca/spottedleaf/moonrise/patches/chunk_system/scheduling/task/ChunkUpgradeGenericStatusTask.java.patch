@@ -1,0 +1,69 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkUpgradeGenericStatusTask.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkUpgradeGenericStatusTask.java
+@@ -47,7 +_,11 @@
+         this.toStatus = toStatus;
+         this.neighbours = neighbours;
+         if (((ChunkSystemChunkStatus)this.toStatus).moonrise$isParallelCapable()) {
+-            this.generateTask = this.scheduler.parallelGenExecutor.createTask(this, priority);
++            // Weft start - near chunks first
++            this.generateTask = weft.worldgen.ChunkOrder.SWITCH.on()
++                ? this.scheduler.parallelGenExecutor.createTask(this, priority, ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)world).moonrise$getPlayerChunkLoader().weft$order.due(chunkX, chunkZ))
++                : this.scheduler.parallelGenExecutor.createTask(this, priority);
++            // Weft end - near chunks first
+         } else {
+             final int writeRadius = ((ChunkSystemChunkStatus)this.toStatus).moonrise$getWriteRadius();
+             if (writeRadius < 0) {
+@@ -69,8 +_,41 @@
+         return (generation && ((ChunkSystemChunkStatus)this.toStatus).moonrise$isEmptyGenStatus()) || (!generation && ((ChunkSystemChunkStatus)this.toStatus).moonrise$isEmptyLoadStatus());
+     }
+ 
++    // Weft start - several steps in one go
++    private static final int WEFT_SURFACE = ChunkStatus.SURFACE.getIndex();
++    private static final int WEFT_CARVERS = ChunkStatus.CARVERS.getIndex();
++
++    /** Whether this is a step that needs nothing but its own chunk and what the step before it needed too: noise, then surface, then carvers. */
++    public boolean weft$follows(final int chunkX, final int chunkZ, final ChunkStatus done) {
++        final int next = this.toStatus.getIndex();
++        return (next == WEFT_SURFACE || next == WEFT_CARVERS) && done.getIndex() == next - 1 && this.chunkX == chunkX && this.chunkZ == chunkZ
++            && !this.isEmptyTask() && this.fromChunk.getPersistedStatus() == done && !this.scheduler.hasShutdown();
++    }
++
++    /** Instead of {@link #schedule()}. */
++    public void weft$runHere() {
++        if ((boolean)SCHEDULED_HANDLE.getAndSet((ChunkUpgradeGenericStatusTask)this, true)) {
++            throw new IllegalStateException("Cannot double call schedule()");
++        }
++        this.generateTask.execute(); // does nothing if it was cancelled
++    }
++    // Weft end - several steps in one go
++
+     @Override
+     public void run() {
++        // Weft start - generation threads give way to the tick
++        weft.worldgen.GenPipe.adopt();
++        try {
++            this.weft$run();
++        } finally {
++            if (this.toStatus == ChunkStatus.NOISE) {
++                weft.worldgen.GenPipe.afterNoise();
++            }
++        }
++    }
++
++    private void weft$run() {
++        // Weft end - generation threads give way to the tick
+         final ChunkAccess chunk = this.fromChunk;
+ 
+         final ServerChunkCache serverChunkCache = this.world.getChunkSource();
+@@ -155,6 +_,11 @@
+             return;
+         }
+ 
++        // Weft start - the working memory of the noise (1 to 2 MB) is needed up to the carvers; whoever asks later gets a new one
++        if (generation && this.toStatus.getIndex() == WEFT_CARVERS && weft.worldgen.GenPipe.RUN.on()) {
++            newChunk.weft$dropNoiseChunk();
++        }
++        // Weft end
+         this.complete(newChunk, null);
+     }
+ 

@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings.java
++++ b/net/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings.java
+@@ -109,6 +_,13 @@
+         return this.rotationPivot;
+     }
+ 
++    // Weft start - only the blocks in the chunk
++    /** Whether all blocks draw from the same random numbers, one after the other. */
++    public boolean weft$sharesRandom() {
++        return this.random != null;
++    }
++    // Weft end - only the blocks in the chunk
++
+     public RandomSource getRandom(@Nullable BlockPos seedPos) {
+         if (this.random != null) {
+             return this.random;

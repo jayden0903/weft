@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java
++++ b/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java
+@@ -282,7 +_,7 @@
+                 int i4 = Integer.MIN_VALUE;
+                 int i5 = Integer.MIN_VALUE;
+ 
+-                for (StructureTemplate.StructureBlockInfo structureBlockInfo : processBlockInfos(serverLevel, offset, pos, settings, list)) {
++                for (StructureTemplate.StructureBlockInfo structureBlockInfo : weft.worldgen.Templates.process(serverLevel, offset, pos, settings, list)) { // Weft - only the blocks in the chunk
+                     BlockPos blockPos = structureBlockInfo.pos;
+                     if (boundingBox == null || boundingBox.isInside(blockPos)) {
+                         FluidState fluidState = settings.shouldApplyWaterlogging() ? serverLevel.getFluidState(blockPos) : null;
+@@ -442,7 +_,7 @@
+     public static void updateShapeAtEdge(LevelAccessor level, int flags, DiscreteVoxelShape shape, int x, int y, int z) {
+         BlockPos.MutableBlockPos mutableBlockPos = new BlockPos.MutableBlockPos();
+         BlockPos.MutableBlockPos mutableBlockPos1 = new BlockPos.MutableBlockPos();
+-        shape.forAllFaces(
++        weft.worldgen.ShapeEdge.forAllFaces(shape, // Weft - faces of trees and buildings
+             (direction, faceX, faceY, faceZ) -> {
+                 mutableBlockPos.set(x + faceX, y + faceY, z + faceZ);
+                 mutableBlockPos1.setWithOffset(mutableBlockPos, direction);

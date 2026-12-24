@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
++++ b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
+@@ -41,6 +_,12 @@
+         return this.parameters.map(parameters -> parameters, parameterListHolder -> parameterListHolder.value().parameters());
+     }
+ 
++    // Weft start - biome columns
++    Climate.RTree<Holder<Biome>> weft$tree() {
++        return this.parameters().index;
++    }
++    // Weft end - biome columns
++
+     @Override
+     protected Stream<Holder<Biome>> collectPossibleBiomes() {
+         return this.parameters().values().stream().map(Pair::getSecond);

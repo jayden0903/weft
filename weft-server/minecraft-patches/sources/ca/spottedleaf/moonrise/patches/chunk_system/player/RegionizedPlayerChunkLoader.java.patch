@@ -1,13 +1,61 @@
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
-@@ -303,6 +_,7 @@
+@@ -176,6 +_,40 @@
+         return data.lastSendDistance;
+     }
  
++    // Weft start - near chunks first, and progress between two ticks
++    public final weft.worldgen.ChunkOrder weft$order = new weft.worldgen.ChunkOrder();
++    private volatile boolean weft$progress;
++    private long weft$last;
++
++    /** Any thread: a chunk was read or finished, so the loaders may have something to do. */
++    public void weft$progress(final boolean full) {
++        if (!this.weft$progress) {
++            this.weft$progress = true;
++        }
++    }
++
++    public boolean weft$hasProgress() {
++        return this.weft$progress;
++    }
++
++    /** Main thread, between two ticks: what the loaders do once per tick, but not more often than every five milliseconds. */
++    public boolean weft$betweenTicks() {
++        final long now = System.nanoTime();
++        if (!this.weft$progress || now - this.weft$last < 5_000_000L) {
++            return false;
++        }
++        this.weft$last = now;
++        this.weft$progress = false;
++        for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
++            final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
++            if (loader != null && !loader.removed && loader.world == this.world) {
++                loader.updateQueues(now);
++            }
++        }
++        return true;
++    }
++    // Weft end - near chunks first, and progress between two ticks
++
+     private final ServerLevel world;
+ 
+     public RegionizedPlayerChunkLoader(final ServerLevel world) {
+@@ -304,6 +_,14 @@
      public void tick() {
          TickThread.ensureTickThread("Cannot tick player chunk loader async");
-+        if (this.world.weft$areas.isDivided()) return; // Weft - areas - each area does it for its players
          long currTime = System.nanoTime();
++        // Weft start - near chunks first, and progress between two ticks
++        if (weft.worldgen.ChunkOrder.SWITCH.enabled()) {
++            this.weft$order.players(this.world.players(), this.getAPIViewDistance());
++        }
++        this.weft$progress = false;
++        this.weft$last = currTime;
++        // Weft end - near chunks first, and progress between two ticks
++        if (this.world.weft$areas.isDivided()) return; // Weft - areas - each area does it for its players
          for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
              final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
+             if (loader == null || loader.removed || loader.world != this.world) {
 @@ -315,6 +_,26 @@
          }
      }
@@ -35,6 +83,30 @@
      public static final class PlayerChunkLoaderData {
  
          private static final AtomicLong ID_GENERATOR = new AtomicLong();
+@@ -323,6 +_,7 @@
+ 
+         private static final long MAX_RATE = 10_000L;
+ 
++        private final boolean weft$circle = weft.worldgen.ChunkOrder.SWITCH.on(); // Weft - near chunks first
+         private final ServerPlayer player;
+         private final ServerLevel world;
+ 
+@@ -380,6 +_,15 @@
+             final int centerX = PlayerChunkLoaderData.this.lastChunkX;
+             final int centerZ = PlayerChunkLoaderData.this.lastChunkZ;
+ 
++            // Weft start - near chunks first: in circles, because the view is one. In diamonds much of the corners nobody sees comes before the end of the view.
++            if (PlayerChunkLoaderData.this.weft$circle) {
++                return Integer.compare(
++                    (c1x - centerX) * (c1x - centerX) + (c1z - centerZ) * (c1z - centerZ),
++                    (c2x - centerX) * (c2x - centerX) + (c2z - centerZ) * (c2z - centerZ)
++                );
++            }
++            // Weft end - near chunks first
++
+             return Integer.compare(
+                 Math.abs(c1x - centerX) + Math.abs(c1z - centerZ),
+                 Math.abs(c2x - centerX) + Math.abs(c2z - centerZ)
 @@ -413,6 +_,7 @@
  
          private void sendChunk(final int chunkX, final int chunkZ) {
@@ -64,6 +136,30 @@
              PlatformHooks.get().onChunkUnWatch(this.world, new ChunkPos(chunkX, chunkZ), this.player);
              // Note: Check PlayerChunkSender#dropChunk for other logic
              // Note: drop isAlive() check so that chunks properly unload client-side when the player dies
+@@ -584,6 +_,11 @@
+             if (configLimit == 0L) {
+                 // by default, only allow 1/5th of the chunks in the view distance to be concurrently active
+                 configLimit = Math.max(5L, radiusChunks / 5L);
++                // Weft start - enough for all threads
++                if (weft.worldgen.GenPipe.WINDOW.on()) {
++                    configLimit = Math.max(configLimit, 40L * ca.spottedleaf.moonrise.common.util.MoonriseCommon.WORKER_POOL.getCoreThreads().length);
++                }
++                // Weft end - enough for all threads
+             } else if (configLimit < 0L) {
+                 configLimit = Integer.MAX_VALUE;
+             } // else: use the value configured
+@@ -598,6 +_,11 @@
+             if (configLimit == 0L) {
+                 // by default, only allow 1/5th of the chunks in the view distance to be concurrently active
+                 configLimit = Math.max(5L, radiusChunks / 5L);
++                // Weft start - enough for all threads
++                if (weft.worldgen.GenPipe.WINDOW.on()) {
++                    configLimit = Math.max(configLimit, 40L * ca.spottedleaf.moonrise.common.util.MoonriseCommon.WORKER_POOL.getCoreThreads().length);
++                }
++                // Weft end - enough for all threads
+             } else if (configLimit < 0L) {
+                 configLimit = Integer.MAX_VALUE;
+             } // else: use the value configured
 @@ -704,7 +_,7 @@
                  // load - only generate ticket levels start anything, but they start generation...
                  // propagate levels

@@ -1,0 +1,36 @@
+--- a/net/minecraft/world/level/levelgen/placement/EnvironmentScanPlacement.java
++++ b/net/minecraft/world/level/levelgen/placement/EnvironmentScanPlacement.java
+@@ -44,6 +_,33 @@
+         return scanningFor(directionOfSearch, targetCondition, BlockPredicate.alwaysTrue(), maxSteps);
+     }
+ 
++    // Weft start - feature positions without streams
++    @Override
++    public void weft$positions(weft.worldgen.Positions positions, int next, BlockPos pos) {
++        final BlockPos.MutableBlockPos at = pos.mutable();
++        final WorldGenLevel level = positions.context.getLevel();
++        if (!this.allowedSearchCondition.test(level, at)) {
++            return;
++        }
++        for (int i = 0; i < this.maxSteps; i++) {
++            if (this.targetCondition.test(level, at)) {
++                positions.next(next, at);
++                return;
++            }
++            at.move(this.directionOfSearch);
++            if (level.isOutsideBuildHeight(at.getY())) {
++                return;
++            }
++            if (!this.allowedSearchCondition.test(level, at)) {
++                break;
++            }
++        }
++        if (this.targetCondition.test(level, at)) {
++            positions.next(next, at);
++        }
++    }
++    // Weft end - feature positions without streams
++
+     @Override
+     public Stream<BlockPos> getPositions(PlacementContext context, RandomSource random, BlockPos pos) {
+         BlockPos.MutableBlockPos mutableBlockPos = pos.mutable();

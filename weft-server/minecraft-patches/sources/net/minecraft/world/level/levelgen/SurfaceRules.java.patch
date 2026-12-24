@@ -1,0 +1,24 @@
+--- a/net/minecraft/world/level/levelgen/SurfaceRules.java
++++ b/net/minecraft/world/level/levelgen/SurfaceRules.java
+@@ -268,6 +_,8 @@
+         final ChunkAccess chunk;
+         private final NoiseChunk noiseChunk;
+         private final Function<BlockPos, Holder<Biome>> biomeGetter;
++        @javax.annotation.Nullable
++        weft.worldgen.BiomeCells weft$cells; // Weft - biome cells
+         public final WorldGenerationContext context;
+         private long lastPreliminarySurfaceCellOrigin = Long.MAX_VALUE;
+         private final int[] preliminarySurfaceCache = new int[4];
+@@ -314,6 +_,12 @@
+ 
+         protected void updateY(int stoneDepthAbove, int stoneDepthBelow, int waterHeight, int blockX, int blockY, int blockZ) {
+             this.lastUpdateY++;
++            // Weft start - biome cells
++            if (this.weft$cells != null) {
++                this.weft$cells.at(blockX, blockY, blockZ);
++                this.biome = this.weft$cells;
++            } else
++            // Weft end - biome cells
+             this.biome = Suppliers.memoize(() -> this.biomeGetter.apply(this.pos.set(blockX, blockY, blockZ)));
+             this.blockY = blockY;
+             this.waterHeight = waterHeight;

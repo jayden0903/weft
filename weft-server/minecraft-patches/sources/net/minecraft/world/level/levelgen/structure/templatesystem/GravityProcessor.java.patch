@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/level/levelgen/structure/templatesystem/GravityProcessor.java
++++ b/net/minecraft/world/level/levelgen/structure/templatesystem/GravityProcessor.java
+@@ -25,6 +_,12 @@
+         this.offset = offset;
+     }
+ 
++    // Weft start - only the blocks in the chunk
++    public Heightmap.Types weft$heightmap() {
++        return this.heightmap;
++    }
++    // Weft end - only the blocks in the chunk
++
+     @Nullable
+     @Override
+     public StructureTemplate.StructureBlockInfo processBlock(

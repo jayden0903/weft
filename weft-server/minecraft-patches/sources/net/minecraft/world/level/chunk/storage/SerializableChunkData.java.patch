@@ -1,0 +1,13 @@
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -644,8 +_,8 @@
+             CompoundTag compoundTag1 = new CompoundTag(); final CompoundTag sectionNBT = compoundTag1; // Paper - starlight - OBFHELPER
+             LevelChunkSection levelChunkSection = sectionData.chunkSection;
+             if (levelChunkSection != null) {
+-                compoundTag1.put("block_states", BLOCK_STATE_CODEC.encodeStart(NbtOps.INSTANCE, levelChunkSection.getStates()).getOrThrow());
+-                compoundTag1.put("biomes", codec.encodeStart(NbtOps.INSTANCE, levelChunkSection.getBiomes()).getOrThrow());
++                compoundTag1.put("block_states", weft.world.SaveSections.blocks(levelChunkSection.getStates(), BLOCK_STATE_CODEC));
++                compoundTag1.put("biomes", weft.world.SaveSections.biomes(levelChunkSection.getBiomes(), codec));
+             }
+ 
+             if (sectionData.blockLight != null) {

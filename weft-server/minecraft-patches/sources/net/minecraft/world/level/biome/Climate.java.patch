@@ -1,0 +1,34 @@
+--- a/net/minecraft/world/level/biome/Climate.java
++++ b/net/minecraft/world/level/biome/Climate.java
+@@ -143,7 +_,7 @@
+ 
+     public static class ParameterList<T> {
+         private final List<Pair<Climate.ParameterPoint, T>> values;
+-        private final Climate.RTree<T> index;
++        final Climate.RTree<T> index; // Weft - biome columns - package-private
+ 
+         public static <T> Codec<Climate.ParameterList<T>> codec(MapCodec<T> codec) {
+             return ExtraCodecs.nonEmptyList(
+@@ -246,8 +_,20 @@
+ 
+     protected static final class RTree<T> {
+         private static final int CHILDREN_PER_NODE = 6;
+-        private final Climate.RTree.Node<T> root;
+-        private final ThreadLocal<Climate.RTree.Leaf<T>> lastResult = new ThreadLocal<>();
++        final Climate.RTree.Node<T> root; // Weft - biome columns - package-private
++        final ThreadLocal<Climate.RTree.Leaf<T>> lastResult = new ThreadLocal<>(); // Weft - biome columns - package-private
++        // Weft start - biome columns
++        @Nullable
++        private volatile WeftClimate<T> weft$columns;
++
++        WeftClimate<T> weft$columns() {
++            WeftClimate<T> columns = this.weft$columns;
++            if (columns == null) {
++                this.weft$columns = columns = new WeftClimate<>(this);
++            }
++            return columns;
++        }
++        // Weft end - biome columns
+ 
+         private RTree(Climate.RTree.Node<T> root) {
+             this.root = root;

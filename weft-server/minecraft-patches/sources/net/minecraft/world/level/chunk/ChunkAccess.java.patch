@@ -1,5 +1,13 @@
 --- a/net/minecraft/world/level/chunk/ChunkAccess.java
 +++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -71,6 +_,7 @@
+     private BiomeGenerationSettings carverBiomeSettings;
+     @Nullable
+     protected NoiseChunk noiseChunk;
++    @Nullable public weft.worldgen.NoiseStep.InChunk weft$noise; // Weft - noise step - instead of a NoiseChunk
+     protected final UpgradeData upgradeData;
+     @Nullable
+     protected BlendingData blendingData;
 @@ -102,6 +_,7 @@
      @Override
      public void starlight$setBlockNibbles(final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) {
@@ -40,6 +48,36 @@
      }
  
      @Override
+@@ -484,6 +_,12 @@
+         return this.levelHeightAccessor.getHeight();
+     }
+ 
++    // Weft start - drop the working memory of the noise when nothing needs it any more
++    public final void weft$dropNoiseChunk() {
++        this.noiseChunk = null;
++    }
++    // Weft end
++
+     public NoiseChunk getOrCreateNoiseChunk(Function<ChunkAccess, NoiseChunk> noiseChunkCreator) {
+         if (this.noiseChunk == null) {
+             this.noiseChunk = noiseChunkCreator.apply(this);
+@@ -492,6 +_,16 @@
+         return this.noiseChunk;
+     }
+ 
++    // Weft start - noise step
++    public final LevelHeightAccessor weft$level() {
++        return this.levelHeightAccessor; // the world, for a chunk that is being generated
++    }
++
++    public final boolean weft$hasNoiseChunk() {
++        return this.noiseChunk != null;
++    }
++    // Weft end - noise step
++
+     @Deprecated
+     public BiomeGenerationSettings carverBiome(Supplier<BiomeGenerationSettings> caverBiomeSettingsSupplier) {
+         if (this.carverBiomeSettings == null) {
 @@ -521,6 +_,12 @@
          // Paper end - get block chunk optimisation
      }
@@ -61,7 +99,18 @@
          } catch (Throwable throwable) {
              CrashReport report = CrashReport.forThrowable(throwable, "Setting biome");
              CrashReportCategory reportCategory = report.addCategory("Biome being set");
-@@ -548,6 +_,7 @@
+@@ -543,11 +_,18 @@
+         int quartPosMinZ = QuartPos.fromBlock(pos.getMinBlockZ());
+         LevelHeightAccessor heightAccessorForGeneration = this.getHeightAccessorForGeneration();
+ 
++        // Weft start - biome columns
++        if (net.minecraft.world.level.biome.WeftClimate.fill(this, resolver, sampler, quartPosMinX, quartPosMinZ, heightAccessorForGeneration.getMinSectionY(), heightAccessorForGeneration.getMaxSectionY())) {
++            this.weft$spawnsMayChange(); // Weft - spawn reach
++            return;
++        }
++        // Weft end - biome columns
+         for (int sectionY = heightAccessorForGeneration.getMinSectionY(); sectionY <= heightAccessorForGeneration.getMaxSectionY(); sectionY++) {
+             LevelChunkSection section = this.getSection(this.getSectionIndexFromSectionY(sectionY));
              int quartPosY = QuartPos.fromSection(sectionY);
              section.fillBiomesFromNoise(resolver, sampler, quartPosMinX, quartPosY, quartPosMinZ);
          }

@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/level/levelgen/RandomState.java
++++ b/net/minecraft/world/level/levelgen/RandomState.java
+@@ -19,6 +_,8 @@
+     private final NoiseRouter router;
+     private final Climate.Sampler sampler;
+     private final SurfaceSystem surfaceSystem;
++    @javax.annotation.Nullable public volatile weft.worldgen.NoiseSteps.Choice weft$noiseStep; // Weft - noise step
++    @javax.annotation.Nullable public volatile Boolean weft$plainCorners; // Weft - open cells
+     private final PositionalRandomFactory aquiferRandom;
+     private final PositionalRandomFactory oreRandom;
+     private final Map<ResourceKey<NormalNoise.NoiseParameters>, NormalNoise> noiseIntances;

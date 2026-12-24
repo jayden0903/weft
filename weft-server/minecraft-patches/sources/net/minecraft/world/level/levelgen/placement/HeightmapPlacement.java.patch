@@ -1,0 +1,21 @@
+--- a/net/minecraft/world/level/levelgen/placement/HeightmapPlacement.java
++++ b/net/minecraft/world/level/levelgen/placement/HeightmapPlacement.java
+@@ -30,6 +_,18 @@
+         return height > context.getMinY() ? Stream.of(new BlockPos(x, height, z)) : Stream.of();
+     }
+ 
++    // Weft start - feature positions without streams
++    @Override
++    public void weft$positions(weft.worldgen.Positions positions, int next, BlockPos pos) {
++        final int x = pos.getX();
++        final int z = pos.getZ();
++        final int height = positions.context.getHeight(this.heightmap, x, z);
++        if (height > positions.context.getMinY()) {
++            positions.next(next, new BlockPos(x, height, z));
++        }
++    }
++    // Weft end - feature positions without streams
++
+     @Override
+     public PlacementModifierType<?> type() {
+         return PlacementModifierType.HEIGHTMAP;

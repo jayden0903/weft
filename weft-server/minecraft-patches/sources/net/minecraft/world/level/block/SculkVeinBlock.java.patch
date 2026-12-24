@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/block/SculkVeinBlock.java
++++ b/net/minecraft/world/level/block/SculkVeinBlock.java
+@@ -157,6 +_,13 @@
+             this.spreadTypes = spreadTypes;
+         }
+ 
++        // Weft start - faces of veins and lichen
++        @Override
++        public boolean weft$isVein() {
++            return this.block == Blocks.SCULK_VEIN && this.block.getClass() == SculkVeinBlock.class;
++        }
++        // Weft end - faces of veins and lichen
++
+         @Override
+         public boolean stateCanBeReplaced(BlockGetter level, BlockPos pos, BlockPos spreadPos, Direction direction, BlockState state) {
+             BlockState blockState = level.getBlockState(spreadPos.relative(direction));

@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/block/state/BlockState.java
++++ b/net/minecraft/world/level/block/state/BlockState.java
+@@ -20,6 +_,7 @@
+         return this.cachedMaterial;
+     }
+     // Paper end - optimise getType calls
++    public weft.world.SaveSections.@org.jspecify.annotations.Nullable Kept weft$saved; // Weft - sections saved without codecs
+ 
+     public BlockState(Block owner, Reference2ObjectArrayMap<Property<?>, Comparable<?>> values, MapCodec<BlockState> propertiesCodec) {
+         super(owner, values, propertiesCodec);

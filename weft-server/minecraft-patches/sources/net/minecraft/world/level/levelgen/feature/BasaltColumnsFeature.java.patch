@@ -1,0 +1,18 @@
+--- a/net/minecraft/world/level/levelgen/feature/BasaltColumnsFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/BasaltColumnsFeature.java
+@@ -26,6 +_,7 @@
+         Blocks.CHEST,
+         Blocks.SPAWNER
+     );
++    private static final java.util.Set<Block> WEFT_NOT = weft.worldgen.Deltas.set(CANNOT_PLACE_ON); // Weft - basalt deltas
+     private static final int CLUSTERED_REACH = 5;
+     private static final int CLUSTERED_SIZE = 50;
+     private static final int UNCLUSTERED_REACH = 8;
+@@ -65,6 +_,7 @@
+     }
+ 
+     private boolean placeColumn(LevelAccessor level, int seaLevel, BlockPos pos, int distance, int reach) {
++        if (weft.worldgen.Deltas.SWITCH.on()) return weft.worldgen.Deltas.placeColumn(level, WEFT_NOT, seaLevel, pos, distance, reach); // Weft - basalt deltas
+         boolean flag = false;
+ 
+         for (BlockPos blockPos : BlockPos.betweenClosed(pos.getX() - reach, pos.getY(), pos.getZ() - reach, pos.getX() + reach, pos.getY(), pos.getZ() + reach)) {

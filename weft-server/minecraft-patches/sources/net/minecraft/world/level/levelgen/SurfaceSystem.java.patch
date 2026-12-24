@@ -1,0 +1,72 @@
+--- a/net/minecraft/world/level/levelgen/SurfaceSystem.java
++++ b/net/minecraft/world/level/levelgen/SurfaceSystem.java
+@@ -46,6 +_,22 @@
+     private final PositionalRandomFactory noiseRandom;
+     private final NormalNoise surfaceNoise;
+     private final NormalNoise surfaceSecondaryNoise;
++    // Weft start - surface runs
++    @javax.annotation.Nullable
++    volatile WeftSurface.Program weft$program;
++
++    NormalNoise weft$surfaceNoise() {
++        return this.surfaceNoise;
++    }
++
++    NormalNoise weft$secondaryNoise() {
++        return this.surfaceSecondaryNoise;
++    }
++
++    PositionalRandomFactory weft$noiseRandom() {
++        return this.noiseRandom;
++    }
++    // Weft end - surface runs
+ 
+     public SurfaceSystem(RandomState randomState, BlockState defaultBlock, int seaLevel, PositionalRandomFactory noiseRandom) {
+         this.defaultBlock = defaultBlock;
+@@ -99,7 +_,18 @@
+                 return "ChunkBlockColumn " + pos;
+             }
+         };
++        // Weft start - surface runs
++        final boolean twin = chunk instanceof weft.worldgen.NoiseCheck.Twin;
++        if (!twin && WeftSurface.SWITCH.on() && WeftSurface.build(this, randomState, biomeManager, useLegacyRandomSource, context, chunk, noiseChunk, ruleSource, this.defaultBlock, blockColumn, mutableBlockPos)) {
++            return;
++        }
++        // Weft end - surface runs
+         SurfaceRules.Context context1 = new SurfaceRules.Context(this, randomState, chunk, noiseChunk, biomeManager::getBiome, biomes, context);
++        // Weft start - biome cells
++        if (!twin && weft.worldgen.BiomeCells.SWITCH.on()) {
++            context1.weft$cells = new weft.worldgen.BiomeCells(biomeManager, chunk, context1.pos);
++        }
++        // Weft end - biome cells
+         SurfaceRules.SurfaceRule surfaceRule = ruleSource.apply(context1);
+         BlockPos.MutableBlockPos mutableBlockPos1 = new BlockPos.MutableBlockPos();
+ 
+@@ -109,7 +_,8 @@
+                 int i3 = minBlockZ + i1;
+                 int i4 = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, i, i1) + 1;
+                 mutableBlockPos.setX(i2).setZ(i3);
+-                Holder<Biome> biome = biomeManager.getBiome(mutableBlockPos1.set(i2, useLegacyRandomSource ? 0 : i4, i3));
++                mutableBlockPos1.set(i2, useLegacyRandomSource ? 0 : i4, i3); // Weft - biome cells
++                Holder<Biome> biome = context1.weft$cells != null ? context1.weft$cells.apply(mutableBlockPos1) : biomeManager.getBiome(mutableBlockPos1); // Weft - biome cells
+                 if (biome.is(Biomes.ERODED_BADLANDS)) {
+                     this.erodedBadlandsExtension(blockColumn, i2, i3, i4, chunk);
+                 }
+@@ -202,7 +_,7 @@
+         return Optional.ofNullable(blockState);
+     }
+ 
+-    private void erodedBadlandsExtension(BlockColumn blockColumn, int x, int z, int height, LevelHeightAccessor level) {
++    void erodedBadlandsExtension(BlockColumn blockColumn, int x, int z, int height, LevelHeightAccessor level) {
+         double d = 0.2;
+         double min = Math.min(Math.abs(this.badlandsSurfaceNoise.getValue(x, 0.0, z) * 8.25), this.badlandsPillarNoise.getValue(x * 0.2, 0.0, z * 0.2) * 15.0);
+         if (!(min <= 0.0)) {
+@@ -230,7 +_,7 @@
+         }
+     }
+ 
+-    private void frozenOceanExtension(int minSurfaceLevel, Biome biome, BlockColumn blockColumn, BlockPos.MutableBlockPos topWaterPos, int x, int z, int height) {
++    void frozenOceanExtension(int minSurfaceLevel, Biome biome, BlockColumn blockColumn, BlockPos.MutableBlockPos topWaterPos, int x, int z, int height) {
+         double d = 1.28;
+         double min = Math.min(Math.abs(this.icebergSurfaceNoise.getValue(x, 0.0, z) * 8.25), this.icebergPillarNoise.getValue(x * 1.28, 0.0, z * 1.28) * 15.0);
+         if (!(min <= 1.8)) {

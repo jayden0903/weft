@@ -1,0 +1,27 @@
+--- a/net/minecraft/world/level/levelgen/structure/StructureStart.java
++++ b/net/minecraft/world/level/levelgen/structure/StructureStart.java
+@@ -87,6 +_,24 @@
+     public void placeInChunk(
+         WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator, RandomSource random, BoundingBox box, ChunkPos chunkPos
+     ) {
++        // Weft start - features on several threads: chunks that lie apart may contain parts of one start, whose pieces remember what they have placed and where the ground is
++        if (level instanceof final net.minecraft.server.level.WorldGenRegion region && org.bukkit.event.world.AsyncStructureGenerateEvent.getHandlerList().getRegisteredListeners().length != 0) {
++            synchronized (region.getMinecraftWorld().getWorld().getPopulators()) { // plugins and their transformers know only one thread per world, as for populators
++                synchronized (this) {
++                    this.weft$placeInChunk(level, structureManager, generator, random, box, chunkPos);
++                }
++            }
++            return;
++        }
++        synchronized (this) {
++            this.weft$placeInChunk(level, structureManager, generator, random, box, chunkPos);
++        }
++    }
++
++    private void weft$placeInChunk(
++        WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator, RandomSource random, BoundingBox box, ChunkPos chunkPos
++    ) {
++        // Weft end - features on several threads
+         List<StructurePiece> list = this.pieceContainer.pieces();
+         if (!list.isEmpty()) {
+             BoundingBox boundingBox = list.get(0).boundingBox;

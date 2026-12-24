@@ -1,0 +1,111 @@
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
+@@ -447,6 +_,69 @@
+     protected final int[] chunkCheckDelayedUpdatesCenter = new int[16 * 16];
+     protected final int[] chunkCheckDelayedUpdatesNeighbour = new int[16 * 16];
+ 
++    // Weft start - light of new chunks
++    @org.jetbrains.annotations.Nullable
++    private byte[] weft$levels(final int chunkX, final int chunkY, final int chunkZ) {
++        final SWMRNibbleArray nibble = this.getNibbleFromCache(chunkX, chunkY, chunkZ);
++        return nibble == null ? null : nibble.weft$levels();
++    }
++
++    /**
++     * The heights of a section, one bit each, at which both sides of the border have no light, and get none from any block around.
++     * In this chunk every block that gives light has been lit; the ones of the neighbour are asked for.
++     */
++    private int weft$darkRows(final int chunkX, final int chunkY, final int chunkZ, final AxisDirection direction) {
++        final boolean alongX = direction.x != 0;
++        final boolean last = direction.x + direction.z > 0;
++        final int otherX = chunkX + direction.x;
++        final int otherZ = chunkZ + direction.z;
++        final int dark = weft.worldgen.NewLight.darkRows(this.weft$levels(chunkX, chunkY, chunkZ), alongX, last)
++            & weft.worldgen.NewLight.darkRows(this.weft$levels(otherX, chunkY, otherZ), alongX, !last);
++        if (dark == 0) {
++            return 0;
++        }
++        int rows = dark & (dark >>> 1 | 1 << 15) & (dark << 1 | 1);
++        if ((rows & 1 << 15) != 0 && !(weft.worldgen.NewLight.isDarkRow(this.weft$levels(chunkX, chunkY + 1, chunkZ), 0, alongX, last)
++            && weft.worldgen.NewLight.isDarkRow(this.weft$levels(otherX, chunkY + 1, otherZ), 0, alongX, !last))) {
++            rows ^= 1 << 15;
++        }
++        if ((rows & 1) != 0 && !(weft.worldgen.NewLight.isDarkRow(this.weft$levels(chunkX, chunkY - 1, chunkZ), 15, alongX, last)
++            && weft.worldgen.NewLight.isDarkRow(this.weft$levels(otherX, chunkY - 1, otherZ), 15, alongX, !last))) {
++            rows ^= 1;
++        }
++        // the chunks at both ends of the border
++        final int near = last ? 15 : 0;
++        final int far = 15 - near;
++        for (int side = -1; side <= 1 && rows != 0; side += 2) {
++            final int end = side < 0 ? 15 : 0;
++            if (alongX) {
++                rows &= weft.worldgen.NewLight.darkColumn(this.weft$levels(chunkX, chunkY, chunkZ + side), near, end)
++                    & weft.worldgen.NewLight.darkColumn(this.weft$levels(otherX, chunkY, otherZ + side), far, end);
++            } else {
++                rows &= weft.worldgen.NewLight.darkColumn(this.weft$levels(chunkX + side, chunkY, chunkZ), end, near)
++                    & weft.worldgen.NewLight.darkColumn(this.weft$levels(otherX + side, chunkY, otherZ), end, far);
++            }
++        }
++        if (rows == 0 || this.emittedLightMask == 0) {
++            return rows;
++        }
++        final LevelChunkSection section = this.getChunkSection(otherX, chunkY, otherZ);
++        if (section == null || section.hasOnlyAir() || !section.maybeHas(PlatformHooks.get().maybeHasLightEmission())) {
++            return rows;
++        }
++        for (int left = rows; left != 0; left &= left - 1) {
++            final int y = Integer.numberOfTrailingZeros(left);
++            for (int i = 0; i < 16; ++i) {
++                if (section.getBlockState(alongX ? far : i, y, alongX ? i : far).getLightEmission() != 0) {
++                    rows ^= 1 << y;
++                    break;
++                }
++            }
++        }
++        return rows;
++    }
++    // Weft end - light of new chunks
++
+     protected void checkChunkEdge(final LightChunkGetter lightAccess, final ChunkAccess chunk,
+                                   final int chunkX, final int chunkY, final int chunkZ) {
+         final SWMRNibbleArray currNibble = this.getNibbleFromCache(chunkX, chunkY, chunkZ);
+@@ -469,6 +_,12 @@
+                 // both are zero, nothing to check.
+                 continue;
+             }
++            // Weft start - light of new chunks
++            final int weft$dark = weft.worldgen.NewLight.SWITCH.on() ? this.weft$darkRows(chunkX, chunkY, chunkZ, direction) : 0;
++            if (weft$dark == 0xFFFF && !weft.Weft.VERIFY) {
++                continue;
++            }
++            // Weft end - light of new chunks
+ 
+             // this chunk
+             final int incX;
+@@ -505,6 +_,25 @@
+             int centerDelayedChecks = 0;
+             int neighbourDelayedChecks = 0;
+             for (int currY = chunkY << 4, maxY = currY | 15; currY <= maxY; ++currY) {
++                // Weft start - light of new chunks
++                if ((weft$dark >>> (currY & 15) & 1) != 0) {
++                    if (!weft.Weft.VERIFY) {
++                        continue;
++                    }
++                    int wrong = 0;
++                    for (int i = 0; i < 16; ++i) {
++                        final int x = startX + incX * i;
++                        final int z = startZ + incZ * i;
++                        if (this.getLightLevel(x, currY, z) != 0 || this.calculateLightValue(lightAccess, x, currY, z, 0) != 0
++                            || this.getLightLevel(x + neighbourOffX, currY, z + neighbourOffZ) != 0 || this.calculateLightValue(lightAccess, x + neighbourOffX, currY, z + neighbourOffZ, 0) != 0) {
++                            ++wrong;
++                        }
++                    }
++                    final int count = wrong;
++                    final int y = currY;
++                    weft.Verify.check("gen.light borders", wrong == 0, () -> count + " blocks at " + chunkX + " " + chunkZ + " height " + y + " " + direction);
++                }
++                // Weft end - light of new chunks
+                 for (int i = 0, currX = startX, currZ = startZ; i < 16; ++i, currX += incX, currZ += incZ) {
+                     final int neighbourX = currX + neighbourOffX;
+                     final int neighbourZ = currZ + neighbourOffZ;

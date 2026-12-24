@@ -1,0 +1,147 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/executor/RadiusAwarePrioritisedExecutor.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/executor/RadiusAwarePrioritisedExecutor.java
+@@ -13,9 +_,31 @@
+ public class RadiusAwarePrioritisedExecutor {
+ 
+     private static final Comparator<DependencyNode> DEPENDENCY_NODE_COMPARATOR = (final DependencyNode t1, final DependencyNode t2) -> {
++        // Weft start - near chunks first
++        final int due = Long.compare(t1.weft$due, t2.weft$due);
++        if (due != 0) {
++            return due;
++        }
++        // Weft end - near chunks first
+         return Long.compare(t1.id, t2.id);
+     };
+ 
++    // Weft start - near chunks first
++    public interface WeftOrder {
++        long due(int chunkX, int chunkZ);
++    }
++    public volatile WeftOrder weft$order; // which of the tasks that may run now comes first; those that touch the same chunks keep their order in any case
++    // Weft end - near chunks first
++
++    // Weft start - areas are taken when a task starts, not when it is queued
++    // Paper lets a task wait for the last one queued before it that touches one of its chunks, and that one for the last before it: in a row of neighbours each waits for the
++    // one beside it although every third could run. Here the first tasks that touch nothing of what is running are taken. Which of two neighbours comes first is open in any case.
++    public static final weft.Switch WEFT_FREE = weft.Switch.of("gen.freeorder", true);
++    private final boolean weft$free = WEFT_FREE.on();
++    private static final int WEFT_LOOK = 128; // tasks looked at
++    private static final int WEFT_KEPT = 4; // that many of the first ones, if they cannot run yet, keep later ones off their chunks, so that they are not passed over for ever
++    // Weft end - areas are taken when a task starts, not when it is queued
++
+     private final PrioritisedExecutor executor;
+     private final DependencyTree[] queues = new DependencyTree[Priority.TOTAL_SCHEDULABLE_PRIORITIES];
+     private static final int NO_TASKS_QUEUED = -1;
+@@ -197,7 +_,79 @@
+             this.maxToSchedule = maxToSchedule;
+         }
+ 
++        // Weft start - areas are taken when a task starts, not when it is queued
++        private final java.util.TreeSet<DependencyNode> weft$waiting = new java.util.TreeSet<>(DEPENDENCY_NODE_COMPARATOR);
++        private final DependencyNode[] weft$kept = new DependencyNode[WEFT_KEPT];
++
++        private boolean weft$taken(final DependencyNode node, final int kept) {
++            final Task task = node.task;
++            for (int i = 0; i < kept; ++i) {
++                final Task other = this.weft$kept[i].task;
++                final int reach = task.radius + other.radius;
++                if (Math.abs(task.chunkX - other.chunkX) <= reach && Math.abs(task.chunkZ - other.chunkZ) <= reach) {
++                    return true;
++                }
++            }
++            for (int z = task.chunkZ - task.radius; z <= task.chunkZ + task.radius; ++z) {
++                for (int x = task.chunkX - task.radius; x <= task.chunkX + task.radius; ++x) {
++                    if (this.nodeByPosition.containsKey(CoordinateUtils.getChunkKey(x, z))) {
++                        return true;
++                    }
++                }
++            }
++            return false;
++        }
++
++        private PrioritisedExecutor.PrioritisedTask weft$tryPush() {
++            if (this.currentlyExecuting >= this.maxToSchedule || this.isInfiniteRadiusScheduled) {
++                return null;
++            }
++            DependencyNode infinite;
++            while ((infinite = this.infiniteRadius.peek()) != null && infinite.purged) {
++                this.pollInfinite();
++            }
++            int looked = 0;
++            int kept = 0;
++            for (final java.util.Iterator<DependencyNode> iterator = this.weft$waiting.iterator(); iterator.hasNext();) {
++                final DependencyNode node = iterator.next();
++                if (node.purged) {
++                    iterator.remove();
++                    continue;
++                }
++                if (infinite != null && DEPENDENCY_NODE_COMPARATOR.compare(infinite, node) < 0) {
++                    break;
++                }
++                if (++looked > WEFT_LOOK) {
++                    return null;
++                }
++                if (this.weft$taken(node, kept)) {
++                    if (kept < WEFT_KEPT) {
++                        this.weft$kept[kept++] = node;
++                    }
++                    continue;
++                }
++                iterator.remove();
++                final Task task = node.task;
++                for (int z = task.chunkZ - task.radius; z <= task.chunkZ + task.radius; ++z) {
++                    for (int x = task.chunkX - task.radius; x <= task.chunkX + task.radius; ++x) {
++                        this.nodeByPosition.put(CoordinateUtils.getChunkKey(x, z), node);
++                    }
++                }
++                ++this.currentlyExecuting;
++                return task.pushTask(this.executor);
++            }
++            if (infinite == null || looked != 0 || this.currentlyExecuting != 0) {
++                return null;
++            }
++            ++this.currentlyExecuting;
++            this.pollInfinite();
++            this.isInfiniteRadiusScheduled = true;
++            return infinite.task.pushTask(this.executor);
++        }
++        // Weft end - areas are taken when a task starts, not when it is queued
++
+         public boolean hasWaitingTasks() {
++            if (!this.weft$waiting.isEmpty()) return true; // Weft - areas are taken when a task starts, not when it is queued
+             return !this.awaiting.isEmpty() || !this.infiniteRadius.isEmpty();
+         }
+ 
+@@ -215,6 +_,13 @@
+                 return;
+             }
+ 
++            // Weft start - areas are taken when a task starts, not when it is queued
++            if (this.scheduler.weft$free) {
++                this.weft$waiting.add(node);
++                return;
++            }
++            // Weft end - areas are taken when a task starts, not when it is queued
++
+             // set up dependency for node
+             final Task task = node.task;
+ 
+@@ -360,6 +_,7 @@
+         }
+ 
+         public PrioritisedExecutor.PrioritisedTask tryPushTask() {
++            if (this.scheduler.weft$free) return this.weft$tryPush(); // Weft - areas are taken when a task starts, not when it is queued
+             if (this.currentlyExecuting >= this.maxToSchedule || this.isInfiniteRadiusScheduled) {
+                 return null;
+             }
+@@ -423,8 +_,10 @@
+         // true -> scheduled but cancelled
+         private boolean purged;
+         private final long id;
++        private final long weft$due; // Weft - near chunks first
+ 
+         public DependencyNode(final Task task, final DependencyTree tree) {
++            this.weft$due = task.scheduler.weft$order == null ? 0L : task.scheduler.weft$order.due(task.chunkX, task.chunkZ); // Weft - near chunks first
+             this.task = task;
+             this.id = tree.nextId();
+             this.tree = tree;

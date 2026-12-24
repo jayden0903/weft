@@ -1,0 +1,37 @@
+--- a/net/minecraft/world/level/levelgen/feature/TreeFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/TreeFeature.java
+@@ -185,6 +_,11 @@
+         BlockPos.MutableBlockPos mutableBlockPos = new BlockPos.MutableBlockPos();
+         int i2 = 0;
+         list.get(0).addAll(rootPositions);
++        // Weft start - faces of trees and buildings: one way through a set as long as nothing is added to it, instead of looking for its first entry from the start each time
++        final boolean weft$keep = weft.worldgen.ShapeEdge.SWITCH.on();
++        Iterator<BlockPos> weft$kept = null;
++        int weft$keptOf = -1;
++        // Weft end - faces of trees and buildings
+ 
+         while (true) {
+             while (i2 >= 7 || !list.get(i2).isEmpty()) {
+@@ -192,7 +_,12 @@
+                     return discreteVoxelShape;
+                 }
+ 
+-                Iterator<BlockPos> iterator = list.get(i2).iterator();
++                // Weft start - faces of trees and buildings
++                final int weft$at = i2;
++                Iterator<BlockPos> iterator = weft$keep && weft$kept != null && weft$keptOf == i2 && weft$kept.hasNext() ? weft$kept : list.get(i2).iterator();
++                weft$kept = iterator;
++                weft$keptOf = i2;
++                // Weft end - faces of trees and buildings
+                 BlockPos blockPos1 = iterator.next();
+                 iterator.remove();
+                 if (box.isInside(blockPos1)) {
+@@ -215,7 +_,7 @@
+                                 if (!optionalDistanceAt.isEmpty()) {
+                                     int min = Math.min(optionalDistanceAt.getAsInt(), i2 + 1);
+                                     if (min < 7) {
+-                                        list.get(min).add(mutableBlockPos.immutable());
++                                        if (list.get(min).add(mutableBlockPos.immutable()) && min == weft$at) weft$kept = null; // Weft - faces of trees and buildings
+                                         i2 = Math.min(i2, min);
+                                     }
+                                 }

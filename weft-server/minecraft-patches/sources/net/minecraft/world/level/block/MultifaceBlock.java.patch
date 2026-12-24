@@ -1,0 +1,18 @@
+--- a/net/minecraft/world/level/block/MultifaceBlock.java
++++ b/net/minecraft/world/level/block/MultifaceBlock.java
+@@ -246,6 +_,7 @@
+     }
+ 
+     public static boolean hasFace(BlockState state, Direction direction) {
++        if (weft.worldgen.Faces.SWITCH.on()) return weft.worldgen.Faces.has(state, direction); // Weft - faces of veins and lichen
+         BooleanProperty faceProperty = getFaceProperty(direction);
+         return state.getValueOrElse(faceProperty, Boolean.valueOf(false));
+     }
+@@ -257,6 +_,7 @@
+     }
+ 
+     public static boolean canAttachTo(BlockGetter level, Direction direction, BlockPos pos, BlockState state) {
++        if (weft.worldgen.Faces.SWITCH.on()) return weft.worldgen.Faces.canAttach(level, pos, state, direction); // Weft - faces of veins and lichen
+         return Block.isFaceFull(state.getBlockSupportShape(level, pos), direction.getOpposite())
+             || Block.isFaceFull(state.getCollisionShape(level, pos), direction.getOpposite());
+     }

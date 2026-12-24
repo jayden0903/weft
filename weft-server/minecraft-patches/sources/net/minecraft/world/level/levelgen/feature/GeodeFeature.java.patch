@@ -1,0 +1,170 @@
+--- a/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
+@@ -41,8 +_,7 @@
+         int i1 = geodeConfiguration.maxGenOffset;
+         List<Pair<BlockPos, Integer>> list = Lists.newLinkedList();
+         int i2 = geodeConfiguration.distributionPoints.sample(randomSource);
+-        WorldgenRandom worldgenRandom = new WorldgenRandom(new LegacyRandomSource(worldGenLevel.getSeed()));
+-        NormalNoise normalNoise = NormalNoise.create(worldgenRandom, -4, 1.0);
++        // Weft - rows of geodes - created below if it is needed
+         List<BlockPos> list1 = Lists.newLinkedList();
+         double d = (double)i2 / geodeConfiguration.outerWallDistance.getMaxValue();
+         GeodeLayerSettings geodeLayerSettings = geodeConfiguration.geodeLayerSettings;
+@@ -96,6 +_,12 @@
+         List<BlockPos> list2 = Lists.newArrayList();
+         Predicate<BlockState> predicate = isReplaceable(geodeConfiguration.geodeBlockSettings.cannotReplace);
+ 
++        // Weft start - rows of geodes
++        if (WEFT_SWITCH.on() && i <= i1) {
++            this.weft$shell(worldGenLevel, randomSource, geodeConfiguration, blockPos, i, i1 - i + 1, list, flag ? list1 : List.of(), flag, d1, d2, d3, d4, d5, predicate, list2);
++        } else {
++        NormalNoise normalNoise = weft$noise(worldGenLevel.getSeed()).noise;
++        // Weft end - rows of geodes
+         for (BlockPos blockPos2 : BlockPos.betweenClosed(blockPos.offset(i, i, i), blockPos.offset(i1, i1, i1))) {
+             double d6 = normalNoise.getValue(blockPos2.getX(), blockPos2.getY(), blockPos2.getZ()) * geodeConfiguration.noiseMultiplier;
+             double d7 = 0.0;
+@@ -142,6 +_,7 @@
+             }
+         }
+ 
++        } // Weft - rows of geodes
+         List<BlockState> list3 = geodeBlockSettings.innerPlacements;
+ 
+         for (BlockPos blockPos1 : list2) {
+@@ -167,4 +_,136 @@
+ 
+         return true;
+     }
++
++    // Weft start - rows of geodes
++    private static final weft.Switch WEFT_SWITCH = weft.Switch.of("gen.geodes", true);
++
++    /** The noise of all geodes of a world: it only depends on the seed. */
++    private record WeftNoise(long seed, NormalNoise noise, net.minecraft.world.level.levelgen.synth.WeftOctaves octaves) {
++    }
++
++    @javax.annotation.Nullable private static volatile WeftNoise weft$noise;
++
++    private static WeftNoise weft$noise(final long seed) {
++        WeftNoise noise = weft$noise;
++        if (noise == null || noise.seed != seed) {
++            final NormalNoise made = NormalNoise.create(new WorldgenRandom(new LegacyRandomSource(seed)), -4, 1.0);
++            noise = new WeftNoise(seed, made, net.minecraft.world.level.levelgen.synth.WeftOctaves.of(made));
++            weft$noise = noise;
++        }
++        return noise;
++    }
++
++    /**
++     * The blocks in the order of the original, x first. The noise is computed for columns, rows that are too far away from all points are left out,
++     * and the crack is only looked at where there is a geode.
++     */
++    private void weft$shell(
++        final WorldGenLevel level, final RandomSource random, final GeodeConfiguration config, final BlockPos origin, final int from, final int n, final List<Pair<BlockPos, Integer>> points,
++        final List<BlockPos> cracks, final boolean crack, final double filling, final double inner, final double middle, final double outer, final double crackSize,
++        final Predicate<BlockState> replaceable, final List<BlockPos> placements
++    ) {
++        final GeodeBlockSettings blocks = config.geodeBlockSettings;
++        final double crackOffset = config.geodeCrackSettings.crackPointOffset;
++        final int minX = origin.getX() + from;
++        final int minY = origin.getY() + from;
++        final int minZ = origin.getZ() + from;
++        final net.minecraft.world.level.levelgen.synth.WeftOctaves octaves = weft$noise(level.getSeed()).octaves;
++        final double[] heights = new double[n];
++        final int[] at = new int[n];
++        for (int i = 0; i < n; ++i) {
++            heights[i] = minY + i;
++            at[i] = i;
++        }
++        final net.minecraft.world.level.levelgen.synth.WeftOctaves.Heights table = octaves.heights(heights);
++        final double[] noise = new double[n * n * n]; // z, y, x
++        final double[] column = new double[n];
++        final double[] second = new double[n];
++        double most = Double.NEGATIVE_INFINITY;
++        for (int z = 0; z < n; ++z) {
++            for (int x = 0; x < n; ++x) {
++                octaves.column(table, minX + x, minZ + z, at, n, column, second);
++                for (int y = 0; y < n; ++y) {
++                    final double value = column[y] * config.noiseMultiplier;
++                    noise[(z * n + y) * n + x] = value;
++                    most = Math.max(most, value);
++                }
++            }
++        }
++        final int count = points.size();
++        final int[] px = new int[count];
++        final int[] py = new int[count];
++        final int[] pz = new int[count];
++        final double[] offset = new double[count];
++        int p = 0;
++        for (final Pair<BlockPos, Integer> point : points) {
++            px[p] = point.getFirst().getX();
++            py[p] = point.getFirst().getY();
++            pz[p] = point.getFirst().getZ();
++            offset[p++] = point.getSecond().intValue();
++        }
++        final double[] sum = new double[n];
++        final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
++        for (int z = minZ; z < minZ + n; ++z) {
++            for (int y = minY; y < minY + n; ++y) {
++                double bound = 0.0; // the same sum with the point in this row and the largest noise
++                for (int i = 0; i < count; ++i) {
++                    final double dy = y - py[i];
++                    final double dz = z - pz[i];
++                    bound += 1.0 / Math.sqrt(dy * dy + dz * dz + offset[i]) + most;
++                }
++                if (bound < outer) {
++                    continue;
++                }
++                final int row = ((z - minZ) * n + y - minY) * n;
++                java.util.Arrays.fill(sum, 0.0);
++                for (int i = 0; i < count; ++i) {
++                    final double dy = y - py[i];
++                    final double dz = z - pz[i];
++                    final double dy2 = dy * dy;
++                    final double dz2 = dz * dz;
++                    final int first = minX - px[i];
++                    final double off = offset[i];
++                    for (int x = 0; x < n; ++x) {
++                        final double dx = first + x;
++                        sum[x] += 1.0 / Math.sqrt(dx * dx + dy2 + dz2 + off) + noise[row + x]; // whole numbers: the order of these does not matter
++                    }
++                }
++                for (int x = 0; x < n; ++x) {
++                    final double d7 = sum[x];
++                    if (d7 < outer) {
++                        continue;
++                    }
++                    pos.set(minX + x, y, z);
++                    double d8 = 0.0;
++                    for (final BlockPos blockPos3 : cracks) {
++                        d8 += Mth.invSqrt(pos.distSqr(blockPos3) + crackOffset) + noise[row + x];
++                    }
++                    if (crack && d8 >= crackSize && d7 < filling) {
++                        this.safeSetBlock(level, pos, Blocks.AIR.defaultBlockState(), replaceable);
++                        for (final Direction direction : DIRECTIONS) {
++                            final BlockPos beside = pos.relative(direction);
++                            final FluidState fluidState = level.getFluidState(beside);
++                            if (!fluidState.isEmpty()) {
++                                level.scheduleTick(beside, fluidState.getType(), 0);
++                            }
++                        }
++                    } else if (d7 >= filling) {
++                        this.safeSetBlock(level, pos, blocks.fillingProvider.getState(random, pos), replaceable);
++                    } else if (d7 >= inner) {
++                        final boolean alternate = random.nextFloat() < config.useAlternateLayer0Chance;
++                        this.safeSetBlock(level, pos, (alternate ? blocks.alternateInnerLayerProvider : blocks.innerLayerProvider).getState(random, pos), replaceable);
++                        if ((!config.placementsRequireLayer0Alternate || alternate) && random.nextFloat() < config.usePotentialPlacementsChance) {
++                            placements.add(pos.immutable());
++                        }
++                    } else if (d7 >= middle) {
++                        this.safeSetBlock(level, pos, blocks.middleLayerProvider.getState(random, pos), replaceable);
++                    } else if (d7 >= outer) {
++                        this.safeSetBlock(level, pos, blocks.outerLayerProvider.getState(random, pos), replaceable);
++                    }
++                }
++            }
++        }
++    }
++    // Weft end - rows of geodes
+ }

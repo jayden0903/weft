@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/level/levelgen/placement/PlacementFilter.java
++++ b/net/minecraft/world/level/levelgen/placement/PlacementFilter.java
+@@ -10,5 +_,14 @@
+         return this.shouldPlace(context, random, pos) ? Stream.of(pos) : Stream.of();
+     }
+ 
++    // Weft start - feature positions without streams
++    @Override
++    public void weft$positions(weft.worldgen.Positions positions, int next, BlockPos pos) {
++        if (this.shouldPlace(positions.context, positions.random, pos)) {
++            positions.next(next, pos);
++        }
++    }
++    // Weft end - feature positions without streams
++
+     protected abstract boolean shouldPlace(PlacementContext context, RandomSource random, BlockPos pos);
+ }

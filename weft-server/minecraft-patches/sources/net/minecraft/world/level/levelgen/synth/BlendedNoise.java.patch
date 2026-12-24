@@ -1,0 +1,43 @@
+--- a/net/minecraft/world/level/levelgen/synth/BlendedNoise.java
++++ b/net/minecraft/world/level/levelgen/synth/BlendedNoise.java
+@@ -78,6 +_,40 @@
+         );
+     }
+ 
++    // Weft start - noise by cells
++    PerlinNoise weft$min() {
++        return this.minLimitNoise;
++    }
++
++    PerlinNoise weft$max() {
++        return this.maxLimitNoise;
++    }
++
++    PerlinNoise weft$main() {
++        return this.mainNoise;
++    }
++
++    double weft$xzMultiplier() {
++        return this.xzMultiplier;
++    }
++
++    double weft$yMultiplier() {
++        return this.yMultiplier;
++    }
++
++    double weft$xzFactor() {
++        return this.xzFactor;
++    }
++
++    double weft$yFactor() {
++        return this.yFactor;
++    }
++
++    double weft$smear() {
++        return this.smearScaleMultiplier;
++    }
++    // Weft end - noise by cells
++
+     public BlendedNoise withNewRandom(RandomSource random) {
+         return new BlendedNoise(random, this.xzScale, this.yScale, this.xzFactor, this.yFactor, this.smearScaleMultiplier);
+     }
