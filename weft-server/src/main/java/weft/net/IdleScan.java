@@ -51,6 +51,15 @@ public final class IdleScan {
         }
     }
 
+    /** The same between two ticks, for up to {@value BLOCK} entities. */
+    public void warmUp(final Entity[] entities, final int from, final int to) {
+        if (IdleTracking.SWITCH.on()) {
+            this.entities = entities;
+            this.touched = this.touch(from, to);
+            this.entities = null;
+        }
+    }
+
     private int touch(final int from, final int to) {
         int sum = 0;
         for (int i = from; i < to; ++i) {

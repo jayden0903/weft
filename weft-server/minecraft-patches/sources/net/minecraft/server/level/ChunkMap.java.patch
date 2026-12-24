@@ -76,7 +76,7 @@
      protected void removeEntity(Entity entity) {
          org.spigotmc.AsyncCatcher.catchOp("entity untrack"); // Spigot
          if (entity instanceof ServerPlayer serverPlayer) {
-@@ -936,24 +_,75 @@
+@@ -936,24 +_,89 @@
          ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null); // Paper - optimise entity tracker
      }
  
@@ -101,6 +101,20 @@
 +        // Weft start - areas - the loop is a method of its own, for the whole level or for an area
 +        this.weft$track(null, trackerEntities, this.weft$view, this.weft$idleScan);
 +    }
++
++    // Weft start - warm up
++    private ca.spottedleaf.moonrise.common.list.ReferenceList<Entity> weft$trackerEntities() {
++        return ((ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup) this.level.moonrise$getEntityLookup()).trackerEntities;
++    }
++
++    public int weft$tracked() {
++        return this.weft$trackerEntities().size();
++    }
++
++    public void weft$warmUp(final int from, final int to) {
++        this.weft$idleScan.warmUp(this.weft$trackerEntities().getRawDataUnchecked(), from, to);
++    }
++    // Weft end - warm up
 +
 +    /** For an area of a divided level. Whoever runs it. */
 +    public void weft$track(final weft.area.Here here, final weft.area.Area area) {

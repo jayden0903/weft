@@ -69,10 +69,11 @@
              try { Thread.sleep(100); } catch (InterruptedException ex) {} // CraftBukkit - SPIGOT-625 - give server at least a chance to send packets
          }
  
-@@ -1163,6 +_,8 @@
+@@ -1163,6 +_,9 @@
              if (!this.initServer()) {
                  throw new IllegalStateException("Failed to initialize server");
              }
++            weft.engine.HugePages.start(); // Weft - large memory pages
 +            weft.net.JoinWarmup.run(this); // Weft - join warm-up
 +            if (weft.engine.WeftEngine.SWITCH.enabled() || weft.area.Areas.ENABLED) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
  
@@ -86,7 +87,7 @@
              org.spigotmc.WatchdogThread.tick();
              // Paper end
              org.spigotmc.WatchdogThread.hasStarted = true; // Paper
-@@ -1379,8 +_,16 @@
+@@ -1379,8 +_,17 @@
          super.managedBlock(() -> throwIfFatalException() && isDone.getAsBoolean());
      }
  
@@ -100,6 +101,7 @@
 +        weft.net.JoinQueue.drain(this); // Weft - join queue
          this.runAllTasks();
 +        weft.world.Pause.use(this); // Weft - work between ticks
++        weft.net.MainWaker.tickEnded(this, lastTick); // Weft - stay awake, warm up
          this.waitingForNextTick = true;
  
          try {
