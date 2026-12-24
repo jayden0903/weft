@@ -12,14 +12,20 @@ import weft.Verify;
 import weft.Weft;
 import weft.compat.ClassTemplate.Add;
 import weft.compat.ClassTemplate.Replace;
+import weft.skript.Changes;
 import weft.skript.Immutable;
 import weft.skript.Name;
 import weft.skript.Names;
 import weft.skript.PerClass;
+import weft.skript.Place;
 import weft.skript.SaveWait;
 import weft.skript.SkriptPatches;
+import weft.skript.compile.Code;
+import weft.skript.compile.Still;
 import weft.skript.code.ch.njol.skript.classes.ClassInfo;
 import weft.skript.code.ch.njol.skript.registrations.Classes;
+import weft.skript.code.ch.njol.skript.util.Date;
+import weft.skript.code.org.skriptlang.skript.lang.converter.Converters;
 
 public class Variables {
 
@@ -47,6 +53,10 @@ public class Variables {
     /** true: values of this class never change and Skript saves them as they are, so any thread can do it. */
     @Add
     private static final PerClass weft$saveLater = new PerClass();
+
+    /** The same for a date, null: not known yet. */
+    @Add
+    private static Boolean weft$datesLater;
 
     private static native void weft$setVariable(String name, Object value, Event event, boolean local);
 
@@ -108,6 +118,10 @@ public class Variables {
         if (!SkriptPatches.QUEUE.enabled()) {
             return weft$getVariable(name.shown, event, false);
         }
+        final Object now = weft$now(name);
+        if (now != Place.GONE && (!Weft.VERIFY || weft$isNow(name, now))) {
+            return now;
+        }
         variablesLock.readLock().lock();
         try {
             if (!changeQueue.isEmpty()) {
@@ -122,6 +136,98 @@ public class Variables {
         }
     }
 
+    /** The value of a global variable that was found before, without a lock; {@link Place#GONE} if it has to be looked for. */
+    @Add
+    private static Object weft$now(final Name name) {
+        final Place place = name.place;
+        // Skript's own way takes a change out of the queue before it is made
+        return place != null && name.single && SkriptPatches.READS.on() && SkriptPatches.QUEUE.enabled() && changeQueue.isEmpty() ? place.now() : Place.GONE;
+    }
+
+    @Add
+    private static boolean weft$isNow(final Name name, final Object now) {
+        if (weft$getVariable(name.shown, null, false) == now) {
+            Verify.check("skript.reads", true, () -> name.shown);
+            return true;
+        }
+        // another thread may have written in between, and more than once: nobody can while this lock is held
+        variablesLock.readLock().lock();
+        try {
+            final Object own = weft$getVariable(name.shown, null, false);
+            final Object again = weft$now(name);
+            // changes that came to wait meanwhile, or an entry that went, end what was known
+            Verify.check("skript.reads", own == again || again == Place.GONE, () -> name.shown + ": " + now + ", then " + again + ", Skript has " + own);
+        } finally {
+            variablesLock.readLock().unlock();
+        }
+        return true;
+    }
+
+    /** Where changes of this variable or list are counted, null if there are too many already. */
+    @Add
+    public static Changes weft$changes(final Name name) {
+        variablesLock.readLock().lock();
+        try {
+            return variables.weft$changes(name);
+        } finally {
+            variablesLock.readLock().unlock();
+        }
+    }
+
+    /** How many storages there were when {@link #weft$files} was worked out. */
+    @Add
+    private static int weft$storages = -1;
+    @Add
+    private static boolean weft$files;
+
+    /**
+     * Whether giving a variable the value that it has already does nothing. Skript would write the same line into its file
+     * once more. That is all with the files that it writes by itself, but a database can have readers of its own.
+     */
+    @Add
+    public static boolean weft$sameIsNothing() {
+        final int storages = STORAGES.size();
+        if (storages != weft$storages) {
+            boolean files = true;
+            for (final VariablesStorage storage : STORAGES) {
+                files &= storage.getClass().getName().equals("ch.njol.skript.variables.FlatFileStorage");
+            }
+            weft$files = files;
+            weft$storages = storages;
+        }
+        return weft$files;
+    }
+
+    /** Whether the tree has this value as well for a name whose value in the map it is. */
+    @Add
+    public static boolean weft$inTree(final Name name, final Object value) {
+        if (!variables.weft$apart) {
+            return true;
+        }
+        variablesLock.readLock().lock();
+        try {
+            return java.util.Objects.equals(variables.weft$inTree(name.parts), value);
+        } finally {
+            variablesLock.readLock().unlock();
+        }
+    }
+
+    /** Whether the variable has this value already, or none if it is to be deleted. */
+    @Add
+    private static boolean weft$isSame(final Name name, final Object value) {
+        if (!name.single || !SkriptPatches.SAME.on() || value != null && !Immutable.is(value.getClass())) {
+            return false;
+        }
+        Object now = weft$now(name);
+        if (now == Place.GONE) {
+            if (!SkriptPatches.QUEUE.enabled()) {
+                return false;
+            }
+            now = weft$get(name, null, false);
+        }
+        return (now == null ? value == null : now.equals(value)) && weft$sameIsNothing() && weft$inTree(name, value) && (!Weft.VERIFY || weft$isNow(name, now));
+    }
+
     /** {@link #setVariable(String, Object, Event, boolean)} for a finished name. */
     @Add
     public static void weft$set(final Name name, final Object value, final Event event, final boolean local) {
@@ -129,7 +235,10 @@ public class Variables {
             setVariable(name.shown, value, event, local);
         } else if (local) {
             weft$locals(event).weft$put(name.low, name.star, name.exact, name.parts, value);
-        } else if (variablesLock.writeLock().tryLock()) {
+        } else if (!Changes.waiting && weft$isSame(name, value)) {
+            // else Skript would make those that wait
+            return;
+        } else if (weft$happens(name.shown, value) && variablesLock.writeLock().tryLock()) {
             try {
                 if (!changeQueue.isEmpty()) {
                     processChangeQueue();
@@ -142,6 +251,41 @@ public class Variables {
         } else {
             queueVariableChange(name.low, value);
         }
+    }
+
+    /** Always true. */
+    @Add
+    private static boolean weft$happens(final String name, final Object value) {
+        if (Weft.VERIFY && Code.isMain() && Still.isAsked()) {
+            final Object now = weft$getVariable(name, null, false);
+            if (!weft$sameIsNothing() || !java.util.Objects.equals(now, value) || value != null && !Immutable.is(value.getClass())) {
+                Still.happens(name + ", " + value + " in place of " + now);
+            }
+        }
+        return true;
+    }
+
+    /** Whether this event has local variables. */
+    @Add
+    public static boolean weft$hasLocals(final Event event) {
+        return !localVariables.isEmpty() && localVariables.get(event) != null;
+    }
+
+    public static native VariablesMap removeLocals(Event event);
+
+    /** Puts the value of a local variable that was kept elsewhere, null for none, where Skript looks for it. */
+    @Add
+    public static void weft$flush(final Event event, final Name name, final Object value) {
+        final VariablesMap map = value == null ? localVariables.get(event) : weft$locals(event);
+        if (map != null) {
+            map.weft$put(name.low, name.star, name.exact, name.parts, value);
+        }
+    }
+
+    /** What a variable has after it was given this value. */
+    @Add
+    public static Object weft$kept(final Object value) {
+        return value == null || Classes.weft$asIs(value.getClass()) ? value : Converters.convert(value, Classes.getSuperClassInfo(value.getClass()).getSerializeAs());
     }
 
     @Add
@@ -159,6 +303,9 @@ public class Variables {
 
     @Replace
     public static void setVariable(final String name, final Object value, final Event event, final boolean local) {
+        if (!local) {
+            weft$happens(name, value);
+        }
         if (!local || event == null || !SkriptPatches.NAMES.on() || value != null && !Classes.weft$asIs(value.getClass())) {
             weft$setVariable(name, value, event, local);
             return;
@@ -198,38 +345,54 @@ public class Variables {
 
     @Replace
     private static void queueVariableChange(final String name, final Object value) {
-        if (!SkriptPatches.QUEUE.enabled()) {
-            weft$queueVariableChange(name, value);
+        final VariableChange change = SkriptPatches.QUEUE.enabled() ? new VariableChange(name, value) : null;
+        // all at once, or two threads leave them with a different last value
+        synchronized (weft$lastChange) {
+            if (change == null) {
+                weft$queueVariableChange(name, value);
+            } else {
+                changeQueue.add(change);
+                weft$lastChange.put(name, change);
+            }
+            Changes.waiting = true;
+        }
+        if (change == null) {
             return;
         }
-        final VariableChange change = new VariableChange(name, value);
-        // both at once, or two threads leave them with a different last value
-        synchronized (weft$lastChange) {
-            changeQueue.add(change);
-            weft$lastChange.put(name, change);
-        }
+        // who has remembered a value asks again, and finds the queue
+        variables.weft$wrote(Names.split(name));
     }
 
     /** Only under the write lock, like Skript's own. */
     @Replace
     static void processChangeQueue() {
-        if (!SkriptPatches.QUEUE.enabled()) {
-            weft$processChangeQueue();
-            return;
-        }
-        while (true) {
-            final VariableChange change;
+        try {
+            if (!SkriptPatches.QUEUE.enabled()) {
+                weft$processChangeQueue();
+            } else {
+                weft$makeWaiting();
+            }
+        } finally {
+            // also if a value cannot be saved
             synchronized (weft$lastChange) {
-                change = changeQueue.poll();
-                if (change != null) {
+                Changes.waiting = !changeQueue.isEmpty();
+            }
+        }
+    }
+
+    @Add
+    private static void weft$makeWaiting() {
+        for (VariableChange change; (change = changeQueue.peek()) != null;) {
+            try {
+                variables.setVariable(change.name, change.value);
+            } finally {
+                // only now: who finds the queue empty reads values without a lock
+                synchronized (weft$lastChange) {
+                    changeQueue.poll();
                     // stays if there is a later one
                     weft$lastChange.remove(change.name, change);
                 }
             }
-            if (change == null) {
-                break;
-            }
-            variables.setVariable(change.name, change.value);
             saveVariableChange(change.name, change.value);
         }
     }
@@ -238,7 +401,8 @@ public class Variables {
 
     @Replace
     private static void saveVariableChange(final String name, final Object value) {
-        if (value == null || !SkriptPatches.SAVE.on() || !weft$saveLater(value.getClass())) {
+        final Object later = value == null || !SkriptPatches.SAVE.on() ? null : weft$later(value);
+        if (later == null) {
             weft$saveVariableChange(name, value);
             return;
         }
@@ -246,8 +410,20 @@ public class Variables {
             return;
         }
         final SerializedVariable variable = new SerializedVariable(name, null);
-        variable.weft$raw = value;
+        variable.weft$raw = later;
         saveQueue.add(variable);
+    }
+
+    /** What another thread can turn into bytes at any time, null if there is nothing like that. */
+    @Add
+    private static Object weft$later(final Object value) {
+        if (value.getClass() == Date.class) {
+            if (weft$datesLater == null) {
+                weft$datesLater = weft$saveLater(Date.class);
+            }
+            return weft$datesLater ? new Date(((Date) value).getTime()) : null;
+        }
+        return weft$saveLater(value.getClass()) ? value : null;
     }
 
     @Add
@@ -258,9 +434,10 @@ public class Variables {
             return known == Boolean.TRUE;
         }
         boolean later = false;
-        if (Immutable.is(type)) {
+        if (Immutable.is(type) || type == Date.class) {
             final ClassInfo<?> info = Classes.getExactClassInfo(type);
-            later = info != null && info.getSerializeAs() == null && info.getSerializer() != null;
+            later = info != null && info.getSerializeAs() == null && info.getSerializer() != null
+                && (type != Date.class || info.getSerializer().getClass().getClassLoader() == Classes.class.getClassLoader());
         }
         slot.value = later;
         return later;

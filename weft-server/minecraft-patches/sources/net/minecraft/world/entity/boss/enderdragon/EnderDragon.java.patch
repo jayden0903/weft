@@ -1,0 +1,24 @@
+--- a/net/minecraft/world/entity/boss/enderdragon/EnderDragon.java
++++ b/net/minecraft/world/entity/boss/enderdragon/EnderDragon.java
+@@ -423,10 +_,10 @@
+                 double d2 = entity.getX() - d;
+                 double d3 = entity.getZ() - d1;
+                 double max = Math.max(d2 * d2 + d3 * d3, 0.1);
+-                entity.push(d2 / max * 4.0, 0.2F, d3 / max * 4.0, this); // Paper - Add EntityKnockbackByEntityEvent and EntityPushedByEntityAttackEvent
++                weft.lane.PluginTurns.on(entity, () -> entity.push(d2 / max * 4.0, 0.2F, d3 / max * 4.0, this)); // Paper - Add EntityKnockbackByEntityEvent and EntityPushedByEntityAttackEvent
+                 if (!this.phaseManager.getCurrentPhase().isSitting() && livingEntity.getLastHurtByMobTimestamp() < entity.tickCount - 2) {
+                     DamageSource damageSource = this.damageSources().mobAttack(this);
+-                    entity.hurtServer(level, damageSource, 5.0F);
++                    entity.weft$hurt(level, damageSource, 5.0F);
+                     EnchantmentHelper.doPostAttackEffects(level, entity, damageSource);
+                 }
+             }
+@@ -437,7 +_,7 @@
+         for (Entity entity : entities) {
+             if (entity instanceof LivingEntity) {
+                 DamageSource damageSource = this.damageSources().mobAttack(this);
+-                entity.hurtServer(level, damageSource, 10.0F);
++                entity.weft$hurt(level, damageSource, 10.0F);
+                 EnchantmentHelper.doPostAttackEffects(level, entity, damageSource);
+             }
+         }

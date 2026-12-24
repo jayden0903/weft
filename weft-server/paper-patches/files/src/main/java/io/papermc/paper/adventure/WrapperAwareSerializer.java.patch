@@ -1,0 +1,20 @@
+--- a/src/main/java/io/papermc/paper/adventure/WrapperAwareSerializer.java
++++ b/src/main/java/io/papermc/paper/adventure/WrapperAwareSerializer.java
+@@ -23,6 +_,17 @@
+         if (input instanceof AdventureComponent) {
+             return ((AdventureComponent) input).adventure;
+         }
++        // Weft start - text of the server without codecs
++        final Component direct = weft.text.ServerText.toAdventure(input);
++        if (direct != null) {
++            if (weft.Weft.VERIFY) weft.text.ServerText.verify(this.weft$deserialize(input), direct);
++            return direct;
++        }
++        return this.weft$deserialize(input);
++    }
++
++    private Component weft$deserialize(final net.minecraft.network.chat.Component input) {
++        // Weft end - text of the server without codecs
+         final RegistryOps<Object> ops = this.javaOps.get();
+         final Object obj = ComponentSerialization.CODEC.encodeStart(ops, input)
+             .getOrThrow(s -> new RuntimeException("Failed to encode Minecraft Component: " + input + "; " + s));

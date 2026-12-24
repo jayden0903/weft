@@ -25,6 +25,14 @@ final class Calls extends Bridge {
     private static final MethodHandle TYPE;
     private static final MethodHandle PROCESS;
     private static final MethodHandle PROTOCOL;
+    private static final MethodHandle NEW_MARKER;
+    private static final Object SERVER_SIDE;
+    private static final MethodHandle HAS_POST;
+    private static final MethodHandle SCHEDULED;
+    private static final MethodHandle OUTBOUND;
+    private static final MethodHandle INVOKE_PART;
+    private static final MethodHandle ASYNC;
+    private static final MethodHandle HAS_ASYNC;
     private static final Object PLAY;
 
     static {
@@ -45,6 +53,14 @@ final class Calls extends Bridge {
             TYPE = (MethodHandle) data.get(i++);
             PROCESS = (MethodHandle) data.get(i++);
             PROTOCOL = (MethodHandle) data.get(i++);
+            NEW_MARKER = (MethodHandle) data.get(i++);
+            SERVER_SIDE = data.get(i++);
+            HAS_POST = (MethodHandle) data.get(i++);
+            SCHEDULED = (MethodHandle) data.get(i++);
+            OUTBOUND = (MethodHandle) data.get(i++);
+            INVOKE_PART = (MethodHandle) data.get(i++);
+            ASYNC = (MethodHandle) data.get(i++);
+            HAS_ASYNC = (MethodHandle) data.get(i++);
             PLAY = data.get(i++);
         } catch (final IllegalAccessException e) {
             throw new ExceptionInInitializerError(e);
@@ -86,6 +102,61 @@ final class Calls extends Bridge {
             final Object event = (Object) NEW_EVENT.invokeExact(injector, container, (Object) null, player);
             INVOKE.invokeExact(manager, event);
             return event;
+        } catch (final Throwable e) {
+            throw Calls.<RuntimeException>pass(e);
+        }
+    }
+
+    @Override
+    Object callPart(final Object injector, final Object manager, final Object type, final Object packet, final Object marker) {
+        try {
+            final Object container = (Object) NEW_CONTAINER.invokeExact(type, packet);
+            final Object player = (Object) PLAYER.invokeExact(injector);
+            final Object listeners = (Object) OUTBOUND.invokeExact(manager);
+            final Object event = (Object) NEW_EVENT.invokeExact(listeners, container, marker, player);
+            INVOKE_PART.invokeExact(listeners, event);
+            return event;
+        } catch (final Throwable e) {
+            throw Calls.<RuntimeException>pass(e);
+        }
+    }
+
+    @Override
+    Object event(final Object injector, final Object type, final Object packet, final Object marker) {
+        try {
+            final Object container = (Object) NEW_CONTAINER.invokeExact(type, packet);
+            final Object player = (Object) PLAYER.invokeExact(injector);
+            return (Object) NEW_EVENT.invokeExact(injector, container, marker, player);
+        } catch (final Throwable e) {
+            throw Calls.<RuntimeException>pass(e);
+        }
+    }
+
+    @Override
+    Object newMarker(final Object type) {
+        try {
+            return (Object) NEW_MARKER.invokeExact(SERVER_SIDE, type);
+        } catch (final Throwable e) {
+            throw Calls.<RuntimeException>pass(e);
+        }
+    }
+
+    @Override
+    boolean isMarked(final Object marker) {
+        try {
+            final Object scheduled = (Object) SCHEDULED.invokeExact(marker);
+            return (boolean) HAS_POST.invokeExact(marker) || scheduled != null && !((java.util.Deque<?>) scheduled).isEmpty();
+        } catch (final Throwable e) {
+            throw Calls.<RuntimeException>pass(e);
+        }
+    }
+
+    @Override
+    boolean hasAsyncListener(final Object manager, final Object type, final Object packet) {
+        try {
+            final Object container = (Object) NEW_CONTAINER.invokeExact(type, packet);
+            final Object event = (Object) NEW_EVENT.invokeExact((Object) this, container, (Object) null, (Object) null);
+            return (boolean) HAS_ASYNC.invokeExact((Object) ASYNC.invokeExact(manager), event);
         } catch (final Throwable e) {
             throw Calls.<RuntimeException>pass(e);
         }

@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/level/ServerEntity.java
 +++ b/net/minecraft/server/level/ServerEntity.java
-@@ -94,10 +_,69 @@
+@@ -94,10 +_,79 @@
      private boolean forceStateResync;
      public void onPlayerAdd() {
          this.forceStateResync = true;
@@ -63,6 +63,16 @@
 +        );
 +    }
 +    // Weft end - skip idle entities
++
++    // Weft start - several threads
++    /** Whether {@link #sendChanges} could run code of a plugin or write something that does not belong to this tracker, see TrackerPass. */
++    public boolean weft$needsServerThread() {
++        final List<Entity> passengers = this.entity.getPassengers();
++        return passengers != this.lastPassengers && !passengers.equals(this.lastPassengers) // who gets off is teleported
++            || this.entity instanceof ItemFrame frame && frame.getItem().getItem() instanceof MapItem // renderers
++            || this.entity.hurtMarked && this.entity instanceof ServerPlayer && org.bukkit.event.player.PlayerVelocityEvent.getHandlerList().getRegisteredListeners().length != 0;
++    }
++    // Weft end - several threads
 +
      public void sendChanges() {
 +        if (weft.area.Areas.VERIFY) weft.area.Witness.entity(this.entity, "sendChanges"); // Weft - areas
@@ -201,11 +211,10 @@
      private void handleMinecartPosRot(NewMinecartBehavior behavior, byte yRot, byte xRot, boolean dirty) {
          this.sendDirtyEntityData();
          if (behavior.lerpSteps.isEmpty()) {
-@@ -306,6 +_,34 @@
-         this.entity.stopSeenByPlayer(player);
+@@ -307,10 +_,42 @@
          player.connection.send(new ClientboundRemoveEntitiesPacket(this.entity.getId()));
      }
-+
+ 
 +    // Weft start - tape
 +    /** {@link #addPairing} for several players at once. */
 +    public void weft$addPairing(final List<ServerPlayer> newPlayers, final weft.net.PlayerNumbers numbers) {
@@ -221,7 +230,8 @@
 +        if (players.size() > 1) {
 +            final List<Packet<? super ClientGamePacketListener>> list = new ArrayList<>();
 +            this.sendPairingData(players.get(0), list::add); // the same for all of them, nobody sees himself
-+            if (weft.net.Tape.here().broadcast(numbers, new ClientboundBundlePacket(list), numbers.audience(players), true)) {
++            final ClientboundBundlePacket packet = new ClientboundBundlePacket(list);
++            if (weft.net.Tape.shares(numbers, packet, players) && (weft.net.TapeStrip.show(this.weft$tracker, this.entity, numbers, players, packet) || weft.net.Tape.here().broadcast(numbers, packet, numbers.audience(players), true, this.entity))) { // Weft - quiet
 +                for (final ServerPlayer player : players) {
 +                    this.entity.startSeenByPlayer(player);
 +                }
@@ -233,6 +243,15 @@
 +        }
 +    }
 +    // Weft end - tape
- 
++
      public void addPairing(ServerPlayer player) {
          List<Packet<? super ClientGamePacketListener>> list = new ArrayList<>();
+         this.sendPairingData(player, list::add);
+-        player.connection.send(new ClientboundBundlePacket(list));
++        // Weft start - several threads
++        final ClientboundBundlePacket packet = new ClientboundBundlePacket(list);
++        if (!weft.net.TapeStrip.show(this.weft$tracker, this.entity, this.level.getChunkSource().chunkMap.weft$numbers, List.of(player), packet)) player.connection.send(packet);
++        // Weft end - several threads
+         this.entity.startSeenByPlayer(player);
+     }
+ 

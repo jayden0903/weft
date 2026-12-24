@@ -84,8 +84,47 @@ public final class EntityAhead {
         } catch (final RuntimeException ignored) {
             // see readAhead
         }
-        sink = sum;
+        if (sum == NEVER) {
+            sink = sum;
+        }
     }
+
+    /**
+     * The same for the share of one thread, which it takes in this order.
+     *
+     * @param next the first of the turns that come now
+     * @param to the end of them
+     * @param end the end of the share
+     * @param goesOn whether the turns before these were run just now: then the next ones have been read half already
+     */
+    public static void readShare(final Entity[] entities, final int[] order, final int next, final int to, final int end, final boolean goesOn) {
+        if (!SWITCH.on()) {
+            return;
+        }
+        final boolean rest = REST.on();
+        int sum = 0;
+        try {
+            for (int i = goesOn ? next + 2 * BATCH : next, last = Math.min(end, to + 2 * BATCH); i < last; ++i) {
+                final Entity entity = entities[order[i]];
+                sum += entity == null ? 0 : readLines(entity);
+            }
+            for (int i = goesOn ? next + BATCH : next, last = Math.min(end, to + BATCH); i < last; ++i) {
+                final Entity entity = entities[order[i]];
+                sum += entity == null || !isLikelyActive(entity) ? 0 : rest ? readRestingParts(entity) : readParts(entity);
+            }
+            for (int i = next; i < to; ++i) {
+                final Entity entity = entities[order[i]];
+                sum += entity == null || !isLikelyActive(entity) ? 0 : readRest(entity, rest);
+            }
+        } catch (final RuntimeException ignored) {
+            // see readAhead
+        }
+        if (sum == NEVER) {
+            sink = sum; // a line that all threads write would be dearer than what is read here
+        }
+    }
+
+    private static final int NEVER = 0x5EED_1234;
 
     private static void readAhead(final IteratorSafeOrderedReferenceSet<Entity> entities, final int next, final int size) {
         try {

@@ -109,7 +109,7 @@ public final class Areas {
     /** For {@code /weft areas}: each area with the time of its last tick, and what its gates were asked since the last call. Main thread, between ticks. */
     public static List<String> describe() {
         final List<String> lines = new ArrayList<>();
-        lines.add(ENABLED ? "areas are " + (SWITCH.on() ? "on" : "off") + ", " + Crew.parallelism() + " threads" : "off, start the server with -Dweft.areas=true");
+        lines.add(ENABLED ? "areas are " + (SWITCH.on() ? "on" : "off") + ", " + Crew.parallelism() + " threads, " + HelperGain.describe() : "off, start the server with -Dweft.areas=true");
         if (ENABLED) {
             for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
                 for (final Area area : level.weft$areas.all()) {

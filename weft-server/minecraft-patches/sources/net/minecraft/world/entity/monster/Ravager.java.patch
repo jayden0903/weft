@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/entity/monster/Ravager.java
++++ b/net/minecraft/world/entity/monster/Ravager.java
+@@ -233,7 +_,7 @@
+ 
+                 for (LivingEntity livingEntity : this.level().getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(4.0), predicate)) {
+                     if (!(livingEntity instanceof AbstractIllager)) {
+-                        livingEntity.hurtServer(serverLevel, this.damageSources().mobAttack(this), 6.0F);
++                        livingEntity.weft$hurt(serverLevel, this.damageSources().mobAttack(this), 6.0F);
+                     }
+ 
+                     if (!(livingEntity instanceof Player)) {
+@@ -264,7 +_,7 @@
+         double d = entity.getX() - this.getX();
+         double d1 = entity.getZ() - this.getZ();
+         double max = Math.max(d * d + d1 * d1, 0.001);
+-        entity.push(d / max * 4.0, 0.2, d1 / max * 4.0, this); // Paper - Add EntityKnockbackByEntityEvent and EntityPushedByEntityAttackEvent
++        weft.lane.PluginTurns.on(entity, () -> entity.push(d / max * 4.0, 0.2, d1 / max * 4.0, this)); // Paper - Add EntityKnockbackByEntityEvent and EntityPushedByEntityAttackEvent
+     }
+ 
+     @Override

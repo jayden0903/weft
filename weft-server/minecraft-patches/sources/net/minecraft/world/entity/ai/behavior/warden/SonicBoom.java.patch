@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/entity/ai/behavior/warden/SonicBoom.java
++++ b/net/minecraft/world/entity/ai/behavior/warden/SonicBoom.java
+@@ -80,10 +_,10 @@
+                     }
+ 
+                     owner.playSound(SoundEvents.WARDEN_SONIC_BOOM, 3.0F, 1.0F);
+-                    if (livingEntity.hurtServer(level, level.damageSources().sonicBoom(owner), 10.0F)) {
++                    if (livingEntity.weft$hurt(level, level.damageSources().sonicBoom(owner), 10.0F)) {
+                         double d = 0.5 * (1.0 - livingEntity.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
+                         double d1 = 2.5 * (1.0 - livingEntity.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
+-                        livingEntity.push(vec32.x() * d1, vec32.y() * d, vec32.z() * d1, owner); // Paper - Add EntityKnockbackByEntityEvent and EntityPushedByEntityAttackEvent
++                        weft.lane.PluginTurns.on(livingEntity, () -> livingEntity.push(vec32.x() * d1, vec32.y() * d, vec32.z() * d1, owner)); // Paper - Add EntityKnockbackByEntityEvent and EntityPushedByEntityAttackEvent
+                     }
+                 });
+         }

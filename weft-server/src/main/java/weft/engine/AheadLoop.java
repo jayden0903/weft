@@ -104,6 +104,7 @@ public abstract class AheadLoop {
                 Thread.onSpinWait();
             }
             this.waited += System.nanoTime() - start;
+            weft.Picture.end(weft.Picture.Piece.LAST, 4, weft.Picture.start() == 0L ? 0L : start);
         }
         return true;
     }
@@ -211,12 +212,14 @@ public abstract class AheadLoop {
         }
 
         private void runItem(final int item, final int slot) {
+            final long start = weft.Picture.start();
             try {
                 this.loop.run(item, slot);
                 this.done.setRelease(item, 1); // publishes the result. Nobody asks for it if the loop is over
             } catch (final Throwable thrown) {
                 this.failure = thrown;
             }
+            weft.Picture.end(weft.Picture.Piece.AHEAD, item, start);
         }
 
         /**

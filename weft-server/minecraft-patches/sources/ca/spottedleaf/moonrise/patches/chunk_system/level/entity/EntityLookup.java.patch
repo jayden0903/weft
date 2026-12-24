@@ -1,5 +1,14 @@
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -34,7 +_,7 @@
+ import java.util.function.Consumer;
+ import java.util.function.Predicate;
+ 
+-public abstract class EntityLookup implements LevelEntityGetter<Entity> {
++public abstract class EntityLookup extends weft.state.Padded implements LevelEntityGetter<Entity> { // Weft - price - its lock is not in the cache line of its fields
+ 
+     private static final Logger LOGGER = LoggerFactory.getLogger(EntityLookup.class);
+ 
 @@ -51,6 +_,7 @@
      protected final ConcurrentLong2ReferenceChainedHashTable<Entity> entityById = new ConcurrentLong2ReferenceChainedHashTable<>();
      protected final ConcurrentHashMap<UUID, Entity> entityByUUID = new ConcurrentHashMap<>();
@@ -125,38 +134,27 @@
  
          Entity currentlyMapped;
          if ((currentlyMapped = this.entityById.remove(entity.getId(), entity)) != entity) {
-@@ -510,6 +_,156 @@
+@@ -510,6 +_,145 @@
          }
      }
  
 +    // Weft start - state
 +    // The lists of entities may be read by any tick thread. Whoever changes one holds the lock of this object, also for the counts
 +    // that belong to it, and readers compare numbers before and after: of the chunks they look at, or of the whole level.
-+    /** How many changes of the lists have begun, and how many are over. */
-+    private int weft$begun;
-+    private int weft$ended;
-+    /** The same only for chunks that come and go. */
-+    private int weft$chunksBegun;
-+    private int weft$chunksEnded;
-+    private static final java.lang.invoke.VarHandle weft$BEGUN = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$begun", int.class);
-+    private static final java.lang.invoke.VarHandle weft$ENDED = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$ended", int.class);
-+    private static final java.lang.invoke.VarHandle weft$CHUNKS_BEGUN = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$chunksBegun", int.class);
-+    private static final java.lang.invoke.VarHandle weft$CHUNKS_ENDED = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(EntityLookup.class, "weft$chunksEnded", int.class);
++    private final weft.state.Moves weft$moves = new weft.state.Moves();
 +
 +    /** Before a look at any lists of the level. The result is only good if the number is even and still the same in {@link #weft$movesAfter}. */
 +    public final int weft$movesBefore() {
-+        final int ended = (int)weft$ENDED.getAcquire(this);
-+        return ended << 1 | ((int)weft$BEGUN.getOpaque(this) == ended ? 0 : 1);
++        return this.weft$moves.before();
 +    }
 +
 +    public final int weft$movesAfter() {
-+        java.lang.invoke.VarHandle.loadLoadFence();
-+        return (int)weft$BEGUN.getOpaque(this) << 1;
++        return this.weft$moves.after();
 +    }
 +
 +    /** With the lock. The second one can be the same or null. */
 +    private void weft$beginChange(final ChunkEntitySlices first, final ChunkEntitySlices second) {
-+        weft$BEGUN.setOpaque(this, this.weft$begun + 1);
++        this.weft$moves.begin();
 +        if (first != null) first.weft$changes();
 +        if (second != null && second != first) second.weft$changes();
 +        java.lang.invoke.VarHandle.storeStoreFence();
@@ -166,19 +164,19 @@
 +        java.lang.invoke.VarHandle.releaseFence();
 +        if (first != null) first.weft$changes();
 +        if (second != null && second != first) second.weft$changes();
-+        weft$ENDED.setOpaque(this, this.weft$ended + 1);
++        this.weft$moves.end();
 +    }
 +
 +    private void weft$beginChunks() {
-+        weft$BEGUN.setOpaque(this, this.weft$begun + 1);
-+        weft$CHUNKS_BEGUN.setOpaque(this, this.weft$chunksBegun + 1);
++        this.weft$moves.begin();
++        this.weft$moves.beginChunks();
 +        java.lang.invoke.VarHandle.storeStoreFence();
 +    }
 +
 +    private void weft$endChunks() {
 +        java.lang.invoke.VarHandle.releaseFence();
-+        weft$CHUNKS_ENDED.setOpaque(this, this.weft$chunksEnded + 1);
-+        weft$ENDED.setOpaque(this, this.weft$ended + 1);
++        this.weft$moves.endChunks();
++        this.weft$moves.end();
 +    }
 +
 +    /**
@@ -193,7 +191,7 @@
 +        if (!before) {
 +            java.lang.invoke.VarHandle.loadLoadFence();
 +        }
-+        int chunks = before ? (int)weft$CHUNKS_ENDED.getAcquire(this) : 0;
++        int chunks = before ? this.weft$moves.chunksEnded() : 0;
 +        long sum = 0L;
 +        for (int regionZ = minChunkZ >> REGION_SHIFT; regionZ <= maxChunkZ >> REGION_SHIFT; ++regionZ) {
 +            for (int regionX = minChunkX >> REGION_SHIFT; regionX <= maxChunkX >> REGION_SHIFT; ++regionX) {
@@ -221,7 +219,7 @@
 +        }
 +        java.lang.invoke.VarHandle.loadLoadFence();
 +        if (!before) {
-+            chunks = (int)weft$CHUNKS_BEGUN.getOpaque(this); // last: a chunk that goes while the numbers are added would make up for the changes of another one
++            chunks = this.weft$moves.chunksBegun(); // last: a chunk that goes while the numbers are added would make up for the changes of another one
 +        }
 +        return (chunks & 0x3FFFFFL) << 40 | sum & (1L << 40) - 1L;
 +    }
@@ -512,7 +510,7 @@
          }
      }
  
-@@ -897,11 +_,13 @@
+@@ -897,11 +_,14 @@
          final int relIndex = (chunkX & REGION_MASK) | ((chunkZ & REGION_MASK) << REGION_SHIFT);
  
          final ChunkSlicesRegion region = this.regions.get(key);
@@ -521,12 +519,13 @@
  
          if (remaining == 0) {
              this.regions.remove(key);
++            if (region.weft$counts != null) region.weft$counts.over(); // Weft - region counts
          }
 +        } finally { this.weft$endChunks(); } // Weft - state
      }
  
      public synchronized void addChunk(final int chunkX, final int chunkZ, final ChunkEntitySlices slices) {
-@@ -909,19 +_,48 @@
+@@ -909,19 +_,53 @@
          final int relIndex = (chunkX & REGION_MASK) | ((chunkZ & REGION_MASK) << REGION_SHIFT);
  
          ChunkSlicesRegion region = this.regions.get(key);
@@ -535,7 +534,7 @@
              region.add(relIndex, slices);
          } else {
 -            region = new ChunkSlicesRegion();
-+            region = new ChunkSlicesRegion(this.weft$arrivals, this); // Weft - region counts
++            region = new ChunkSlicesRegion(this); // Weft - region counts
 +            this.weft$arrivals.newRegion(); // Weft - region counts
              region.add(relIndex, slices);
              this.regions.put(key, region);
@@ -548,14 +547,19 @@
          private final ChunkEntitySlices[] slices = new ChunkEntitySlices[REGION_SIZE * REGION_SIZE];
          private int sliceCount;
 +        // Weft start - region counts
-+        final weft.entity.RegionCounts weft$counts;
++        public final weft.entity.RegionCounts weft$counts;
 +
 +        public ChunkSlicesRegion() {
-+            this(new weft.entity.Arrivals(), new Object());
++            this(new Object());
 +        }
 +
-+        ChunkSlicesRegion(final weft.entity.Arrivals arrivals, final Object lock) {
-+            this.weft$counts = weft.entity.RegionCounts.SWITCH.enabled() ? new weft.entity.RegionCounts(arrivals, lock) : null;
++        ChunkSlicesRegion(final Object lock) {
++            this.weft$counts = weft.entity.RegionCounts.SWITCH.enabled() ? new weft.entity.RegionCounts(lock) : null;
++        }
++
++        /** By index, some are null. */
++        public ChunkEntitySlices[] weft$slices() {
++            return this.slices;
 +        }
 +
 +        /** See {@link weft.entity.RegionCounts#chunksWith}. */

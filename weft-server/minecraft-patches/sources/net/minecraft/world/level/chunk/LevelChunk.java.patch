@@ -192,7 +192,7 @@
  
          this.postLoad = postLoad;
          this.blockTicks = blockTicks;
-@@ -224,7 +_,7 @@
+@@ -224,12 +_,21 @@
      // Paper start
      @Override
      public long getInhabitedTime() {
@@ -200,7 +200,21 @@
 +        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() + weft.world.TickTable.inhabitedIn(this.weft$table, this) /* Weft - tick table */ : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
      }
      // Paper end
++
++    // Weft start - looks at changed chunks
++    // True since the last look of each kind if the chunk was marked as changed, see weft.world.Touched. One field for each of those who look, because other threads mark chunks as well.
++    public boolean weft$touchedForTicks = true;
++    public boolean weft$touchedForStarts = true;
++    public boolean weft$touchedForLive = true;
++    public boolean weft$touchedForSpawns = true;
++    // Weft end - looks at changed chunks
  
+     @Override
+     public void markUnsaved() {
++        this.weft$touchedForTicks = this.weft$touchedForStarts = this.weft$touchedForLive = this.weft$touchedForSpawns = true; // Weft - looks at changed chunks
+         boolean isUnsaved = this.isUnsaved();
+         super.markUnsaved();
+         if (!isUnsaved) {
 @@ -260,6 +_,18 @@
              : super.getListenerRegistry(sectionY);
      }

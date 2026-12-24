@@ -16,6 +16,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.AABB;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Event;
@@ -92,7 +94,13 @@ public final class Lane {
     /** Grows when a call comes soon after the last one was answered. */
     private static int streak;
     private static int heard;
+    private static int heardInAll;
     private static long lastAnswer;
+    // for Loud: listeners of the main thread's own turns, how often and how long, and what it has done for others between them
+    private static long opened;
+    private static long openedAt;
+    private static long listenerNanos;
+    private static long othersNanos;
 
     private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
 
@@ -113,6 +121,13 @@ public final class Lane {
         Throwable thrown;
         volatile boolean done;
         volatile boolean sleeps;
+        /** For {@link weft.area.Trace}: the event, if it is one. */
+        @Nullable
+        Object what;
+        /** Only for {@link LaneTrace}. */
+        String name;
+        long began;
+        long ended;
         /** The one that the main thread was at when this one came. */
         @Nullable
         private Call outer;
@@ -159,7 +174,7 @@ public final class Lane {
             throw WeftAbort.INSTANCE;
         }
         if (event.getHandlers().getRegisteredListeners().length != 0) {
-            call(here, () -> Bukkit.getPluginManager().callEvent(event));
+            call(here, () -> Bukkit.getPluginManager().callEvent(event), event);
         }
     }
 
@@ -168,11 +183,18 @@ public final class Lane {
      * whole server. On the main thread it just runs. What it throws is thrown here.
      */
     public static void call(final Here here, final Runnable task) {
+        call(here, task, null);
+    }
+
+    /** @param what for looking at it: the event */
+    private static void call(final Here here, final Runnable task, @Nullable final Object what) {
         if (!here.ofAreaThread) {
             task.run();
             return;
         }
         final Call call = new Call(here, task, null);
+        call.what = what;
+        if (LaneTrace.ON) call.name = LaneTrace.name(what);
         send(call);
         if (call.thrown != null) {
             throw Lane.<RuntimeException>unchecked(call.thrown);
@@ -265,7 +287,7 @@ public final class Lane {
             reach(area);
             return;
         }
-        if (isOwn(here, area) || here.area != null && here.area.team != null) {
+        if (isOwn(here, area) || hasBorrowed(here, area) || here.area != null && here.area.team != null) {
             return;
         }
         LaneStats.borrowed(here, area, what);
@@ -337,9 +359,25 @@ public final class Lane {
         ++here.calls;
         here.waited += waited;
         LaneStats.waited(waited);
+        if (LaneTrace.ON) LaneTrace.call(call.name == null ? "borrowed" : call.name, call.began - call.since, call.ended - call.began, System.nanoTime() - call.ended);
+        if (weft.area.Trace.ON) {
+            weft.area.Trace.call(call.what != null ? call.what : call.task != null ? call.task : "another area", waited);
+        }
         if (call.wanted == null) {
             follow(here);
         }
+    }
+
+    /**
+     * Whether the turn of this area thread has that area at rest until it is over. While a turn has a loan the main thread does nothing else, and lets go of all areas that it has reached for it
+     * only when the turn is over. A player who leaves touches hundreds of chunks.
+     */
+    public static boolean hasBorrowed(final Here here, final Area area) {
+        if (here.area == null || !isOf(here.loan, here.area)) { // that of the last turn is not this one's, main may only not have noticed yet that it is over
+            return false;
+        }
+        final Area now = area.current();
+        return now.isWanted() && now.isAtRest();
     }
 
     /**
@@ -391,6 +429,15 @@ public final class Lane {
         return here != null && here.ofAreaThread && (!isOwn(here, entity.weft$area) || here.area == null || !here.area.contains(level, Mth.floor(x) >> 4, Mth.floor(z) >> 4));
     }
 
+    /** For a kind of entity that does something after its teleport: the server thread does that too, with the entity where it is then, and not a second time the caller. */
+    public static boolean isJourney(final Entity entity, final TeleportTransition to) {
+        return isJourney(entity, to.newLevel(), to.position().x, to.position().z);
+    }
+
+    public static <T> T travel(final Entity entity, final TeleportTransition to, final Supplier<T> task) {
+        return travel(entity, to.newLevel(), to.position().x, to.position().z, task);
+    }
+
     /** The whole teleport, with both ends at rest. */
     public static <T> T travel(final Entity entity, final Level level, final double x, final double z, final Supplier<T> task) {
         return ask(() -> {
@@ -411,6 +458,16 @@ public final class Lane {
     public static void reach(@Nullable final Area wanted) {
         final Here here = wanted != null && Areas.isAsking() ? Here.orNull() : null;
         if (here != null) {
+            LaneStats.asks(LaneStats.PLACE);
+            if (here.area != null && here.area.team != null) {
+                here.area.team.reached(here, null);
+            }
+            reachArea(here, wanted);
+        }
+    }
+
+    private static void reachArea(final Here here, @Nullable final Area wanted) {
+        if (wanted != null) {
             if (here.area != null && here.area.team != null && wanted.current() != here.area.current()) {
                 restTeam(here);
             }
@@ -451,6 +508,7 @@ public final class Lane {
             }
         }
         LaneStats.reached(System.nanoTime() - start);
+        if (LaneTrace.ON) LaneTrace.time("main waits for an area", System.nanoTime() - start);
     }
 
     private static void reachAll(final Here here, final List<Area> areas) {
@@ -465,11 +523,16 @@ public final class Lane {
 
     /** The area of an entity, wherever that is when its turn is over. One that is in no level belongs to whoever has it. */
     public static void reach(final Entity entity) {
-        if (!Areas.isAsking()) {
+        final Here here = Areas.isAsking() ? Here.orNull() : null;
+        if (here == null) {
             return;
         }
+        if (here.area != null && here.area.team != null && inLane) {
+            LaneStats.asks(here.area.team.mayTouch(here, entity) ? LaneStats.KNOWN : LaneStats.PLACE);
+            here.area.team.reached(here, entity);
+        }
         for (Area area = entity.weft$area; area != null; ) {
-            reach(area);
+            reachArea(here, area);
             final Area now = entity.weft$area;
             if (now == area) {
                 return;
@@ -479,11 +542,18 @@ public final class Lane {
     }
 
     public static void reach(final Level level, final BlockPos pos) {
-        reach(level, pos.getX() >> 4, pos.getZ() >> 4);
+        reachPlace(level, pos.getX() >> 4, pos.getZ() >> 4);
     }
 
     /** The area of a chunk. Nothing if there is none: then nobody can be there. */
     public static void reach(final Level level, final int chunkX, final int chunkZ) {
+        if (Areas.isAsking() && !makes(level, chunkX, chunkZ)) {
+            reachPlace(level, chunkX, chunkZ);
+        }
+    }
+
+    /** The same for the gates of the API, which have looked already who asks. */
+    static void reachPlace(final Level level, final int chunkX, final int chunkZ) {
         if (Areas.isAsking() && level instanceof final ServerLevel server) {
             reach(server.weft$areas.at(chunkX, chunkZ));
         }
@@ -509,10 +579,51 @@ public final class Lane {
         }
     }
 
+    // listeners beside a team, see Held
+
+    /** Main thread: the team beside whose turns listeners run, or null if nobody runs beside them or they have asked often already. */
+    @Nullable
+    private static Team beside(final Here here) {
+        final Team team = inLane && here.area != null && Held.SWITCH.on() ? here.area.team : null;
+        return team != null && team.isBeside() ? team : null;
+    }
+
+    /** Main thread, at a gate for a block: whether listeners beside a team only look at it, in the area of their turn. Then it stays as it is until they are done, and nobody has to rest. */
+    static boolean looks(@Nullable final LevelAccessor level, final int chunkX, final int chunkZ) {
+        final Here here = Here.now();
+        final Team team = beside(here);
+        if (team == null || !(level instanceof final ServerLevel server) || !here.area.contains(server, chunkX, chunkZ) || !Held.isLook()) {
+            return false;
+        }
+        LaneStats.asks(LaneStats.KNOWN);
+        team.looksAtBlocks(here);
+        return true;
+    }
+
+    /** The same for a gate in front of something new that comes into the world there. The gates of the server's own code do the rest, as in any other turn. */
+    static boolean makes(@Nullable final LevelAccessor level, final int chunkX, final int chunkZ) {
+        final Here here = Here.orNull();
+        if (here == null || here.ofAreaThread || beside(here) == null || !(level instanceof final ServerLevel server) || !here.area.contains(server, chunkX, chunkZ) || !Held.isNew()) {
+            return false;
+        }
+        LaneStats.asks(LaneStats.KNOWN);
+        return true;
+    }
+
+    static boolean makes(final Level level) {
+        final Here here = Here.now();
+        if (beside(here) == null || here.area.level != level || !Held.isNew()) {
+            return false;
+        }
+        LaneStats.asks(LaneStats.KNOWN);
+        return true;
+    }
+
     /** All areas of a level: for lists of all its entities, players or chunks. */
     public static void reach(final Level level) {
         final Here here = Areas.isAsking() ? Here.orNull() : null;
         if (here != null && level instanceof final ServerLevel server) {
+            LaneStats.asks(LaneStats.LEVEL);
             restTeam(here);
             reachAll(here, server.weft$areas.all());
         }
@@ -521,8 +632,13 @@ public final class Lane {
     /** Main thread: if it runs a turn of a team, nobody else does until that is over. */
     private static void restTeam(final Here here) {
         if (here.area != null && here.area.team != null) {
-            here.area.team.beforeListeners(here);
+            here.area.team.rest(here);
         }
+    }
+
+    /** Main thread: whether listeners run, or something else that others have called for. */
+    public static boolean isInListeners() {
+        return inLane;
     }
 
     /** Everybody: for a plugin that nobody can follow, and for things of the whole server. */
@@ -531,6 +647,7 @@ public final class Lane {
         if (here == null) {
             return;
         }
+        LaneStats.asks(LaneStats.EVERYTHING);
         restTeam(here);
         if (!everything) {
             final int from = REACHED.size();
@@ -594,8 +711,13 @@ public final class Lane {
         main = Thread.currentThread();
         long idle = System.nanoTime();
         while (!done.getAsBoolean()) {
-            if (serve() || PluginChannels.send()) {
+            final long trace = LaneTrace.ON ? System.nanoTime() : 0L;
+            if (serve()) {
                 idle = System.nanoTime();
+                if (LaneTrace.ON) LaneTrace.time("serveUntil: calls", idle - trace);
+            } else if (PluginChannels.send()) {
+                idle = System.nanoTime();
+                if (LaneTrace.ON) LaneTrace.time("serveUntil: packets put down", idle - trace);
             } else if (System.nanoTime() - idle < MAIN_SPIN_NANOS) {
                 Thread.onSpinWait();
             } else {
@@ -616,11 +738,26 @@ public final class Lane {
         }
     }
 
+    /**
+     * Steps of an item that somebody picks up or that merges with another one. A quiet turn does the same itself if nobody listens, so all that they touch besides the listeners has gates. Of other
+     * tasks nobody knows that: they are called for because only the server thread may do them.
+     */
+    private static final ClassValue<Boolean> ITEM_STEPS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(final Class<?> type) {
+            return type.getNestHost() == net.minecraft.world.entity.item.ItemEntity.class;
+        }
+    };
+
     private static void run(final Call call) {
+        final long began = System.nanoTime();
+        if (LaneTrace.ON) call.began = began;
         final Here here = Here.now();
         final Team team = call.area.team;
+        final boolean listeners = team != null && (call.what != null || call.task != null && ITEM_STEPS.get(call.task.getClass()));
+        final boolean wide = team != null && team.isWide();
         if (team != null) {
-            team.beforeCall(); // the whole place rests
+            team.beforeCall(call.here, listeners);
         }
         final Area area = here.area;
         final Turn turn = here.turn;
@@ -639,6 +776,10 @@ public final class Lane {
         final TurnState state = ((ca.spottedleaf.moonrise.common.util.TickThread)call.here.thread).weft$turnState.lend();
         call.outer = serving;
         serving = call;
+        final boolean isEvent = listeners && !outerLane;
+        if (isEvent) {
+            LaneStats.listens(System.nanoTime());
+        }
         try {
             if (call.wanted != null) {
                 reach(call.wanted);
@@ -647,6 +788,9 @@ public final class Lane {
             }
         } catch (final Throwable thrown) {
             call.thrown = thrown;
+        }
+        if (isEvent) {
+            LaneStats.listened();
         }
         TurnState.takeBack(state);
         call.here.startsBehaviours = here.startsBehaviours;
@@ -662,7 +806,7 @@ public final class Lane {
         serving = call.outer;
         here.area = area;
         over();
-        if (team != null) {
+        if (team != null && !wide) {
             team.go();
         }
         everything = outerEverything;
@@ -670,10 +814,14 @@ public final class Lane {
         Api.endTurn(outer);
         Api.caller(caller);
         if (!call.done) {
+            call.here.served += System.nanoTime() - began;
             answer(call);
         }
         if (!outerLane) {
             LaneStats.served(System.nanoTime() - start);
+        }
+        if (wide) {
+            team.restAgain(); // listeners that this one has come between go on, and they have seen things
         }
     }
 
@@ -694,6 +842,7 @@ public final class Lane {
 
     private static void answer(final Call call) {
         final Thread thread = call.here.thread; // afterwards the caller may go on
+        if (LaneTrace.ON) call.ended = System.nanoTime();
         call.done = true;
         if (call.sleeps) {
             LockSupport.unpark(thread);
@@ -728,8 +877,8 @@ public final class Lane {
         LaneStats.lent(System.nanoTime() - start);
     }
 
-    /** A lane turn for nobody: code of plugins that the server thread runs beside the areas. What it reaches goes on afterwards. */
-    static void own(final Runnable task) {
+    /** A lane turn for nobody: what the server thread does beside the areas, code of plugins or the chunk system. What it reaches goes on afterwards. */
+    public static void own(final Runnable task) {
         final Here here = Here.now();
         final int before = floor;
         final long outer = Api.beginTurn();
@@ -746,9 +895,38 @@ public final class Lane {
         }
     }
 
-    /** How many events with listeners the main thread has called while areas run. */
+    /** What the main thread has reached until now stays at rest over all its lane turns, until {@link #letGo}. Not in a lane turn. */
+    public static void hold() {
+        floor = REACHED.size();
+    }
+
+    public static void letGo() {
+        floor = 0;
+        over();
+    }
+
+    /** Main thread: how often listeners ran in its own turns while areas run, and for how many nanoseconds. */
+    public static long opened() {
+        return opened;
+    }
+
+    public static long listenerNanos() {
+        return listenerNanos;
+    }
+
+    /** Main thread: how long it has done something for others between two of its own turns. */
+    public static long othersNanos() {
+        return othersNanos;
+    }
+
+    /** How many events with listeners the main thread has called while areas run. Without those that it has called for others between two of its own turns, while it counts there. */
     static int heard() {
         return heard;
+    }
+
+    /** The same with all of them. */
+    public static int heardInAll() {
+        return heardInAll;
     }
 
     /** The lane turn is over: all areas that were reached go on. Main thread only. Inside of another lane turn those of the other one stay at rest. */
@@ -774,15 +952,19 @@ public final class Lane {
             return false;
         }
         ++heard;
+        ++heardInAll;
         if (inLane) {
             return false;
         }
         inLane = true;
+        ++opened;
+        LaneStats.listens(openedAt = System.nanoTime());
         floor = REACHED.size(); // what the server code of this turn has reached before stays at rest until the turn is over
         return true;
     }
 
     public static void close() {
+        listenerNanos += System.nanoTime() - openedAt;
         if (REACHED.size() > floor) {
             over();
             Api.nextTurn(); // mirrors that the listeners have made may belong to somebody who runs now
@@ -790,6 +972,12 @@ public final class Lane {
         floor = 0;
         inLane = false;
         final Here here = Here.now();
+        if (here.area != null && here.area.team != null) {
+            LaneStats.listened();
+            if (here.area.team.afterListeners(here)) {
+                Api.nextTurn(); // for the same reason
+            }
+        }
         final Entity entity = here.area == null ? null : here.turn.entity;
         if (entity != null && !isOwn(here, entity.weft$area)) {
             reach(entity); // as in follow: until the turn is over
@@ -819,6 +1007,21 @@ public final class Lane {
     }
 
     private static void serveBetween(final Here here) {
+        final long start = System.nanoTime();
+        final int before = heard;
+        final long opened = Lane.opened;
+        final long nanos = listenerNanos;
+        try {
+            serveOthers(here);
+        } finally {
+            heard = before; // whoever counts wants to know what his own turns do
+            Lane.opened = opened;
+            listenerNanos = nanos;
+            othersNanos += System.nanoTime() - start;
+        }
+    }
+
+    private static void serveOthers(final Here here) {
         final Area area = here.area;
         if (area == null) {
             serve();

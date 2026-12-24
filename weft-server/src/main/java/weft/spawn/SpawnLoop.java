@@ -152,12 +152,17 @@ public final class SpawnLoop {
 
     /** NaturalSpawner.createState with counts per player, which must be 0 before. */
     public NaturalSpawner.SpawnState countMobs(final int spawnableChunks, final NaturalSpawner.ChunkGetter chunks) {
+        return this.countMobs(spawnableChunks, chunks, false);
+    }
+
+    /** @param inAreas see {@link MobLedger#createState}; only with the ledger */
+    public NaturalSpawner.SpawnState countMobs(final int spawnableChunks, final NaturalSpawner.ChunkGetter chunks, final boolean inAreas) {
         this.tables.update();
         final NaturalSpawner.SpawnState state;
         if (MobLedger.SWITCH.on()) {
             this.reach.update();
             this.updatedAt = net.minecraft.server.MinecraftServer.currentTick;
-            state = this.level.weft$mobLedger.createState(spawnableChunks, this.tables, this.reach);
+            state = this.level.weft$mobLedger.createState(spawnableChunks, this.tables, this.reach, inAreas);
         } else {
             state = this.mobCount.createState(spawnableChunks, this.tables);
         }

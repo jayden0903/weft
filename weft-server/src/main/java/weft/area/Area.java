@@ -100,8 +100,15 @@ public final class Area {
 
     /** So dear in this tick that a team runs it, when the others are done: see {@link AreaRun}. */
     public boolean crowded;
-    /** Until this pass of the {@link Team} one thread runs the turns here. */
+    /** Until this pass of the {@link Team} one thread runs the turns of the entities here, and the second halves of the players. */
     public int teamRestsUntil;
+    public int playersRestUntil;
+    /** Whether a team is worth it for the second halves of the players, if plugins hear many of the turns here. */
+    public final weft.team.Worth playersWorth = new weft.team.Worth();
+    /** There is no other area, and a team is not worth it for everything here: {@link TeamGain} is not asked. For the ticks in which it is {@link #crowded}. */
+    boolean onItsOwn;
+    /** The same as for the players for the tracker. */
+    public final weft.team.Worth trackerWorth = new weft.team.Worth();
 
     static final int BEFORE_ENTITIES = 0;
     static final int ENTITIES = 1;
@@ -111,11 +118,29 @@ public final class Area {
 
     /** Nanoseconds of the last tick, for one thread: the dearest areas start first. */
     public long cost;
-    /** Nanoseconds that its thread has waited for the main thread in its last tick. While the main thread runs it itself nobody waits: then this fades, so that others are compared with it anew. */
-    long lane;
+    /** That much of {@link #cost} were packets of players that had come during the tick, see {@link PacketRound#drain}. */
+    long drained;
+    /** What plugins do in it. */
+    final Loud loud = new Loud();
     /** What a team is good for here, for each number of threads. */
     @Nullable
     private TeamGain[] gains;
+    /** Its place in {@link AreaMap#all}, and its line in the {@link Slate}. None before the first front. */
+    int index = -1;
+    /** So many of its connections have ticked in this tick and are still there. */
+    int ticked;
+    /** For {@link Trace}: on which thread and when. */
+    int ranOn;
+    long startedAt;
+    /** Without its second half, if that came later. */
+    long took;
+    int secondOn;
+    /** Where the thread that ran it last in this tick writes. Another one that goes on hands it over first, see {@link AreaRun#again}. */
+    @Nullable
+    weft.net.Tape tape;
+    long secondAt;
+    long tookSecond;
+    long[] marks;
 
     // ---- its own, null in the area that is a whole level
 
@@ -137,8 +162,8 @@ public final class Area {
     public final ArrayList<BlockEventData> waitingEvents = new ArrayList<>(0);
     @Nullable
     private final Set<ChunkHolder> changedChunks;
-    /** Its players, in the order of the level. Replaced, not changed. */
-    List<ServerPlayer> players = List.of();
+    /** Its players, in the order of the level. Replaced, not changed. Volatile: threads that do not run the area look at it for packets, see {@link PacketRound#isWaiting}. */
+    volatile List<ServerPlayer> players = List.of();
     @Nullable
     private final TickTable table;
     @Nullable
@@ -156,6 +181,11 @@ public final class Area {
     private SimpleThreadUnsafeRandom simpleRandom;
     /** The connections whose players it has in this tick, in the order in which Paper ticks them. */
     public final ArrayList<Connection> connections = new ArrayList<>(0);
+    /** What {@link PacketRound} has given it. */
+    final ArrayList<net.minecraft.server.TickTask> packets = new ArrayList<>(0);
+    /** Those of them that it could not handle, because the player was not here any more. */
+    final ArrayList<net.minecraft.server.TickTask> leftPackets = new ArrayList<>(0);
+    long packetsHandled;
     /** Chunks and players that are due to be saved, for the end of its next tick. Filled by the server thread while no area runs, see {@link AreaRun#saveLater}. */
     final ArrayList<Runnable> saves = new ArrayList<>(0);
     /** The part of what is limited for the whole level. */
@@ -176,9 +206,12 @@ public final class Area {
     private int steps;
     private int randomPlace;
     private long lastNumber;
+    /** See {@link weft.spawn.MobLedger#countInArea}. */
+    public int nextLedgerCheck;
     long subTicks;
     private int nextEntityId;
     private int endEntityId;
+    /** Since the last front, second halves and packets included. */
     private int usedEntityIds;
 
     Area(final ServerLevel level, final int id, final boolean ownsLists) {
@@ -250,14 +283,16 @@ public final class Area {
         return this.randomPlace = this.randomPlace * 3 + 1013904223;
     }
 
-    /** Server thread at the front: ids for the entities that this area may create, so that they do not depend on what other areas do meanwhile. */
-    void fillEntityIds() {
+    /** How many ids it should be given for the entities of its next tick, or 0 if it has enough. */
+    int wantedEntityIds() {
         final int wanted = Math.max(16, 2 * this.usedEntityIds);
-        this.usedEntityIds = 0;
-        if (this.endEntityId - this.nextEntityId < wanted) {
-            this.endEntityId = Entity.weft$takeIds(wanted);
-            this.nextEntityId = this.endEntityId - wanted;
-        }
+        return this.endEntityId - this.nextEntityId < wanted ? wanted : 0;
+    }
+
+    /** Server thread at the front: ids for the entities that this area may create, so that they do not depend on what other areas do meanwhile. */
+    void giveEntityIds(final int wanted) {
+        this.endEntityId = Entity.weft$takeIds(wanted);
+        this.nextEntityId = this.endEntityId - wanted;
     }
 
     /** By whoever runs the area. */
@@ -266,10 +301,25 @@ public final class Area {
         return this.nextEntityId < this.endEntityId ? this.nextEntityId++ : Entity.weft$takeIds(1) - 1;
     }
 
-    /** Server thread at the front. */
-    void prepare() {
-        this.fillEntityIds();
-        this.subTicks = this.level.weft$subTicks();
+    /** At the beginning of its tick, by whoever runs it: what the main thread has given it at the front. */
+    void readSlate(final AreaMap map) {
+        this.subTicks = map.subTicks;
+        this.budgets.readFrom(map.slate, this.index);
+        this.ticked = 0;
+        this.usedEntityIds = 0; // not at the end of its tick: with many threads its second half comes after that, and the ids would depend on their number
+    }
+
+    /** At the end of its tick, by whoever runs it: what the main thread has to know. */
+    void writeSlate(final AreaMap map) {
+        map.slate.write(this);
+        if (!this.waitingEvents.isEmpty()) {
+            map.eventsWait = true;
+        }
+    }
+
+    /** Nanoseconds that its next tick will take, without a second half that comes later. */
+    long forecast() {
+        return this.took;
     }
 
     /** For {@link AreaMap#nowhere}: whether nothing is in its lists that could tick there. Block entities can not without a FULL chunk. */
@@ -334,9 +384,20 @@ public final class Area {
         return area;
     }
 
+    /** Whether plugins hear so many of the turns here that a team would stand still most of the time: then it is measured for each list of turns whether one thread is faster. */
+    public boolean isLoud() {
+        return this.loud.calls * Allot.CALL > 0.1 * this.loud.own;
+    }
+
+    /** Whether each kind of work, the tracker, the entities and the players, is compared on its own with a team and without. */
+    public boolean comparesEach() {
+        return this.onItsOwn || this.isLoud();
+    }
+
     /** All that this one had belongs to the other one now. Main thread, at the front. */
     void join(final Area successor) {
         this.successor = successor.current();
+        this.successor.loud.join(this.loud);
     }
 
     /** Whether all loaded land in this box belongs to this area. Land that is not loaded belongs to nobody and does not count. */
@@ -590,6 +651,7 @@ public final class Area {
             this.entities.add(entity);
             this.unsorted = true;
             this.countFrom(from); // who comes after it gets a greater number, also if somebody has set the tick back
+            this.level.weft$areas.disordered = true;
         }
         if (from.tracked.remove(entity)) {
             this.tracked.add(entity);

@@ -8,7 +8,7 @@
          return targetingConditions;
      }
  
-@@ -54,8 +_,32 @@
+@@ -54,8 +_,41 @@
  
      public TargetingConditions selector(@Nullable TargetingConditions.Selector selector) {
          this.selector = selector;
@@ -31,9 +31,18 @@
 +        return this;
 +    }
 +
++    @Nullable
++    private org.bukkit.event.HandlerList weft$event;
++
++    /** The same for a selector whose only side effect is an event: nothing happens as long as nobody listens to it. */
++    public TargetingConditions weft$pureUnless(org.bukkit.event.HandlerList event, Object... functions) {
++        this.weft$event = event;
++        return this.weft$pure(functions);
++    }
++
 +    /** The squared distance from the source beyond which {@link #test} is false in any case. Visibility only makes it smaller. */
 +    public double weft$maxRangeSqr() {
-+        if (this.selector != null && !this.weft$pure || !(this.range > 0.0)) {
++        if (this.selector != null && (!this.weft$pure || this.weft$event != null && this.weft$event.getRegisteredListeners().length != 0) || !(this.range > 0.0)) {
 +            return weft.entity.Targeting.UNLIMITED;
 +        }
 +        double max = Math.max(this.range, 2.0);

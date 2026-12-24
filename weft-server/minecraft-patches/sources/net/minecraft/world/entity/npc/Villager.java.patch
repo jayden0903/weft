@@ -1,5 +1,22 @@
 --- a/net/minecraft/world/entity/npc/Villager.java
 +++ b/net/minecraft/world/entity/npc/Villager.java
+@@ -214,6 +_,7 @@
+         Brain<Villager> brain = this.getBrain();
+         brain.stopAll(serverLevel, this);
+         this.brain = brain.copyWithoutBehaviors();
++        this.brain.weft$owner = this; // Weft - areas
+         this.registerBrainGoals(this.getBrain());
+     }
+ 
+@@ -681,7 +_,7 @@
+             Optional<NearestVisibleLivingEntities> memory = this.brain.getMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES);
+             if (!memory.isEmpty()) {
+                 memory.get()
+-                    .findAll(ReputationEventHandler.class::isInstance)
++                    .weft$findAll(ReputationEventHandler.class) // Weft - areas - the others are not looked at
+                     .forEach(livingEntity -> serverLevel.onReputationEvent(ReputationEventType.VILLAGER_KILLED, murderer, (ReputationEventHandler)livingEntity));
+             }
+         }
 @@ -745,6 +_,7 @@
      }
  

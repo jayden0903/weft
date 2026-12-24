@@ -100,6 +100,23 @@ public final class PluginTurns {
         return (seen & 1) != 0 || entity.isVehicle() && anyNeedsMain(entity.getPassengers());
     }
 
+    /**
+     * Whether an area thread is about to do something to an entity whose class is a plugin's: hit it, push it, click it. What the entity does then is code of the plugin, so the turn hands that part to
+     * the main thread, before anything of it has happened. Questions that change nothing ({@code isAlive}, {@code isPushable}) are asked on the area thread.
+     */
+    public static boolean isGuest(@javax.annotation.Nullable final Entity entity) {
+        return entity != null && !entity.weft$classInfo.serverClass() && Lane.isCall();
+    }
+
+    /** Does something to an entity, on the main thread if {@link #isGuest}. */
+    public static void on(final Entity entity, final Runnable task) {
+        if (isGuest(entity)) {
+            Lane.call(task);
+        } else {
+            task.run();
+        }
+    }
+
     private static boolean anyNeedsMain(final List<Entity> passengers) {
         for (int i = 0; i < passengers.size(); ++i) {
             if (needsMain(passengers.get(i))) {

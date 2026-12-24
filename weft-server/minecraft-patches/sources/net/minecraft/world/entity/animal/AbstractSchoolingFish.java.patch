@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/animal/AbstractSchoolingFish.java
 +++ b/net/minecraft/world/entity/animal/AbstractSchoolingFish.java
-@@ -41,10 +_,11 @@
+@@ -41,10 +_,12 @@
      }
  
      public boolean isFollower() {
@@ -10,6 +10,7 @@
  
      public AbstractSchoolingFish startFollowing(AbstractSchoolingFish leader) {
 +        weft.area.Gate.changes(leader, weft.area.Cause.OTHER_ENTITY); // Weft - areas
++        weft.area.Gate.writes(this, weft.area.Cause.OTHER_ENTITY); // Weft - areas - its new leader does it for the whole school
          this.leader = leader;
          leader.addFollower();
          return leader;

@@ -1,0 +1,15 @@
+--- a/net/minecraft/server/TickTask.java
++++ b/net/minecraft/server/TickTask.java
+@@ -9,6 +_,12 @@
+         this.runnable = runnable;
+     }
+ 
++    // Weft start - areas
++    public Runnable weft$task() {
++        return this.runnable;
++    }
++    // Weft end - areas
++
+     public int getTick() {
+         return this.tick;
+     }

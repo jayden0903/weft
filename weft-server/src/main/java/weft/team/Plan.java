@@ -5,15 +5,9 @@ import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
-import weft.turn.Links;
 
 /**
- * Which turns of a pass have to keep the order of the list. All members make it together before the first turn runs.
+ * Which turns of a pass have to keep the order of the list. Made before the first turn runs.
  *
  * <p>A turn <b>uses</b> things: itself, whoever it can push, hit or carry (writes), whoever it looks for or refers to (reads). Everything has a queue of those who use
  * it, in the order of the list: a writer waits for all before it, a reader for the last writer before it. So also two mobs keep their order that
@@ -23,42 +17,44 @@ import weft.turn.Links;
  * in it and next to it stands in one queue, instead of a queue for each of them.</p>
  *
  * <p>Three steps, and a step begins when the one before it is finished: {@link #enter} puts everybody into a table of tiles, {@link #use} finds what each turn uses,
- * {@link #link} makes numbers and lists out of it: how many a turn {@link #waits} for, and who follows it.</p>
+ * {@link #link} makes numbers and lists out of it: how many a turn {@link #waits} for, and who follows it. The first and the last are so short that one thread is faster than
+ * several that have to share what they write.</p>
  */
-final class Plan {
+abstract class Plan {
 
     static final VarHandle INTS = MethodHandles.arrayElementVarHandle(int[].class);
-    private static final VarHandle LONGS = MethodHandles.arrayElementVarHandle(long[].class);
 
     /** So many entities in a tile make it one thing. */
     static final int DENSE = Integer.getInteger("weft.team.dense", 12);
 
-    /** Whether a mob that only looks at others keeps its order with them. If not, it sees them as they are before or after their turns, never in the middle of one. */
-    private static final boolean LOOKS = !"false".equals(System.getProperty("weft.team.looks"));
-
     static final int READ = 0;
     static final int WRITE = 1;
 
-    private static final int INDEX_BITS = 25;
-    private static final int INDEX_MASK = (1 << INDEX_BITS) - 1;
-    /** A long range is asked a little farther: others move too. */
-    private static final double MOVES = 1.0;
-    /** In the second half of its turn a player picks up what is within one block. So far apart two of them have nothing in common. */
-    private static final double PLAYERS_APART = 2.25;
-    /** Half of the width of an entity: it is entered where its middle is. */
-    private static final double HALF = 1.0;
+    static final int INDEX_BITS = 25;
+    static final int INDEX_MASK = (1 << INDEX_BITS) - 1;
 
-    Member[] members = {};
+    /** Numbers of a tile in {@link #tiles}: its place, 0 for none; the last one that was entered, from 1; the same for those that touch nobody; how many can be touched. */
+    static final int TILE = 2; // as a power of two
+    static final int KEY = 0;
+    static final int HEAD = 1;
+    static final int STILL = 2;
+    static final int COUNT = 3;
+    /** To the next place in the table if a tile is taken by another one. */
+    private static final int STEP = 0x155;
+
+    static final Entity[] NOBODY = {};
+
+    private int capacity;
     int size;
     /** Null where nobody is any more. */
-    Entity[] entities = {};
-    Kind[] kinds;
-    byte[] states;
-    private float[] x;
-    private float[] z;
+    Entity[] entities = NOBODY;
+    Kind[] kinds = {};
     /** What the entity at this place is in the queues: its place, that of its vehicle, or {@link #size} and more for a tile. */
     int[] resource;
-    /** The uses of a turn lie side by side in the arrays of the member who found them. */
+
+    /** The second step in pieces. Each has the uses of its places, whoever has found them. */
+    private Member[] pieces = {};
+    int pieceCount;
     private int[] firstUse;
     private int[] useCount;
 
@@ -66,224 +62,136 @@ final class Plan {
     int[] waits;
     int[] begun;
     int[] followers;
+    /** Who has linked them. */
+    private Member linker;
+    /** The places in the order in which the threads take them, without those that wait for somebody. */
+    int[] run;
+    /** For each thread where its part of {@link #run} ends. */
+    int[] ends = {};
 
-    // tiles
-    private int cellMask;
-    private int cellShift;
-    private long[] cellKey = {};
-    private int[] cellHead;
-    private int[] cellCount;
-    private int[] cellOf;
-    private int[] nextInCell;
+    // tiles. Those beside each other are beside each other
+    int[] tiles;
+    private int tileMask;
+    private int tileBits;
+    /** The one that was entered before it into the same tile, or -1. */
+    int[] next;
     /** For each thing the last use that was entered. */
     private int[] users;
 
-    /** For each interest who is one. */
-    private int[][] interested = {};
-    private final int[] interestedCount = new int[Interests.MOST];
-    private long present;
-    private boolean ofPlayers;
-
     int[] fences = new int[16];
     int fenceCount;
+    /** Turns that only the main thread may take. */
+    final LoudTurns loud = new LoudTurns();
 
-    /** Main thread. Everything is as it has to be at the start of a pass: whatever a pass writes and the next one does not overwrite it cleans up itself. */
-    void prepare(final int size, final int members, final boolean ofPlayers) {
-        this.ofPlayers = ofPlayers;
-        if (size > this.entities.length || this.cellKey.length < size * 2) {
-            final int capacity = Math.max(1024, Mth.smallestEncompassingPowerOfTwo(size + (size >> 1)));
-            this.entities = new Entity[capacity];
-            this.kinds = new Kind[capacity];
-            this.states = new byte[capacity];
-            this.x = new float[capacity];
-            this.z = new float[capacity];
+    /**
+     * Main thread. Everything is as it has to be at the start of a pass: whatever a pass writes and the next one does not overwrite it cleans up itself.
+     *
+     * @param places so many of them, as a power of two, are a piece of the second step
+     * @param part   of the quiet turns for the main thread, see {@link LoudTurns.Share}
+     */
+    void prepare(final int size, final int threads, final int places, final double part) {
+        if (this.capacity < size) {
+            final int capacity = this.capacity = Math.max(1024, Mth.smallestEncompassingPowerOfTwo(size + (size >> 1)));
             this.resource = new int[capacity];
             this.firstUse = new int[capacity];
             this.useCount = new int[capacity];
             this.waits = new int[capacity];
             this.begun = new int[capacity];
             this.followers = new int[capacity];
-            this.cellOf = new int[capacity];
-            this.nextInCell = new int[capacity];
-            this.interested = new int[0][];
-            this.makeTable(capacity);
+            this.run = new int[capacity];
+            this.next = new int[capacity];
+            final int count = capacity * 4;
+            this.tiles = new int[count << TILE];
+            this.tileMask = count - 1;
+            this.tileBits = Integer.numberOfTrailingZeros(count) + 1 >> 1;
+            this.users = new int[capacity + count];
+            Arrays.fill(this.users, -1);
         }
         this.size = size;
-        if (this.interested.length < Interests.count()) {
-            this.interested = new int[Interests.count()][this.entities.length];
-        }
-        Arrays.fill(this.interestedCount, 0);
+        this.loud.prepare(size, this.capacity, part);
         this.fenceCount = 0;
-        if (this.members.length < members) {
-            final Member[] more = Arrays.copyOf(this.members, members);
-            for (int i = this.members.length; i < members; ++i) {
-                more[i] = new Member(i);
+        this.pieceCount = size + (1 << places) - 1 >> places;
+        if (this.pieces.length < this.pieceCount) {
+            this.pieces = Arrays.copyOf(this.pieces, this.pieceCount);
+        }
+        for (int i = 0; i < this.pieceCount; ++i) {
+            if (this.pieces[i] == null) {
+                this.pieces[i] = new Member(i);
             }
-            this.members = more;
+            this.pieces[i].uses = 0;
         }
-        for (final Member member : this.members) {
-            member.reset();
+        if (this.ends.length < threads) {
+            this.ends = new int[threads];
         }
-    }
-
-    private void makeTable(final int capacity) {
-        final int cells = capacity * 2;
-        this.cellMask = cells - 1;
-        this.cellShift = 64 - Integer.numberOfTrailingZeros(cells);
-        this.cellKey = new long[cells];
-        this.cellHead = new int[cells];
-        this.cellCount = new int[cells];
-        this.users = new int[capacity + cells];
-        Arrays.fill(this.cellHead, -1);
-        Arrays.fill(this.users, -1);
     }
 
     /** After a failure in the middle of a pass. */
     void forget() {
-        this.entities = new Entity[0];
-        this.cellKey = new long[0];
+        this.entities = NOBODY;
+        this.kinds = new Kind[0];
+        this.capacity = 0;
     }
 
     /** Keeps nobody in memory for longer than a pass. */
-    void release() {
-        Arrays.fill(this.entities, 0, this.size, null);
-    }
-
-    // ---- first step
-
-    void enter(final Round round, final int from, final int to, final Member member) {
-        final int interests = Interests.count();
-        for (int i = from; i < to; ++i) {
-            final Entity entity = round.at(i);
-            this.waits[i] = 0;
-            this.followers[i] = -1;
-            this.begun[i] = 0;
-            this.useCount[i] = 0;
-            this.resource[i] = i;
-            this.cellOf[i] = -1;
-            this.entities[i] = entity;
-            if (entity == null) {
-                continue;
-            }
-            entity.weft$turnPlace = i;
-            final Kind kind = Kind.of(entity);
-            this.kinds[i] = kind;
-            if (kind.fence) {
-                synchronized (this) {
-                    if (this.fenceCount == this.fences.length) {
-                        this.fences = Arrays.copyOf(this.fences, this.fenceCount * 2);
-                    }
-                    this.fences[this.fenceCount++] = i;
-                }
-            }
-            final double x = entity.getX();
-            final double z = entity.getZ();
-            this.x[i] = (float)x;
-            this.z[i] = (float)z;
-            if (kind.group != Kind.STILL) {
-                final int cell = this.makeCell(key(Mth.floor(x) >> 3, Mth.floor(z) >> 3), member);
-                this.cellOf[i] = cell;
-                this.nextInCell[i] = (int)INTS.getAndSet(this.cellHead, cell, i);
-                INTS.getAndAdd(this.cellCount, cell, 1);
-            }
-            if (kind.group != Kind.PLAYER && !this.ofPlayers) {
-                for (long left = kind.member; left != 0L; left &= left - 1L) {
-                    final int interest = Long.numberOfTrailingZeros(left);
-                    if (interest < interests) {
-                        this.interested[interest][(int)INTS.getAndAdd(this.interestedCount, interest, 1)] = i;
-                    }
-                }
-            }
-        }
-    }
-
-    private static long key(final int x, final int z) {
-        return (x & 0x3FFFFFFL) << 26 | z & 0x3FFFFFFL | 1L << 62;
-    }
-
-    private int hash(final long key) {
-        return (int)(key * 0x9E3779B97F4A7C15L >>> this.cellShift);
-    }
-
-    private int makeCell(final long key, final Member member) {
-        for (int cell = this.hash(key); ; cell = cell + 1 & this.cellMask) {
-            long found = (long)LONGS.getOpaque(this.cellKey, cell);
-            if (found == 0L) {
-                found = (long)LONGS.compareAndExchange(this.cellKey, cell, 0L, key);
-                if (found == 0L) {
-                    member.cells.add(cell);
-                    return cell;
-                }
-            }
-            if (found == key) {
-                return cell;
-            }
-        }
-    }
-
-    private int findCell(final long key) {
-        for (int cell = this.hash(key); ; cell = cell + 1 & this.cellMask) {
-            final long found = this.cellKey[cell];
-            if (found == key) {
-                return cell;
-            } else if (found == 0L) {
-                return -1;
-            }
-        }
-    }
-
-    // ---- second step
-
-    /** Before {@link #resource} is finished. */
-    private int resourceOf(final int place) {
-        int root = place;
-        final Entity entity = this.entities[place];
-        if (entity.isPassenger()) {
-            final int vehicle = this.placeOf(entity.getRootVehicle());
-            if (vehicle >= 0) {
-                root = vehicle;
-            }
-        }
-        final int cell = this.cellOf[root];
-        return cell >= 0 && this.cellCount[cell] >= DENSE ? this.size + cell : root;
-    }
+    abstract void release();
 
     /** The place of an entity in this pass, or -1. */
-    int placeOf(final Entity entity) {
-        final int place = entity.weft$turnPlace;
-        return place >= 0 && place < this.size && this.entities[place] == entity ? place : -1;
+    abstract int placeOf(Entity entity);
+
+    /** The state of a mob in its turn, see {@link Kind}. Until that begins. */
+    abstract int stateOf(int place);
+
+    /** Notes for {@link #hasBegun} that a turn begins, and who has it. */
+    abstract void begins(int place, Member member);
+
+    /** Whether a turn has begun or is over. */
+    abstract boolean hasBegun(int place);
+
+    // ---- the steps
+
+    /** The first one. One thread. */
+    abstract void enter(Member member);
+
+    /** The second one. By all threads: each takes pieces until there are none. */
+    void use(final int piece) {
+        this.use(piece, this.pieces[piece]);
     }
 
-    void use(final int from, final int to, final Member member) {
-        for (int i = from; i < to; ++i) {
-            final Entity entity = this.entities[i];
-            if (entity == null) {
-                continue;
-            }
-            final Kind kind = this.kinds[i];
-            final int first = member.uses;
-            final int own = member.ownResource = this.resourceOf(i);
-            this.resource[i] = own;
-            if (own != i) {
-                this.add(member, i, own, WRITE);
-            }
-            if (!kind.fence && (this.ofPlayers || !entity.isPassenger())) { // a passenger does nothing in its own turn
-                final int state = kind.stateOf(entity);
-                this.states[i] = (byte)state;
-                this.touch(i, entity, kind, state, member);
-                if (entity.isVehicle()) {
-                    for (final Entity rider : entity.getIndirectPassengers()) {
-                        final Kind riding = Kind.of(rider);
-                        this.touch(i, rider, riding, riding.stateOf(rider), member);
-                    }
-                }
-            }
-            this.firstUse[i] = member.slot << INDEX_BITS | first;
-            this.useCount[i] = member.uses - first;
+    abstract void use(int piece, Member member);
+
+    /**
+     * The third one. One thread.
+     *
+     * @param threads who are going to take part
+     */
+    abstract void link(Member member, int threads);
+
+    /** Before the first step enters anybody. */
+    final void clear(final int size) {
+        Arrays.fill(this.waits, 0, size, 0);
+        Arrays.fill(this.followers, 0, size, -1);
+        Arrays.fill(this.begun, 0, size, 0);
+        Arrays.fill(this.useCount, 0, size, 0);
+    }
+
+    final void fence(final int place) {
+        if (this.fenceCount == this.fences.length) {
+            this.fences = Arrays.copyOf(this.fences, this.fenceCount * 2);
         }
+        this.fences[this.fenceCount++] = place;
     }
 
-    private void add(final Member member, final int turn, final int resource, final int mode) {
+    /** How often the team has to stop for fences: those that follow each other directly are one stop. */
+    final int stops() {
+        int stops = 0;
+        for (int i = 0; i < this.fenceCount; ++i) {
+            stops += i == 0 || this.fences[i] != this.fences[i - 1] + 1 ? 1 : 0;
+        }
+        return stops;
+    }
+
+    /** Notes a use. {@link #linkUses} makes the queues. */
+    static void add(final Member member, final int turn, final int resource, final int mode) {
         final int index = member.uses;
         if (index == member.useTurn.length) {
             member.growUses();
@@ -291,238 +199,243 @@ final class Plan {
         ++member.uses;
         member.useTurn[index] = turn << 1 | mode;
         member.useResource[index] = resource;
-        final int before = (int)INTS.getAndSet(this.users, resource, member.slot << INDEX_BITS | index);
-        member.useNext[index] = before;
-        if (before == -1) {
-            member.touched.add(resource);
-        }
     }
 
-    /** What an entity can touch in this turn, which is its own or that of its vehicle. */
-    private void touch(final int turn, final Entity entity, final Kind kind, final int state, final Member member) {
-        final int own = member.ownResource;
-        final AABB box = entity.getBoundingBox();
-        final int meets = this.ofPlayers ? 1 << Kind.PLAYER : kind.meets;
-        if (meets != 0) {
-            final Vec3 way = entity.getDeltaMovement();
-            final double reach = this.ofPlayers ? PLAYERS_APART : kind.reach;
-            final double reachX = reach + Math.abs(way.x);
-            final double reachY = reach + Math.abs(way.y);
-            final double reachZ = reach + Math.abs(way.z);
-            final double minX = box.minX - reachX;
-            final double minY = box.minY - reachY;
-            final double minZ = box.minZ - reachZ;
-            final double maxX = box.maxX + reachX;
-            final double maxY = box.maxY + reachY;
-            final double maxZ = box.maxZ + reachZ;
-            final int toX = Mth.floor(maxX + HALF) >> 3;
-            final int toZ = Mth.floor(maxZ + HALF) >> 3;
-            for (int z = Mth.floor(minZ - HALF) >> 3; z <= toZ; ++z) {
-                for (int x = Mth.floor(minX - HALF) >> 3; x <= toX; ++x) {
-                    final int cell = this.findCell(key(x, z));
-                    if (cell < 0 || this.size + cell == own) {
-                        continue;
-                    }
-                    final boolean dense = this.cellCount[cell] >= DENSE;
-                    for (int other = this.cellHead[cell]; other != -1; other = this.nextInCell[other]) {
-                        final int group = this.kinds[other].group;
-                        if (other == turn || (meets & 1 << group) == 0) {
-                            continue;
-                        }
-                        final Entity touched = this.entities[other];
-                        final AABB there = touched.getBoundingBox();
-                        if (there.minX > maxX || there.maxX < minX || there.minZ > maxZ || there.maxZ < minZ || there.minY > maxY || there.maxY < minY) {
-                            continue;
-                        }
-                        if (group == Kind.ITEM && kind.group == Kind.LIVING && !(entity instanceof final Mob mob && mob.canPickUpLoot())) {
-                            continue;
-                        }
-                        if (dense) {
-                            this.add(member, turn, this.size + cell, WRITE);
-                            break;
-                        }
-                        final int resource = this.resourceOf(other);
-                        if (resource != own) {
-                            this.add(member, turn, resource, WRITE);
-                        }
-                    }
-                }
-            }
-        }
-
-        if (this.ofPlayers) {
-            return;
-        }
-        for (long left = LOOKS ? kind.wants[state] & this.present : 0L; left != 0L; left &= left - 1L) {
-            final int interest = Long.numberOfTrailingZeros(left);
-            final double range = kind.range[state * Interests.MOST + interest] + MOVES;
-            final double high = kind.high[state * Interests.MOST + interest] + MOVES;
-            final float minX = (float)(box.minX - range - HALF);
-            final float minZ = (float)(box.minZ - range - HALF);
-            final float maxX = (float)(box.maxX + range + HALF);
-            final float maxZ = (float)(box.maxZ + range + HALF);
-            final int[] places = this.interested[interest];
-            for (int i = 0, count = this.interestedCount[interest]; i < count; ++i) {
-                final int other = places[i];
-                if (this.x[other] < minX || this.x[other] > maxX || this.z[other] < minZ || this.z[other] > maxZ || other == turn) {
-                    continue;
-                }
-                final double y = this.entities[other].getY();
-                if (y > box.maxY + high + 4.0 || y < box.minY - high - 4.0) {
-                    continue;
-                }
-                final int resource = this.resourceOf(other);
-                if (resource != own) {
-                    this.add(member, turn, resource, READ);
-                }
-            }
-        }
-
-        if (entity instanceof final Mob mob) {
-            this.refer(turn, mob.getTarget(), READ, member);
-            if (mob.isLeashed()) {
-                this.refer(turn, mob.getLeashHolder(), READ, member);
-            }
-            if ((kind.links & 1 << state) != 0) {
-                Links.of(mob, member.known);
-                for (int i = 0; i < member.known.size(); ++i) {
-                    this.refer(turn, member.known.get(i), READ, member);
-                }
-                member.known.clear();
-            }
-            if (LOOKS && (kind.sees & 1 << state) != 0) {
-                Links.ofSeen(mob.getBrain(), member.known);
-                for (int i = 0; i < member.known.size(); ++i) {
-                    this.refer(turn, member.known.get(i), READ, member);
-                }
-                member.known.clear();
-            }
-        } else if (entity instanceof final Projectile projectile) {
-            this.refer(turn, projectile.cachedOwner, WRITE, member); // an ender pearl keeps the chunks of its owner's list
-        }
+    /** These are the uses of a turn, the last ones that were noted. */
+    final void uses(final int turn, final int piece, final int first, final int count) {
+        this.firstUse[turn] = piece << INDEX_BITS | first;
+        this.useCount[turn] = count;
     }
 
-    private void refer(final int turn, final Entity other, final int mode, final Member member) {
-        if (other == null || mode == READ && other instanceof Player) {
-            return;
-        }
-        final int place = this.placeOf(other);
-        if (place >= 0 && place != turn) {
-            final int resource = this.resourceOf(place);
-            if (resource != member.ownResource) {
-                this.add(member, turn, resource, mode);
+    // ---- tiles
+
+    private static int keyOf(final int x, final int z) {
+        return x << 16 | z & 0x7FFF | 1 << 31; // two tiles so far from each other that they have the same one can as well be one
+    }
+
+    private int slotOf(final int x, final int z) {
+        return (x & (1 << this.tileBits) - 1 | z << this.tileBits) & this.tileMask;
+    }
+
+    final int makeTile(final int x, final int z, final Member member) {
+        final int[] tiles = this.tiles;
+        final int key = keyOf(x, z);
+        for (int tile = this.slotOf(x, z); ; tile = tile + STEP & this.tileMask) {
+            final int found = tiles[tile << TILE];
+            if (found == key) {
+                return tile;
+            } else if (found == 0) {
+                tiles[tile << TILE] = key;
+                member.cells.add(tile);
+                return tile;
             }
         }
     }
 
-    /** Between the first and the second step, by whoever ends the first one. */
-    void endEntering() {
-        long present = 0L;
-        for (int i = 0; i < Interests.count(); ++i) {
-            present |= this.interestedCount[i] > 0 ? 1L << i : 0L;
-        }
-        this.present = present;
-        if (this.fenceCount > 1) {
-            Arrays.sort(this.fences, 0, this.fenceCount);
+    /** Or -1 if nobody is there. */
+    final int findTile(final int x, final int z) {
+        final int[] tiles = this.tiles;
+        final int key = keyOf(x, z);
+        for (int tile = this.slotOf(x, z); ; tile = tile + STEP & this.tileMask) {
+            final int found = tiles[tile << TILE];
+            if (found == key) {
+                return tile;
+            } else if (found == 0) {
+                return -1;
+            }
         }
     }
 
-    // ---- third step
+    /** Everybody in a crowded tile stands in one queue. */
+    final void joinCrowds(final Member member) {
+        final int[] made = member.cells.values;
+        for (int i = 0, count = member.cells.size; i < count; ++i) {
+            final int tile = made[i] << TILE;
+            if (this.tiles[tile + COUNT] >= DENSE) {
+                for (int other = this.tiles[tile + HEAD] - 1; other >= 0; other = this.next[other]) {
+                    this.resource[other] = this.size + made[i];
+                }
+            }
+        }
+    }
 
-    /** The queues of everything that one member was the first to use, and its tiles, which nobody needs any more. */
-    void link(final Member first, final Member member) {
-        final int[] touched = first.touched.values;
-        for (int i = 0, count = first.touched.size; i < count; ++i) {
+    // ---- queues
+
+    /** The uses were found in the order of the list. Read from the last one on, each queue comes out in that order. */
+    final void linkUses(final Member member) {
+        this.linker = member;
+        final int[] users = this.users;
+        for (int piece = this.pieceCount - 1; piece >= 0; --piece) {
+            final int[] next = this.pieces[piece].useNext;
+            final int[] used = this.pieces[piece].useResource;
+            for (int index = this.pieces[piece].uses - 1; index >= 0; --index) {
+                final int resource = used[index];
+                final int before = users[resource];
+                next[index] = before;
+                users[resource] = piece << INDEX_BITS | index;
+                if (before == -1) {
+                    member.touched.add(resource);
+                }
+            }
+            member.usesMade += this.pieces[piece].uses;
+            member.asked += this.pieces[piece].asked;
+            this.pieces[piece].asked = 0L;
+        }
+        final int[] touched = member.touched.values;
+        for (int i = 0, count = member.touched.size; i < count; ++i) {
             final int resource = touched[i];
             int size = 0;
             int[] queue = member.buffer;
-            if (resource < this.size) {
-                queue[size++] = resource << 1 | WRITE; // itself
-            }
-            for (int use = this.users[resource]; use != -1; ) {
-                final Member finder = this.members[use >>> INDEX_BITS];
-                final int index = use & INDEX_MASK;
-                if (size == queue.length) {
+            final int itself = resource < this.size ? resource << 1 | WRITE : Integer.MAX_VALUE;
+            boolean entered = itself == Integer.MAX_VALUE;
+            for (int use = users[resource], following; use != -1; use = following) {
+                final Member finder = this.pieces[use >>> INDEX_BITS];
+                final int turn = finder.useTurn[use & INDEX_MASK];
+                following = finder.useNext[use & INDEX_MASK];
+                if (size + 2 > queue.length) {
                     queue = member.buffer = Arrays.copyOf(queue, size * 2);
                 }
-                queue[size++] = finder.useTurn[index];
-                use = finder.useNext[index];
+                if (!entered && turn > itself) {
+                    entered = true;
+                    queue[size++] = itself;
+                }
+                queue[size++] = turn;
             }
-            this.users[resource] = -1;
-            sort(queue, size);
-            this.linkQueue(queue, size, member);
+            if (!entered) {
+                queue[size++] = itself;
+            }
+            users[resource] = -1;
+            this.linkQueue(mergeTurns(queue, size), queue, member);
         }
-        final int[] cells = first.cells.values;
-        for (int i = 0, count = first.cells.size; i < count; ++i) {
-            this.cellKey[cells[i]] = 0L;
-            this.cellHead[cells[i]] = -1;
-            this.cellCount[cells[i]] = 0;
+        this.clearTiles(member);
+    }
+
+    /** The same if each use is the place of a turn before it, whose end it waits for. */
+    final void linkTurns(final Member member) {
+        this.linker = member;
+        for (int piece = this.pieceCount - 1; piece >= 0; --piece) {
+            final Member finder = this.pieces[piece];
+            for (int index = finder.uses - 1; index >= 0; --index) {
+                this.follow(finder.useResource[index], finder.useTurn[index] >> 1, member);
+            }
+            member.usesMade += finder.uses;
+        }
+        this.clearTiles(member);
+    }
+
+    private void clearTiles(final Member member) {
+        final int[] made = member.cells.values;
+        for (int i = 0, count = member.cells.size; i < count; ++i) {
+            Arrays.fill(this.tiles, made[i] << TILE, made[i] + 1 << TILE, 0);
         }
     }
 
-    private static void sort(final int[] values, final int size) {
-        if (size > 24) {
-            Arrays.sort(values, 0, size);
-            return;
-        }
+    /** One entry for each turn, which writes if any of its entries does. */
+    private static int mergeTurns(final int[] queue, final int size) {
+        int merged = 1;
         for (int i = 1; i < size; ++i) {
-            final int value = values[i];
-            int j = i - 1;
-            for (; j >= 0 && values[j] > value; --j) {
-                values[j + 1] = values[j];
+            if (queue[i] >> 1 == queue[merged - 1] >> 1) {
+                queue[merged - 1] |= queue[i];
+            } else {
+                queue[merged++] = queue[i];
             }
-            values[j + 1] = value;
         }
+        return merged;
     }
 
-    private void linkQueue(final int[] queue, final int size, final Member member) {
+    private void linkQueue(final int size, final int[] queue, final Member member) {
         int writer = -1;
         int readers = 0; // since the last writer, moved to the front of the queue
         for (int i = 0; i < size; ++i) {
             final int turn = queue[i] >> 1;
-            if (i + 1 < size && queue[i + 1] >> 1 == turn) {
-                continue; // the same turn again, and the last one of them writes if any does
-            }
             if ((queue[i] & 1) == READ) {
                 if (writer >= 0) {
                     this.follow(writer, turn, member);
                 }
                 queue[readers++] = turn;
-            } else {
-                if (readers > 0) {
-                    for (int k = 0; k < readers; ++k) {
-                        this.follow(queue[k], turn, member);
-                    }
-                    readers = 0;
-                } else if (writer >= 0) {
-                    this.follow(writer, turn, member);
-                }
-                writer = turn;
+                continue;
             }
+            if (readers > 0) {
+                for (int k = 0; k < readers; ++k) {
+                    this.follow(queue[k], turn, member);
+                }
+                readers = 0;
+            } else if (writer >= 0) {
+                this.follow(writer, turn, member);
+            }
+            writer = turn;
         }
     }
 
     private void follow(final int before, final int after, final Member member) {
-        INTS.getAndAdd(this.waits, after, 1);
+        ++this.waits[after];
         final int index = member.follows;
         if (index == member.followTurn.length) {
             member.growFollows();
         }
         ++member.follows;
         member.followTurn[index] = after;
-        final int next = (int)INTS.getAndSet(this.followers, before, member.slot << INDEX_BITS | index);
-        member.followNext[index] = next;
-        if (next == -1) {
+        member.followNext[index] = this.followers[before];
+        this.followers[before] = index;
+        if (member.followNext[index] == -1) {
             member.leaders.add(before);
         }
     }
 
-    int followerTurn(final int node) {
-        return this.members[node >>> INDEX_BITS].followTurn[node & INDEX_MASK];
+    final int followerTurn(final int node) {
+        return this.linker.followTurn[node];
     }
 
-    int nextFollower(final int node) {
-        return this.members[node >>> INDEX_BITS].followNext[node & INDEX_MASK];
+    final int nextFollower(final int node) {
+        return this.linker.followNext[node];
+    }
+
+    // ---- who runs what
+
+    /**
+     * Each thread gets the same number of turns side by side on the map. So they are nearly the same ones in every tick, whose memory it still has, and mobs that touch each other mostly
+     * belong to one thread. The main thread gets fewer if it has loud ones to do.
+     */
+    final void share(final int[] order, final int count, final int threads) {
+        this.loud.collect(this.size);
+        if (this.loud.count != 0) {
+            this.shareBesideLoud(order, count, threads);
+            return;
+        }
+        int running = 0;
+        int thread = 0;
+        int end = count / threads;
+        for (int i = 0; i < count; ++i) {
+            while (i >= end && thread < threads - 1) {
+                this.ends[thread++] = running;
+                end = (int)((long)count * (thread + 1) / threads);
+            }
+            if (this.waits[order[i]] == 0) {
+                this.run[running++] = order[i];
+            }
+        }
+        while (thread < threads) {
+            this.ends[thread++] = running;
+        }
+    }
+
+    private void shareBesideLoud(final int[] order, final int count, final int threads) {
+        final LoudTurns loud = this.loud;
+        loud.hurry(this);
+        int running = 0;
+        for (int thread = 0, from = 0; thread < threads; ++thread) {
+            final int end = loud.end(thread, count, threads);
+            for (int first = 1; first >= 0; --first) {
+                for (int i = from; i < end; ++i) {
+                    final int turn = order[i];
+                    if (this.waits[turn] == 0 && loud.how[turn] == LoudTurns.QUIET && loud.isFirst(turn) == (first == 1)) {
+                        this.run[running++] = turn;
+                    }
+                }
+            }
+            this.ends[thread] = running;
+            from = end;
+        }
     }
 
     // ---- to look at
@@ -577,6 +490,14 @@ final class Plan {
     /** {@link #waits} before the first turn, only for {@link #simulate}. */
     int[] waitsBefore;
 
+    void describeUses(final int turn, final StringBuilder out) {
+        final int first = this.firstUse[turn];
+        final Member member = this.pieces[first >>> INDEX_BITS];
+        for (int i = first & INDEX_MASK, end = i + this.useCount[turn]; i < end; ++i) {
+            out.append((member.useTurn[i] & 1) == WRITE ? 'w' : 'r').append(member.useResource[i]).append(' ');
+        }
+    }
+
     // ---- while the turns run
 
     /** Whether one of the two waited for the other, or could not run beside it. */
@@ -586,9 +507,30 @@ final class Plan {
         return own == its || this.uses(turn, its) || this.uses(other, own);
     }
 
+    /** The same for an entity that has no turn in this pass. */
+    boolean mayWrite(final int turn, final Entity other) {
+        return false;
+    }
+
+    /** Whether the other one is something that this turn may write, so that whoever writes or reads it too keeps the order of the list with this turn. */
+    boolean mayWrite(final int turn, final int other) {
+        final int its = this.resource[other];
+        if (this.resource[turn] == its) {
+            return true;
+        }
+        final int first = this.firstUse[turn];
+        final Member finder = this.pieces[first >>> INDEX_BITS];
+        for (int i = first & INDEX_MASK, end = i + this.useCount[turn]; i < end; ++i) {
+            if (finder.useResource[i] == its) {
+                return (finder.useTurn[i] & 1) == WRITE;
+            }
+        }
+        return false;
+    }
+
     private boolean uses(final int turn, final int resource) {
         final int first = this.firstUse[turn];
-        final int[] used = this.members[first >>> INDEX_BITS].useResource;
+        final int[] used = this.pieces[first >>> INDEX_BITS].useResource;
         for (int i = first & INDEX_MASK, end = i + this.useCount[turn]; i < end; ++i) {
             if (used[i] == resource) {
                 return true;

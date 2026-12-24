@@ -22,6 +22,8 @@ public final class Names {
     /** Which part is the value; -1 if there is not exactly one. */
     public final int value;
     private final ConcurrentHashMap<Object, Name> names;
+    /** The last one that was asked for. Several threads may write this and what follows it: a wrong guess only costs a look into the map. */
+    private Name last;
 
     /** A place without percent signs. */
     public Names(final boolean insensitive, final String only) {
@@ -45,14 +47,34 @@ public final class Names {
     }
 
     public Name get(final Object key) {
-        return this.names.get(key);
+        final Name last = this.last;
+        if (last != null) {
+            if (last.key == key) {
+                return last;
+            }
+            final Name next = last.next;
+            if (next != null && next.key == key) {
+                this.last = next;
+                return next;
+            }
+        }
+        final Name name = this.names.get(key);
+        if (name != null) {
+            if (last != null) {
+                last.next = name;
+            }
+            this.last = name;
+        }
+        return name;
     }
 
     public Name put(final Object key, final String shown) {
         if (this.names.size() >= MOST) {
             this.names.clear();
+            this.last = null;
         }
         final Name made = new Name(shown, this.insensitive);
+        made.key = key;
         final Name other = this.names.putIfAbsent(key, made);
         return other == null ? made : other;
     }

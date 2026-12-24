@@ -44,6 +44,8 @@ import weft.team.Team;
  * <p>One writer. Each thread that runs areas has a tape of its own, see {@link weft.turn.Turn#tape}. What two of them send in the same tick has no order,
  * as the two areas have none. A thread that gives an event loop something to do makes it read first what it can know of: its own tape, and
  * the main thread all of them unless it is running an area itself.</p>
+ *
+ * <p>While several threads run a loop of one area together each writes to a {@link TapeStrip} of its own, and the main thread puts them together.</p>
  */
 public final class Tape {
 
@@ -75,7 +77,7 @@ public final class Tape {
         }
     }
 
-    private static final int LARGEST_MOVE = 80; // bytes
+    static final int LARGEST_MOVE = 80; // bytes
 
     private static final VarHandle HEAD;
 
@@ -92,7 +94,8 @@ public final class Tape {
     private int size;
     private int end;
     private long written;
-    private boolean ticking;
+    /** A tick is on, and what is written is flushed at its end. Changed by the server thread while no area runs. */
+    private static boolean ticking;
     private boolean news;
     private static int ticks;
     final int index;
@@ -103,7 +106,6 @@ public final class Tape {
 
     private Tape(final int index) {
         this.index = index;
-        this.ticking = index != 0; // the others only work during a tick
     }
 
     /** For a thread that is going to run areas. */
@@ -133,10 +135,25 @@ public final class Tape {
         return tape == null ? MAIN : tape;
     }
 
-    /** Server thread, before areas run: what it has sent comes before everything that they send. */
+    /**
+     * Server thread, before areas run: what it has sent comes before everything that they send. And when they are done, before it sends anything itself: a tape is only read
+     * up to where somebody has noted it, and the one of this thread is noted first.
+     */
     public static void handOver() {
         for (final TapeReader reader : NetLoops.readers()) {
             reader.queue.noteAll();
+        }
+    }
+
+    /**
+     * Any thread that ticks, before it goes on for players for whom another one has run a part of this tick: what that one has written comes before what this one sends. An event loop is told of
+     * its own tape only by a thread that runs an area.
+     */
+    public static void handOver(final Tape tape) {
+        for (final TapeReader reader : NetLoops.readers()) {
+            if (reader.mayHaveConnections()) {
+                reader.queue.note(tape);
+            }
         }
     }
 
@@ -196,16 +213,28 @@ public final class Tape {
     // ---- writing
 
     /** A tick begins. What is written from now on is flushed at its end. */
-    public void beginTick() {
-        this.ticking = true;
+    public static void beginTick() {
+        ticking = true;
     }
 
     /** Whether a packet for some players of the level may be written now. */
     public boolean isOpen() { // Weft - heavy: public
         return SWITCH.on() && NetLoops.hasReaders() && (this != MAIN || Team.isRunning() || MinecraftServer.getServer().isSameThread())
-            && (this.ticking || News.SWITCH.on() && !PacketUtils.packetProcessing.isEmpty());
+            && (ticking || News.SWITCH.on() && PacketUtils.weft$sender() != null);
     }
 
+    /** Whether everything that is written now is flushed at the end of the tick. */
+    boolean isTicking() {
+        return ticking && this.isOpen();
+    }
+
+    /** Before several threads send: the players of a level for all of them. */
+    static Roster prepare(final PlayerNumbers numbers) {
+        if (!known) {
+            findFormat();
+        }
+        return numbers.roster();
+    }
     /**
      * Sends a packet to some players of one level. Everybody gets it as with {@code connection.send}.
      *
@@ -215,46 +244,68 @@ public final class Tape {
         return this.broadcast(numbers, packet, audience, false);
     }
 
+    // Weft start - quiet
+    /** @param about the entity that the packet is about */
+    public boolean broadcast(final PlayerNumbers numbers, final Packet<?> packet, @Nullable final Audience audience, final net.minecraft.world.entity.Entity about) {
+        return this.broadcast(numbers, packet, audience, false, about);
+    }
+
     /** @param ownObjects whether the server makes a packet for every player, all with the same content */
     public boolean broadcast(final PlayerNumbers numbers, final Packet<?> packet, @Nullable final Audience audience, final boolean ownObjects) {
-        if (audience == null || !this.isOpen() || !SharedPacket.isPlain(packet)) {
+        return this.broadcast(numbers, packet, audience, ownObjects, null);
+    }
+
+    public boolean broadcast(final PlayerNumbers numbers, final Packet<?> packet, @Nullable final Audience audience, final boolean ownObjects, @Nullable final net.minecraft.world.entity.Entity about) {
+    // Weft end - quiet
+        if (audience == null) {
             return false;
         }
+        final TapeStrip strip = TapeStrip.now();
+        if (strip != null) {
+            return strip.broadcast(numbers, packet, audience, ownObjects, about);
+        }
+        return this.isOpen() && SharedPacket.isPlain(packet) && this.broadcast(numbers, new SharedPacket(packet, ownObjects), audience, about);
+    }
+
+    private boolean broadcast(final PlayerNumbers numbers, final SharedPacket shared, final Audience audience, @Nullable final net.minecraft.world.entity.Entity about) {
+        final Packet<?> packet = shared.packet;
         final Roster roster = numbers.roster();
         if (audience.words() > roster.players.length >> 6) {
             return false;
         }
         Audience left = audience;
-        if (!this.ticking) {
+        if (!ticking) {
             // What a player gets as an answer to his own packet is not news.
-            final PacketListener sender = PacketUtils.packetProcessing.peekFirst();
+            final PacketListener sender = PacketUtils.weft$sender();
             if (sender instanceof final ServerGamePacketListenerImpl listener) {
                 final int number = numbers.number(listener.player);
                 if (number >= 0 && audience.contains(number) && roster.players[number] == listener) {
                     left = without(audience, number);
-                    listener.send(packet);
+                    listener.send(shared.object(listener.connection));
                 }
             }
         }
         if (roster.direct.any(left)) {
-            left = sendDirect(roster, packet, left);
+            left = sendDirect(roster, shared, left);
         }
         if (roster.injections != null && !left.isEmpty()) { // Weft - heavy
-            left = roster.injections.pass(this, roster, packet, left, this.ticking);
+            left = roster.injections.pass(this, roster, packet, left, ticking, about); // Weft - quiet
         }
         if (left.isEmpty()) {
             return true;
         }
-        if (!this.ticking) {
+        if (!ticking) {
             this.news = true;
-            News.addTape();
+            if (this == MAIN) {
+                News.addTape();
+            }
         }
         if (Team.isRunning()) { // its members write to one tape
             synchronized (this) {
-                this.write(roster, new SharedPacket(packet, ownObjects), left);
+                this.write(roster, shared, left);
             }
         } else {
-            this.write(roster, new SharedPacket(packet, ownObjects), left);
+            this.write(roster, shared, left);
         }
         return true;
     }
@@ -267,16 +318,26 @@ public final class Tape {
 
     /** The same for these players, who are all in one level. */
     public boolean broadcast(final List<ServerPlayer> players, final Packet<?> packet) {
-        if (!this.isOpen()) {
+        if (TapeStrip.now() == null && !this.isOpen()) {
             return false;
         }
         final PlayerNumbers numbers = players.get(0).serverLevel().getChunkSource().chunkMap.weft$numbers;
         return this.broadcast(numbers, packet, numbers.audience(players));
     }
 
+    /**
+     * The same for a packet of which the server makes one for each of these players.
+     *
+     * @return false if nobody has got it, also if a plugin with ProtocolLib wants to see it: that may change the packet of one player
+     */
+    boolean shareOwn(final PlayerNumbers numbers, final Audience audience, final SharedPacket packet) {
+        final Roster roster = numbers.roster();
+        return TapeStrip.now() == null && (roster.injections == null || roster.injections.ignores(packet.packet)) && SharedPacket.isPlain(packet.packet) && this.broadcast(numbers, packet, audience, null);
+    }
+
     /** The same for those of these players to whom {@code PlayerList.broadcast} sends it. */
     public boolean broadcast(final ServerLevel level, final ServerPlayer[] players, @Nullable final Player except, final Packet<?> packet) {
-        if (!this.isOpen() || !SharedPacket.isPlain(packet)) {
+        if (TapeStrip.now() == null && !this.isOpen() || !SharedPacket.isPlain(packet)) {
             return false;
         }
         final PlayerNumbers numbers = level.getChunkSource().chunkMap.weft$numbers;
@@ -289,10 +350,9 @@ public final class Tape {
         }
         return this.broadcast(numbers, packet, Audience.of(bits));
     }
-
     /** The same for everybody near a place, with the conditions of {@code PlayerList.broadcast}. */
     public boolean broadcast(final List<ServerPlayer> players, @Nullable final Player except, final double x, final double y, final double z, final double radius, final ResourceKey<Level> dimension, final Packet<?> packet) {
-        if (!this.isOpen() || !SharedPacket.isPlain(packet)) {
+        if (TapeStrip.now() == null && !this.isOpen() || !SharedPacket.isPlain(packet)) {
             return false;
         }
         final ServerLevel level = MinecraftServer.getServer().getLevel(dimension);
@@ -328,29 +388,48 @@ public final class Tape {
     }
 
     /** @return the others */
-    private static Audience sendDirect(final Roster roster, final Packet<?> packet, final Audience audience) {
+    static Audience sendDirect(final Roster roster, final SharedPacket packet, final Audience audience) {
         final long[] bits = new long[audience.words()];
         for (int i = 0; i < bits.length; ++i) {
             final long word = audience.word(i);
             long direct = word & roster.direct.word(i);
             bits[i] = word & ~direct;
             for (; direct != 0L; direct &= direct - 1L) {
-                roster.players[(i << 6) + Long.numberOfTrailingZeros(direct)].send(packet);
+                final ServerPlayerConnection player = roster.players[(i << 6) + Long.numberOfTrailingZeros(direct)];
+                player.send(player instanceof final ServerGamePacketListenerImpl listener ? packet.object(listener.connection) : packet.packet);
             }
         }
         return Audience.of(bits);
     }
 
-    /** The place for a packet that is written as bytes, or -1 if one of its viewers needs the object. */
-    private int beginMove(final Roster roster, final Audience audience) {
+    /** Whether all of these can get a packet as bytes. */
+    static boolean takesBytes(final Roster roster, final Audience audience) {
+        return usable && audience.words() <= roster.players.length >> 6 && !roster.direct.any(audience) && !roster.wantsPackets.any(audience);
+    }
+
+    // Weft start - quiet
+    /** Whether a packet about this entity can be written as bytes. ProtocolLib is asked last, the question to it is counted. */
+    private static boolean writesMove(final Roster roster, final Audience audience, final int kind, final int id) {
         if (!known) {
             findFormat();
         }
-        if (!usable || audience.words() > roster.players.length >> 6 || roster.direct.any(audience) || roster.wantsPackets.any(audience)) {
-            return -1;
-        }
-        return this.next(LARGEST_MOVE);
+        return takesBytes(roster, audience) && (roster.injections == null || roster.injections.ignores(kind, id, audience));
     }
+
+    /** Whether all these players can be told with one object that an entity comes into their sight, see {@link weft.compat.protocollib.Injections#shares}. */
+    public static boolean shares(final PlayerNumbers numbers, final net.minecraft.network.protocol.game.ClientboundBundlePacket packet, final List<ServerPlayer> players) {
+        final TapeStrip strip = TapeStrip.now();
+        if (strip != null && !strip.knows(numbers)) {
+            return false;
+        }
+        final Roster roster = strip == null ? numbers.roster() : strip.roster;
+        if (roster.injections == null) {
+            return true;
+        }
+        final Audience audience = numbers.audience(players);
+        return audience != null && audience.words() <= roster.players.length >> 6 && roster.injections.shares(packet, audience, ticking, strip != null);
+    }
+    // Weft end - quiet
 
     /**
      * The packets that make up most of a crowd, without an object for each of them.
@@ -359,25 +438,44 @@ public final class Tape {
      * @return false if the caller has to make the packet and send it
      */
     public boolean move(final PlayerNumbers numbers, final Audience audience, final int kind, final int id, final int x, final int y, final int z, final byte yRot, final byte xRot, final boolean onGround) {
-        if (!this.ticking || Team.isRunning() || !this.isOpen()) {
+        final TapeStrip strip = TapeStrip.now();
+        if (strip != null) {
+            return strip.move(numbers, audience, kind, id, x, y, z, yRot, xRot, onGround);
+        }
+        if (!ticking || Team.isRunning() || !this.isOpen()) {
             return false;
         }
         final Roster roster = numbers.roster();
-        if (roster.injections != null && !roster.injections.ignores(kind)) { // Weft - heavy
+        if (!writesMove(roster, audience, kind, id)) { // Weft - heavy, quiet
             return false;
         }
-        final int index = this.beginMove(roster, audience);
-        if (index < 0) {
-            return false;
-        }
-        this.writeMove(index, roster, audience, kind, id, x, y, z, yRot, xRot, onGround);
+        final int index = this.next(LARGEST_MOVE);
+        this.end = putMove(this.segment.bytes, this.end, kind, id, x, y, z, yRot, xRot, onGround);
+        this.finish(index, audience, roster);
         return true;
     }
 
-    private void writeMove(final int index, final Roster roster, final Audience audience, final int kind, final int id, final int x, final int y, final int z, final byte yRot, final byte xRot, final boolean onGround) {
-        final byte[] bytes = this.segment.bytes;
-        final int start = this.end;
-        int at = this.header(bytes, start, kind, id);
+    public boolean sync(final PlayerNumbers numbers, final Audience audience, final int id, final Vec3 position, final Vec3 delta, final float yRot, final float xRot, final boolean onGround) {
+        final TapeStrip strip = TapeStrip.now();
+        if (strip != null) {
+            return strip.sync(numbers, audience, id, position, delta, yRot, xRot, onGround);
+        }
+        if (!ticking || Team.isRunning() || !this.isOpen()) {
+            return false;
+        }
+        final Roster roster = numbers.roster();
+        if (!writesMove(roster, audience, SYNC, id)) { // Weft - heavy, quiet
+            return false;
+        }
+        final int index = this.next(LARGEST_MOVE);
+        this.end = putSync(this.segment.bytes, this.end, id, position, delta, yRot, xRot, onGround);
+        this.finish(index, audience, roster);
+        return true;
+    }
+
+    /** Writes one of these packets with its length. Returns where it ends. */
+    static int putMove(final byte[] bytes, final int start, final int kind, final int id, final int x, final int y, final int z, final byte yRot, final byte xRot, final boolean onGround) {
+        int at = header(bytes, start, kind, id);
         if (kind == POS || kind == POS_ROT || kind == MOTION) {
             at = writeShort(bytes, at, x);
             at = writeShort(bytes, at, y);
@@ -392,7 +490,8 @@ public final class Tape {
         if (kind == POS || kind == ROT || kind == POS_ROT) {
             bytes[at++] = (byte) (onGround ? 1 : 0);
         }
-        this.finishMove(index, bytes, start, at, audience, roster);
+        bytes[start] = (byte) (at - start - 1);
+        return at;
     }
 
     // Weft start - heavy
@@ -411,33 +510,21 @@ public final class Tape {
     public void writeSeen(final Roster roster, final Audience audience, final weft.compat.protocollib.Move move) {
         final int index = this.next(LARGEST_MOVE);
         if (move.kind == SYNC) {
-            this.writeSync(index, roster, audience, move.id, move.position, move.delta, move.yRotExact, move.xRotExact, move.onGround);
+            this.end = putSync(this.segment.bytes, this.end, move.id, move.position, move.delta, move.yRotExact, move.xRotExact, move.onGround);
         } else {
-            this.writeMove(index, roster, audience, move.kind, move.id, move.x, move.y, move.z, move.yRot, move.xRot, move.onGround);
+            this.end = putMove(this.segment.bytes, this.end, move.kind, move.id, move.x, move.y, move.z, move.yRot, move.xRot, move.onGround);
         }
+        this.finish(index, audience, roster);
+    }
+
+    /** The same for a packet that is written as an object. */
+    public void writeSeen(final Roster roster, final Audience audience, final Packet<?> packet, final boolean ownObjects) {
+        this.write(roster, new SharedPacket(packet, ownObjects), audience);
     }
     // Weft end - heavy
 
-    public boolean sync(final PlayerNumbers numbers, final Audience audience, final int id, final Vec3 position, final Vec3 delta, final float yRot, final float xRot, final boolean onGround) {
-        if (!this.ticking || Team.isRunning() || !this.isOpen()) {
-            return false;
-        }
-        final Roster roster = numbers.roster();
-        if (roster.injections != null && !roster.injections.ignores(SYNC)) { // Weft - heavy
-            return false;
-        }
-        final int index = this.beginMove(roster, audience);
-        if (index < 0) {
-            return false;
-        }
-        this.writeSync(index, roster, audience, id, position, delta, yRot, xRot, onGround);
-        return true;
-    }
-
-    private void writeSync(final int index, final Roster roster, final Audience audience, final int id, final Vec3 position, final Vec3 delta, final float yRot, final float xRot, final boolean onGround) {
-        final byte[] bytes = this.segment.bytes;
-        final int start = this.end;
-        int at = this.header(bytes, start, SYNC, id);
+    static int putSync(final byte[] bytes, final int start, final int id, final Vec3 position, final Vec3 delta, final float yRot, final float xRot, final boolean onGround) {
+        int at = header(bytes, start, SYNC, id);
         at = writeDouble(bytes, at, position.x);
         at = writeDouble(bytes, at, position.y);
         at = writeDouble(bytes, at, position.z);
@@ -447,22 +534,17 @@ public final class Tape {
         at = writeInt(bytes, at, Float.floatToIntBits(yRot));
         at = writeInt(bytes, at, Float.floatToIntBits(xRot));
         bytes[at++] = (byte) (onGround ? 1 : 0);
-        this.finishMove(index, bytes, start, at, audience, roster);
+        bytes[start] = (byte) (at - start - 1);
+        return at;
     }
 
-    private int header(final byte[] bytes, final int start, final int kind, final int id) {
+    private static int header(final byte[] bytes, final int start, final int kind, final int id) {
         int at = start + 1;
         if (compressed) {
             bytes[at++] = 0;
         }
         at = writeVarInt(bytes, at, IDS[kind]);
         return writeVarInt(bytes, at, id);
-    }
-
-    private void finishMove(final int index, final byte[] bytes, final int start, final int end, final Audience audience, final Roster roster) {
-        bytes[start] = (byte) (end - start - 1);
-        this.end = end;
-        this.finish(index, audience, roster);
     }
 
     private static int writeVarInt(final byte[] bytes, int at, int value) {
@@ -523,6 +605,69 @@ public final class Tape {
         HEAD.setRelease(this, ++this.written);
     }
 
+    /** Main thread: writes these packets of a strip, none of which is a step of its own. */
+    void append(final TapeStrip strip, int from, final int to) {
+        final Roster roster = strip.roster;
+        weft.compat.protocollib.Round.interrupt(); // Weft - heavy: the same as in next()
+        if (Weft.VERIFY || roster.direct.isAny()) {
+            for (int i = from; i < to; ++i) {
+                this.appendOne(strip, roster, i);
+            }
+            return;
+        }
+        while (from < to) {
+            final int start = from == 0 ? 0 : strip.ends[from - 1];
+            int count = Math.min(to - from, Segment.PACKETS - this.size);
+            while (count > 0 && strip.ends[from + count - 1] - start > Segment.BYTES - this.end) {
+                count >>= 1;
+            }
+            if (count == 0) {
+                this.turn();
+                continue;
+            }
+            final Segment segment = this.segment;
+            final int shift = this.end - start;
+            final int bytes = strip.ends[from + count - 1] - start;
+            System.arraycopy(strip.bytes, start, segment.bytes, this.end, bytes);
+            for (int i = 0, at = this.size; i < count; ++i, ++at) {
+                segment.ends[at] = strip.ends[from + i] + shift;
+                segment.packets[at] = (SharedPacket) strip.packets[from + i];
+                segment.audiences[at] = strip.audiences[from + i];
+                segment.rosters[at] = roster;
+            }
+            this.end += bytes;
+            this.size += count;
+            this.written += count;
+            from += count;
+        }
+        HEAD.setRelease(this, this.written);
+    }
+
+    private void appendOne(final TapeStrip strip, final Roster roster, final int i) {
+        final SharedPacket packet = (SharedPacket) strip.packets[i];
+        final int start = i == 0 ? 0 : strip.ends[i - 1];
+        final int bytes = strip.ends[i] - start;
+        Audience audience = strip.audiences[i];
+        if (roster.direct.any(audience)) {
+            // Something for one of them has to wait in his queue since this was written, so this has to wait there too.
+            SharedPacket object = packet;
+            for (int number = 0; object == null; ++number) {
+                if (audience.contains(number)) {
+                    object = new SharedPacket(decode(roster.connections[number].connection, strip.bytes, start, start + bytes), false);
+                }
+            }
+            audience = sendDirect(roster, object, audience);
+            if (audience.isEmpty()) {
+                return;
+            }
+        }
+        final int index = this.next(bytes);
+        System.arraycopy(strip.bytes, start, this.segment.bytes, this.end, bytes);
+        this.segment.packets[index] = packet;
+        this.end += bytes;
+        this.finish(index, audience, roster);
+    }
+
     // ---- handing over
 
     /**
@@ -530,7 +675,8 @@ public final class Tape {
      * threads have most of their work between the ticks, when nobody waits for a core.
      */
     public static void endTick() {
-        MAIN.ticking = false;
+        ticking = false;
+        LoopLoad.tick();
         if (!SWITCH.on()) {
             MAIN.flushNews();
             return;
@@ -556,6 +702,22 @@ public final class Tape {
         }
     }
 
+    /** Between two ticks, by the server thread, when threads of areas have handled packets: what they have written has to be flushed as well, and comes before everything that this thread sends from now on. */
+    public static void endRound() {
+        boolean any = false;
+        for (final Tape tape : all) {
+            if (tape != MAIN && tape.news) {
+                tape.news = false;
+                any = true;
+            }
+        }
+        if (any) {
+            MAIN.news = true;
+            News.addTape();
+            handOver();
+        }
+    }
+
     /** Between two ticks: flushes what was written since. */
     void flushNews() {
         if (this.news) {
@@ -577,11 +739,18 @@ public final class Tape {
     // ---- reading, for the few who need more than the bytes
 
     static Packet<?> decode(final Connection connection, final Segment segment, final int from, final int to) {
+        return decode(connection, segment.bytes, from, to);
+    }
+
+    private static Packet<?> decode(final Connection connection, final byte[] bytes, final int from, final int to) {
         final int start = from + headerLength();
-        return (Packet<?>) connection.weft$playProtocol.codec().decode(Unpooled.wrappedBuffer(segment.bytes, start, to - start));
+        return (Packet<?>) connection.weft$playProtocol.codec().decode(Unpooled.wrappedBuffer(bytes, start, to - start));
     }
 
     private void verify(final Segment segment, final int index, final Audience audience, final Roster roster) {
+        if (this == MAIN) {
+            Verify.check("crowd.order.all", !TapeStrip.waits, () -> "a chunk is late");
+        }
         final int[] numbers = new int[audience.size()];
         int count = 0;
         Connection any = null;
@@ -614,19 +783,22 @@ public final class Tape {
 
     /** Verify mode: that these bytes are what Paper would have sent. */
     public void verifyLast(final Packet<?> expected, final Set<ServerPlayerConnection> viewers) {
-        if (viewers.isEmpty()) {
-            return;
+        final TapeStrip strip = TapeStrip.now();
+        if (strip != null) {
+            strip.verifyLast(expected, viewers);
+        } else if (!viewers.isEmpty()) {
+            final int index = this.size - 1;
+            if (this.segment.rosters[index].injections != null) this.segment.rosters[index].injections.verifyNobody(expected, this.segment.audiences[index]); // Weft - heavy
+            verifyBytes(((ServerGamePacketListenerImpl) viewers.iterator().next()).connection, this.segment.bytes, index == 0 ? 0 : this.segment.ends[index - 1], this.segment.ends[index], expected);
         }
-        final Connection connection = ((ServerGamePacketListenerImpl) viewers.iterator().next()).connection;
-        final int index = this.size - 1;
-        if (this.segment.rosters[index].injections != null) this.segment.rosters[index].injections.verifyNobody(expected, this.segment.audiences[index]); // Weft - heavy
-        final int from = index == 0 ? 0 : this.segment.ends[index - 1];
+    }
+
+    static void verifyBytes(final Connection connection, final byte[] bytes, final int from, final int to, final Packet<?> expected) {
         final int start = from + headerLength();
         final ByteBuf buffer = Unpooled.buffer();
         @SuppressWarnings("unchecked") final net.minecraft.network.codec.StreamCodec<ByteBuf, Packet<?>> codec
             = (net.minecraft.network.codec.StreamCodec<ByteBuf, Packet<?>>) (Object) connection.weft$playProtocol.codec();
         codec.encode(buffer, expected);
-        Verify.check("tape.moves", buffer.equals(Unpooled.wrappedBuffer(this.segment.bytes, start, this.segment.ends[index] - start)), () -> expected.type().toString());
+        Verify.check("tape.moves", buffer.equals(Unpooled.wrappedBuffer(bytes, start, to - start)), () -> expected.type().toString());
     }
-
 }

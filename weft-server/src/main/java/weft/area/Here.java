@@ -49,6 +49,10 @@ public final class Here {
     /** How many locks this thread holds, see {@link weft.lane.Locks}. Has to be 0 at a call. */
     public int locks;
 
+    /** While several threads run the entity tracker: what this one has for that. */
+    @Nullable
+    public weft.net.TrackerPass.Eye eye;
+
     /** The packets of the tracker that this thread has not handed over yet. */
     public final TrackerBatch.Open trackerBatches = new TrackerBatch.Open();
 
@@ -59,6 +63,10 @@ public final class Here {
     /** How often this thread has called for the main thread, and how many nanoseconds it stood still then. */
     public long calls;
     public long waited;
+    /** How long the main thread was busy with these calls: written by it while this one stands. */
+    public long served;
+    /** How many packets of this thread only the main thread may send. */
+    public long put;
 
     /** How many area threads can have {@link #stamp stamps} that differ. */
     public static final int STAMPS = 64;
@@ -111,7 +119,7 @@ public final class Here {
         if (here.area != null && (here.area.current() == now || here.area.team != null)) { // all others are at rest while a team runs
             return true;
         }
-        return here.ofAreaThread ? here.loan != null && now.isWanted() && now.isAtRest() : !AreaRun.isBeside() || now.isWanted() && now.isAtRest();
+        return here.ofAreaThread ? weft.lane.Lane.hasBorrowed(here, now) : !AreaRun.isBeside() || now.isWanted() && now.isAtRest();
     }
 
     /** By thread. Not the opposite of "is the server thread": there are other threads as well. */

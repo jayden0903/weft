@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/LightningBolt.java
++++ b/net/minecraft/world/entity/LightningBolt.java
+@@ -152,7 +_,7 @@
+                     );
+ 
+                 for (Entity entity : entities) {
+-                    entity.thunderHit((ServerLevel)this.level(), this);
++                    weft.lane.PluginTurns.on(entity, () -> entity.thunderHit((ServerLevel)this.level(), this));
+                 }
+ 
+                 this.hitEntities.addAll(entities);

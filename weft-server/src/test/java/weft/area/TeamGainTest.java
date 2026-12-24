@@ -37,7 +37,7 @@ class TeamGainTest {
             final TeamGain gain = new TeamGain();
             assertEquals(40, trials(gain, 40, TeamGainTest::uneven));
             assertEquals(3.0, gain.expected(), 0.01);
-            assertEquals(0, trials(gain, 500, TeamGainTest::uneven));
+            assertEquals(0, trials(gain, 140, TeamGainTest::uneven));
         } finally {
             MinecraftServer.currentTick = before;
         }

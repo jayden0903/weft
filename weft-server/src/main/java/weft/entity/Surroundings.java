@@ -518,7 +518,21 @@ public final class Surroundings {
                 same &= this.kindAt(layer, bit) == (loaded ? classify(entity.level().getBlockState(pos)) : UNKNOWN);
             }
         }
-        Verify.check("surroundings.area", same, entity::toString);
+        Verify.check("surroundings.area", same || this.changedBeside(), entity::toString);
+    }
+
+    /**
+     * For a check that has found a difference: whether another turn has changed a block here while the check was comparing. Whoever writes a block writes the stamp right after it, so the difference
+     * counts only if no stamp follows that {@link #of} would notice.
+     */
+    private boolean changedBeside() {
+        for (int i = 0; i < 2000; ++i) {
+            if ((int)STAMP.getAcquire(CHANGES, this.near) != this.seen && !this.isUnchanged()) { // the question that of() asks
+                return true;
+            }
+            Thread.onSpinWait();
+        }
+        return false;
     }
 
     private int kindAt(final int layer, final int bit) {
@@ -709,7 +723,7 @@ public final class Surroundings {
         final int kind = area.kindAt(y - area.y, position & 63);
         BlockState state = kind == AIR ? AIR_STATE : kind == PLAIN_WATER ? PLAIN_WATER_STATE : area.state(slot);
         if (kind == AIR || kind == PLAIN_WATER) {
-            if (Weft.VERIFY) Verify.check("surroundings.plain", state == entity.level().getBlockState(new BlockPos(x, y, z)), entity::toString);
+            if (Weft.VERIFY) Verify.check("surroundings.plain", state == entity.level().getBlockState(new BlockPos(x, y, z)) || area.changedBeside(), entity::toString);
         } else if (state == null || (int)(area.statePositions >> shift & 0xFFFFL) != position) {
             state = entity.level().getBlockState(new BlockPos(x, y, z));
             if (TickThread.isTickThread()) {
@@ -717,7 +731,7 @@ public final class Surroundings {
                 area.statePositions = area.statePositions & ~(0xFFFFL << shift) | (long)position << shift;
             }
         } else if (Weft.VERIFY) {
-            Verify.check("surroundings.state", state == entity.level().getBlockState(new BlockPos(x, y, z)), entity::toString);
+            Verify.check("surroundings.state", state == entity.level().getBlockState(new BlockPos(x, y, z)) || area.changedBeside(), entity::toString);
         }
         return state;
     }
@@ -865,7 +879,7 @@ public final class Surroundings {
         }
         if (Weft.VERIFY) {
             Verify.check("surroundings.free", BlockPos.betweenClosedStream(minX, minY, minZ, maxX, maxY, maxZ)
-                .allMatch(pos -> entity.level().getBlockState(pos).getCollisionShape(entity.level(), pos).isEmpty()), entity::toString);
+                .allMatch(pos -> entity.level().getBlockState(pos).getCollisionShape(entity.level(), pos).isEmpty()) || area.changedBeside(), entity::toString);
         }
         return true;
     }

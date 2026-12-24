@@ -46,11 +46,14 @@ public final class BungeeText {
     /** What {@code CraftChatMessage.fromJSON(ComponentSerializer.toString(parts))} returns. */
     public static Component toServer(final BaseComponent[] parts) {
         if (SWITCH.on() && parts != null) {
-            final Component text = translate(parts);
+            final MutableComponent text = translate(parts);
             if (text != null) {
                 if (Weft.VERIFY) {
                     final Component paper = paper(parts);
                     Verify.check("textbungee", SameText.same(paper, text), () -> paper + " but " + text);
+                }
+                if (WrittenText.SWITCH.on()) {
+                    WrittenText.share(text);
                 }
                 return text;
             }
@@ -63,7 +66,7 @@ public final class BungeeText {
     }
 
     /** null: not a case for the short way. */
-    static Component translate(final BaseComponent[] parts) {
+    static MutableComponent translate(final BaseComponent[] parts) {
         // More than one part: the library makes a component around them as well, and thereby their parent. A plugin can see that in getColor() later.
         return translate(parts.length == 1 ? parts[0] : new TextComponent(parts), 0);
     }

@@ -55,6 +55,8 @@ public final class MobLedger {
     private SpawnReach reach;
     private boolean countAll;
     private boolean chargesChanged;
+    /** Of this tick: the areas count for their players. Server thread at the front. */
+    private boolean countsInAreas;
     private int tablesVersion;
     private int nextCheck;
 
@@ -199,16 +201,59 @@ public final class MobLedger {
         }
     }
 
-    /** NaturalSpawner.createState with counts per player, which must be 0 before. */
-    NaturalSpawner.SpawnState createState(final int spawnableChunks, final SpawnTables tables, final SpawnReach reach) {
+    /** What Paper does with the counts of a player before it counts. */
+    private static void forget(final ServerPlayer player) {
+        for (int i = 0; i < ServerPlayer.MOBCATEGORY_TOTAL_ENUMS; ++i) {
+            player.mobCounts[i] = 0;
+            player.mobBackoffCounts[i] = Math.max(player.mobBackoffCounts[i] - 1, 0);
+        }
+    }
+
+    private static void take(final ServerPlayer player) {
+        for (int category = 0; category < MobCategory.MISC.ordinal(); ++category) {
+            player.mobCounts[category] += player.weft$mobsAround[category];
+        }
+    }
+
+    /**
+     * What {@link #createState} has left for the players of an area, by whoever runs it. The mobs that count for a player are in his own area, but for land between two areas that is just being loaded.
+     */
+    public void countInArea(final weft.area.Area area) {
+        if (!this.countsInAreas || !SWITCH.on()) {
+            return;
+        }
+        final java.util.List<ServerPlayer> players = area.players();
+        for (int i = 0; i < players.size(); ++i) {
+            forget(players.get(i));
+            take(players.get(i));
+        }
+        final ReferenceList<Entity> tracked = area.tracked();
+        if (tracked.size() != 0) {
+            area.nextLedgerCheck = area.nextLedgerCheck + 1 < tracked.size() ? area.nextLedgerCheck + 1 : 0;
+            this.check(tracked.getUnchecked(area.nextLedgerCheck), false);
+        }
+    }
+
+    /**
+     * NaturalSpawner.createState with counts per player.
+     *
+     * @param inAreas whether {@link #countInArea} is called afterwards for each area, so that the server thread does not have to go to all players. Else their counts must be 0 before
+     */
+    NaturalSpawner.SpawnState createState(final int spawnableChunks, final SpawnTables tables, final SpawnReach reach, final boolean inAreas) {
         synchronized (this.lock()) {
             this.tables = tables;
             this.reach = reach;
             final EntityList visible = this.level.moonrise$getEntityLookup().weft$accessibleEntities();
+            this.countsInAreas = inAreas && this.foreign.size() == 0 && !Weft.VERIFY;
             this.check(visible);
-            for (final ServerPlayer player : this.level.moonrise$getNearbyPlayers().weft$players()) {
-                for (int category = 0; category < MobCategory.MISC.ordinal(); ++category) {
-                    player.mobCounts[category] += player.weft$mobsAround[category];
+            if (!this.countsInAreas) {
+                if (inAreas) {
+                    for (final ServerPlayer player : this.level.players()) {
+                        forget(player);
+                    }
+                }
+                for (final ServerPlayer player : this.level.moonrise$getNearbyPlayers().weft$players()) {
+                    take(player);
                 }
             }
             final int[] counts = this.inLevel.clone();
@@ -233,15 +278,9 @@ public final class MobLedger {
         final boolean countAll = this.level.paperConfig().entities.spawning.countAllMobsForSpawning;
         final boolean checkAll = countAll != this.countAll; // the configuration was loaded again
         this.countAll = countAll;
-        for (int left = checkAll ? size : Math.min(CHECKS_PER_TICK, size); left > 0; --left) {
+        for (int left = checkAll ? size : this.countsInAreas ? 0 : Math.min(CHECKS_PER_TICK, size); left > 0; --left) {
             this.nextCheck = this.nextCheck + 1 < size ? this.nextCheck + 1 : 0;
-            if (raw[this.nextCheck] instanceof Mob mob && mob.weft$ledger != UNKNOWN) {
-                final byte known = mob.weft$ledger;
-                this.update(mob);
-                if (Weft.VERIFY) {
-                    Verify.check("mobledger.mob", known == mob.weft$ledger || checkAll, () -> "missed a change of " + mob);
-                }
-            }
+            this.check(raw[this.nextCheck], checkAll);
         }
         if (this.chargesChanged || this.tablesVersion != this.tables.version()) {
             this.chargesChanged = false;
@@ -251,6 +290,16 @@ public final class MobLedger {
                 if (raw[i] instanceof Mob mob && mob.weft$ledger == COUNTED && this.mayBeCharged(mob)) {
                     this.charged.add(mob);
                 }
+            }
+        }
+    }
+
+    private void check(final Entity entity, final boolean mayDiffer) {
+        if (entity instanceof final Mob mob && mob.weft$ledger != UNKNOWN) {
+            final byte known = mob.weft$ledger;
+            this.update(mob);
+            if (Weft.VERIFY) {
+                Verify.check("mobledger.mob", known == mob.weft$ledger || mayDiffer, () -> "missed a change of " + mob);
             }
         }
     }

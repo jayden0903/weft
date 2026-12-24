@@ -15,6 +15,7 @@ import weft.skript.SkriptPatches;
 import weft.skript.code.ch.njol.skript.registrations.Classes;
 import weft.skript.code.ch.njol.skript.structures.StructVariables.DefaultVariables;
 import weft.skript.code.ch.njol.skript.util.StringMode;
+import weft.skript.code.ch.njol.skript.util.chat.MessageComponent;
 import weft.skript.code.ch.njol.skript.variables.Variables;
 import weft.skript.code.org.skriptlang.skript.lang.script.Script;
 
@@ -26,6 +27,10 @@ public class VariableString {
     private String simple;
     private StringMode mode;
 
+    /** The last text that was sent from here, see EffMessage. */
+    @Add
+    public Object weft$sent;
+
     /** The names of all places with the same text around the value: whether the case matters, the mode, the parts, null for the value. */
     @Add
     private static final ConcurrentHashMap<List<Object>, WeakReference<Names>> weft$shared = new ConcurrentHashMap<>();
@@ -34,6 +39,13 @@ public class VariableString {
     private volatile Names weft$names;
 
     private native String weft$toString(Event event);
+
+    @Add
+    public StringMode weft$mode() {
+        return this.mode;
+    }
+
+    public native List<MessageComponent> getMessageComponents(Event event, StringBuilder unformatted);
 
     @Replace
     public String toString(final Event event) {
@@ -96,6 +108,17 @@ public class VariableString {
         return new Name(this.weft$text(names.value, values), names.insensitive);
     }
 
+    /** {@link #weft$name} of a place with one value, null for none. */
+    @Add
+    public Name weft$named(final Object value) {
+        final Names names = this.weft$names;
+        if (value == null || !Names.isKey(value) || !Classes.weft$ownWriter(value.getClass())) {
+            return new Name(this.weft$text(names.value, value == null ? new Object[0] : new Object[]{value}), names.insensitive);
+        }
+        final Name name = names.get(value);
+        return name == null ? names.put(value, this.weft$text(names.value, new Object[]{value})) : name;
+    }
+
     @Add
     private String weft$text(final int value, final Object[] values) {
         final StringBuilder out = new StringBuilder();
@@ -110,7 +133,7 @@ public class VariableString {
     }
 
     @Add
-    private Names weft$names(final boolean insensitive) {
+    public Names weft$names(final boolean insensitive) {
         final Names names;
         if (this.isSimple) {
             names = new Names(insensitive, this.simple);

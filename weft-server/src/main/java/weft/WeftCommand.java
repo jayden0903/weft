@@ -17,7 +17,7 @@ import weft.engine.WeftEngine;
 /** {@code /weft}: what the optimizations are doing right now. */
 public final class WeftCommand extends Command {
 
-    private static final List<String> TOPICS = List.of("timings", "flags", "verify", "engine", "areas", "lane", "team");
+    private static final List<String> TOPICS = List.of("timings", "flags", "verify", "engine", "areas", "lane", "team", "plugins", "net");
 
     public WeftCommand(final String name) {
         super(name);
@@ -60,6 +60,10 @@ public final class WeftCommand extends Command {
                     title(sender, "Start the server with -Dweft.verify=true to compare the fast paths with the original code");
                 }
             }
+            case "net" -> {
+                title(sender, "Network threads");
+                lines(sender, weft.net.NetLoops.describe());
+            }
             case "engine" -> {
                 title(sender, "Parallel loops");
                 lines(sender, WeftEngine.describe());
@@ -77,6 +81,15 @@ public final class WeftCommand extends Command {
             case "team" -> {
                 title(sender, "Turns of one area on several threads, since the last look");
                 lines(sender, weft.team.Team.describe());
+            }
+            case "plugins" -> { // Weft - quiet
+                title(sender, "What plugins are called for");
+                for (final String line : weft.compat.quiet.QuietReport.describe()) {
+                    sender.sendMessage(Component.text(line, NamedTextColor.GRAY));
+                }
+                for (final String line : weft.lane.TaskSpread.describe()) { // Weft - lane
+                    sender.sendMessage(Component.text(line, NamedTextColor.GRAY));
+                }
             }
             default -> title(sender, this.usageMessage);
         }

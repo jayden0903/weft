@@ -13,6 +13,10 @@ public final class Converters {
 
     private static native <A, B> ConverterInfo<A, B> weft$getConverterInfo(Class<A> first, Class<B> second);
 
+    public static native <F, T> T convert(F from, Class<T> type);
+
+    public static native <F, T> T convert(F from, Class<? extends T>[] types);
+
     @Replace
     @SuppressWarnings("unchecked")
     public static <A, B> ConverterInfo<A, B> getConverterInfo(final Class<A> first, final Class<B> second) {

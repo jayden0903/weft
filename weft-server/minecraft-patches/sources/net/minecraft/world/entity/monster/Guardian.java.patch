@@ -8,3 +8,14 @@
          if (!this.isMoving()
              && !damageSource.is(DamageTypeTags.AVOIDS_GUARDIAN_THORNS)
              && !damageSource.is(DamageTypes.THORNS)
+@@ -428,8 +_,8 @@
+                         }
+ 
+                         ServerLevel serverLevel = getServerLevel(this.guardian);
+-                        target.hurtServer(serverLevel, this.guardian.damageSources().indirectMagic(this.guardian, this.guardian), f);
+-                        this.guardian.doHurtTarget(serverLevel, target);
++                        target.weft$hurt(serverLevel, this.guardian.damageSources().indirectMagic(this.guardian, this.guardian), f);
++                        this.guardian.weft$attack(serverLevel, target);
+                         this.guardian.setTarget(null);
+                     }
+ 

@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/behavior/MeleeAttack.java
++++ b/net/minecraft/world/entity/ai/behavior/MeleeAttack.java
+@@ -33,7 +_,7 @@
+                             && instance.<NearestVisibleLivingEntities>get(memoryAccessor3).contains(livingEntity)) {
+                             memoryAccessor.set(new EntityTracker(livingEntity, true));
+                             entity.swing(InteractionHand.MAIN_HAND);
+-                            entity.doHurtTarget(level, livingEntity);
++                            entity.weft$attack(level, livingEntity);
+                             memoryAccessor2.setWithExpiry(true, attackCooldown);
+                             return true;
+                         } else {

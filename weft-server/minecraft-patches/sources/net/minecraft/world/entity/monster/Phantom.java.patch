@@ -20,3 +20,12 @@
          @Override
          public boolean canUse() {
              if (this.nextScanTick > 0) {
+@@ -529,7 +_,7 @@
+             if (target != null) {
+                 Phantom.this.moveTargetPoint = new Vec3(target.getX(), target.getY(0.5), target.getZ());
+                 if (Phantom.this.getBoundingBox().inflate(0.2F).intersects(target.getBoundingBox())) {
+-                    Phantom.this.doHurtTarget(getServerLevel(Phantom.this.level()), target);
++                    Phantom.this.weft$attack(getServerLevel(Phantom.this.level()), target);
+                     Phantom.this.attackPhase = Phantom.AttackPhase.CIRCLE;
+                     if (!Phantom.this.isSilent()) {
+                         Phantom.this.level().levelEvent(1039, Phantom.this.blockPosition(), 0);

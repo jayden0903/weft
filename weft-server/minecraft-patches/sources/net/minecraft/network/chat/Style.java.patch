@@ -1,0 +1,36 @@
+--- a/net/minecraft/network/chat/Style.java
++++ b/net/minecraft/network/chat/Style.java
+@@ -21,15 +_,15 @@
+     @Nullable
+     final Integer shadowColor;
+     @Nullable
+-    final Boolean bold;
+-    @Nullable
+-    final Boolean italic;
+-    @Nullable
+-    final Boolean underlined;
+-    @Nullable
+-    final Boolean strikethrough;
+-    @Nullable
+-    final Boolean obfuscated;
++    public final Boolean bold; // Weft - text of the server without codecs - public
++    @Nullable
++    public final Boolean italic; // Weft - text of the server without codecs - public
++    @Nullable
++    public final Boolean underlined; // Weft - text of the server without codecs - public
++    @Nullable
++    public final Boolean strikethrough; // Weft - text of the server without codecs - public
++    @Nullable
++    public final Boolean obfuscated; // Weft - text of the server without codecs - public
+     @Nullable
+     final ClickEvent clickEvent;
+     @Nullable
+@@ -37,7 +_,7 @@
+     @Nullable
+     final String insertion;
+     @Nullable
+-    final ResourceLocation font;
++    public final ResourceLocation font; // Weft - text of the server without codecs - public
+ 
+     private static Style create(
+         Optional<TextColor> color,

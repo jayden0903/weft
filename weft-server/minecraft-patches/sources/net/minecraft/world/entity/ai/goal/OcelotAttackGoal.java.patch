@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/goal/OcelotAttackGoal.java
++++ b/net/minecraft/world/entity/ai/goal/OcelotAttackGoal.java
+@@ -58,7 +_,7 @@
+         if (!(d1 > d)) {
+             if (this.attackTime <= 0) {
+                 this.attackTime = 20;
+-                this.mob.doHurtTarget(getServerLevel(this.mob), this.target);
++                this.mob.weft$attack(getServerLevel(this.mob), this.target);
+             }
+         }
+     }

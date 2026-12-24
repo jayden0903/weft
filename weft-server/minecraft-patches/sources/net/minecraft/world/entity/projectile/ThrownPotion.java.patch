@@ -1,0 +1,28 @@
+--- a/net/minecraft/world/entity/projectile/ThrownPotion.java
++++ b/net/minecraft/world/entity/projectile/ThrownPotion.java
+@@ -143,7 +_,7 @@
+         );
+         if (!event.isCancelled()) {
+             for (org.bukkit.entity.LivingEntity affectedEntity : event.getToDamage()) {
+-                ((org.bukkit.craftbukkit.entity.CraftLivingEntity) affectedEntity).getHandle().hurtServer(level, this.damageSources().indirectMagic(this, this.getOwner()), 1.0F);
++                ((org.bukkit.craftbukkit.entity.CraftLivingEntity) affectedEntity).getHandle().weft$hurt(level, this.damageSources().indirectMagic(this, this.getOwner()), 1.0F);
+             }
+             for (org.bukkit.entity.LivingEntity toExtinguish : event.getToExtinguish()) {
+                 ((org.bukkit.craftbukkit.entity.CraftLivingEntity) toExtinguish).getHandle().extinguishFire();
+@@ -198,14 +_,14 @@
+                         for (MobEffectInstance mobEffectInstance : effects) {
+                             Holder<MobEffect> effect = mobEffectInstance.getEffect();
+                             if (effect.value().isInstantenous()) {
+-                                effect.value().applyInstantenousEffect(level, this, this.getOwner(), livingEntity, mobEffectInstance.getAmplifier(), d1);
++                                weft.lane.PluginTurns.on(livingEntity, () -> effect.value().applyInstantenousEffect(level, this, this.getOwner(), livingEntity, mobEffectInstance.getAmplifier(), d1)); // Weft - lane
+                             } else {
+                                 int i = mobEffectInstance.mapDuration(i1 -> (int)(d1 * i1 + 0.5));
+                                 MobEffectInstance mobEffectInstance1 = new MobEffectInstance(
+                                     effect, i, mobEffectInstance.getAmplifier(), mobEffectInstance.isAmbient(), mobEffectInstance.isVisible()
+                                 );
+                                 if (!mobEffectInstance1.endsWithin(20)) {
+-                                    livingEntity.addEffect(mobEffectInstance1, effectSource, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.POTION_SPLASH); // CraftBukkit
++                                    weft.lane.PluginTurns.on(livingEntity, () -> livingEntity.addEffect(mobEffectInstance1, effectSource, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.POTION_SPLASH)); // CraftBukkit // Weft - lane
+                                 }
+                             }
+                         }

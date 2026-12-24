@@ -1,0 +1,445 @@
+# For whom the mobs of the game look, state by state: class, state, and "links" (at those it refers to), "sees" (at everybody it sees), or what it searches for, how far and how high.
+# Written by -Dweft.team.writeKnown=<file>. What is missing here is learned when it happens for the first time.
+net.minecraft.server.level.ServerPlayer 0 net.minecraft.world.entity.Entity 2.0 1.0
+net.minecraft.world.entity.animal.Bee 0 links
+net.minecraft.world.entity.animal.Bee 1 net.minecraft.world.entity.animal.Bee 16.0 5.0
+net.minecraft.world.entity.animal.Bee 2 net.minecraft.world.entity.animal.Bee 16.0 16.0
+net.minecraft.world.entity.animal.Bee 17 links
+net.minecraft.world.entity.animal.Cat 0 net.minecraft.world.entity.animal.Rabbit 16.0 16.0
+net.minecraft.world.entity.animal.Cat 0 net.minecraft.world.entity.animal.Turtle 24.0 16.0
+net.minecraft.world.entity.animal.Cod 0 net.minecraft.world.entity.animal.Cod 16.0 16.0
+net.minecraft.world.entity.animal.Cod 16 links
+net.minecraft.world.entity.animal.Cod 16 net.minecraft.world.entity.animal.Cod 16.0 16.0
+net.minecraft.world.entity.animal.Cow 1 net.minecraft.world.entity.animal.Cow 16.0 4.0
+net.minecraft.world.entity.animal.Cow 2 net.minecraft.world.entity.animal.Cow 16.0 8.0
+net.minecraft.world.entity.animal.Dolphin 0 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.animal.Dolphin 0 net.minecraft.world.entity.monster.Guardian 16.0 3.0
+net.minecraft.world.entity.animal.Dolphin 0 net.minecraft.world.entity.vehicle.AbstractBoat 6.0 6.0
+net.minecraft.world.entity.animal.Fox 0 net.minecraft.world.entity.LivingEntity 16.0 6.0
+net.minecraft.world.entity.animal.Fox 0 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.animal.Fox 1 net.minecraft.world.entity.LivingEntity 16.0 6.0
+net.minecraft.world.entity.animal.Fox 1 net.minecraft.world.entity.animal.Fox 16.0 4.0
+net.minecraft.world.entity.animal.Fox 1 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.animal.Fox 2 net.minecraft.world.entity.LivingEntity 16.0 6.0
+net.minecraft.world.entity.animal.Fox 2 net.minecraft.world.entity.animal.Fox 16.0 8.0
+net.minecraft.world.entity.animal.Fox 2 net.minecraft.world.entity.item.ItemEntity 8.0 8.0
+net.minecraft.world.entity.animal.Fox 16 net.minecraft.world.entity.item.ItemEntity 8.0 8.0
+net.minecraft.world.entity.animal.IronGolem 0 minecraft:villager 40.0 32.0
+net.minecraft.world.entity.animal.IronGolem 0 net.minecraft.world.entity.Mob 24.0 16.0
+net.minecraft.world.entity.animal.IronGolem 0 net.minecraft.world.entity.npc.Villager 16.0 8.0
+net.minecraft.world.entity.animal.IronGolem 4 minecraft:villager 32.0 32.0
+net.minecraft.world.entity.animal.IronGolem 4 net.minecraft.world.entity.Mob 24.0 16.0
+net.minecraft.world.entity.animal.IronGolem 4 net.minecraft.world.entity.npc.Villager 16.0 8.0
+net.minecraft.world.entity.animal.IronGolem 16 minecraft:villager 32.0 32.0
+net.minecraft.world.entity.animal.IronGolem 16 net.minecraft.world.entity.Mob 24.0 16.0
+net.minecraft.world.entity.animal.IronGolem 16 net.minecraft.world.entity.npc.Villager 16.0 8.0
+net.minecraft.world.entity.animal.Ocelot 0 net.minecraft.world.entity.animal.Chicken 16.0 16.0
+net.minecraft.world.entity.animal.Ocelot 0 net.minecraft.world.entity.animal.Turtle 16.0 16.0
+net.minecraft.world.entity.animal.Panda 0 net.minecraft.world.entity.item.ItemEntity 7.0 6.0
+net.minecraft.world.entity.animal.Parrot 0 net.minecraft.world.entity.Mob 24.0 24.0
+net.minecraft.world.entity.animal.Parrot 16 net.minecraft.world.entity.Mob 24.0 24.0
+net.minecraft.world.entity.animal.PolarBear 0 net.minecraft.world.entity.animal.Fox 24.0 24.0
+net.minecraft.world.entity.animal.Pufferfish 0 net.minecraft.world.entity.LivingEntity 3.0 3.0
+net.minecraft.world.entity.animal.Rabbit 0 net.minecraft.world.entity.animal.Wolf 16.0 3.0
+net.minecraft.world.entity.animal.Rabbit 0 net.minecraft.world.entity.monster.Monster 5.0 3.0
+net.minecraft.world.entity.animal.Salmon 0 links
+net.minecraft.world.entity.animal.Salmon 0 net.minecraft.world.entity.animal.Salmon 16.0 16.0
+net.minecraft.world.entity.animal.Salmon 16 net.minecraft.world.entity.animal.Salmon 16.0 16.0
+net.minecraft.world.entity.animal.SnowGolem 0 net.minecraft.world.entity.Mob 24.0 16.0
+net.minecraft.world.entity.animal.TropicalFish 0 links
+net.minecraft.world.entity.animal.TropicalFish 0 net.minecraft.world.entity.animal.TropicalFish 16.0 16.0
+net.minecraft.world.entity.animal.TropicalFish 16 net.minecraft.world.entity.animal.TropicalFish 16.0 16.0
+net.minecraft.world.entity.animal.Turtle 0 links
+net.minecraft.world.entity.animal.Turtle 2 net.minecraft.world.entity.animal.Turtle 16.0 8.0
+net.minecraft.world.entity.animal.Wolf 0 net.minecraft.world.entity.animal.Animal 24.0 16.0
+net.minecraft.world.entity.animal.Wolf 0 net.minecraft.world.entity.animal.Turtle 24.0 16.0
+net.minecraft.world.entity.animal.Wolf 0 net.minecraft.world.entity.animal.horse.Llama 32.0 3.0
+net.minecraft.world.entity.animal.Wolf 0 net.minecraft.world.entity.monster.AbstractSkeleton 24.0 16.0
+net.minecraft.world.entity.animal.Wolf 16 net.minecraft.world.entity.animal.Animal 24.0 16.0
+net.minecraft.world.entity.animal.Wolf 16 net.minecraft.world.entity.animal.Turtle 24.0 16.0
+net.minecraft.world.entity.animal.Wolf 16 net.minecraft.world.entity.monster.AbstractSkeleton 24.0 16.0
+net.minecraft.world.entity.animal.allay.Allay 0 links
+net.minecraft.world.entity.animal.allay.Allay 0 sees
+net.minecraft.world.entity.animal.allay.Allay 8 links
+net.minecraft.world.entity.animal.allay.Allay 8 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.allay.Allay 8 net.minecraft.world.entity.item.ItemEntity 40.0 16.0
+net.minecraft.world.entity.animal.allay.Allay 16 links
+net.minecraft.world.entity.animal.allay.Allay 16 sees
+net.minecraft.world.entity.animal.allay.Allay 24 links
+net.minecraft.world.entity.animal.allay.Allay 24 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.allay.Allay 24 net.minecraft.world.entity.item.ItemEntity 40.0 16.0
+net.minecraft.world.entity.animal.allay.Allay 24 sees
+net.minecraft.world.entity.animal.armadillo.Armadillo 0 links
+net.minecraft.world.entity.animal.armadillo.Armadillo 0 sees
+net.minecraft.world.entity.animal.armadillo.Armadillo 8 links
+net.minecraft.world.entity.animal.armadillo.Armadillo 8 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.armadillo.Armadillo 8 sees
+net.minecraft.world.entity.animal.armadillo.Armadillo 16 links
+net.minecraft.world.entity.animal.armadillo.Armadillo 16 sees
+net.minecraft.world.entity.animal.armadillo.Armadillo 24 links
+net.minecraft.world.entity.animal.armadillo.Armadillo 24 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.armadillo.Armadillo 24 sees
+net.minecraft.world.entity.animal.axolotl.Axolotl 0 links
+net.minecraft.world.entity.animal.axolotl.Axolotl 0 sees
+net.minecraft.world.entity.animal.axolotl.Axolotl 8 links
+net.minecraft.world.entity.animal.axolotl.Axolotl 8 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.axolotl.Axolotl 8 sees
+net.minecraft.world.entity.animal.axolotl.Axolotl 12 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.axolotl.Axolotl 16 links
+net.minecraft.world.entity.animal.axolotl.Axolotl 16 sees
+net.minecraft.world.entity.animal.axolotl.Axolotl 24 links
+net.minecraft.world.entity.animal.axolotl.Axolotl 24 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.axolotl.Axolotl 24 sees
+net.minecraft.world.entity.animal.axolotl.Axolotl 28 links
+net.minecraft.world.entity.animal.axolotl.Axolotl 28 sees
+net.minecraft.world.entity.animal.camel.Camel 0 links
+net.minecraft.world.entity.animal.camel.Camel 0 net.minecraft.world.entity.Entity 0 2.0
+net.minecraft.world.entity.animal.camel.Camel 0 sees
+net.minecraft.world.entity.animal.camel.Camel 8 links
+net.minecraft.world.entity.animal.camel.Camel 8 net.minecraft.world.entity.Entity 0 2.0
+net.minecraft.world.entity.animal.camel.Camel 8 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.animal.camel.Camel 8 sees
+net.minecraft.world.entity.animal.camel.Camel 16 links
+net.minecraft.world.entity.animal.camel.Camel 16 net.minecraft.world.entity.Entity 0 2.0
+net.minecraft.world.entity.animal.camel.Camel 16 sees
+net.minecraft.world.entity.animal.camel.Camel 24 links
+net.minecraft.world.entity.animal.camel.Camel 24 net.minecraft.world.entity.Entity 0 2.0
+net.minecraft.world.entity.animal.camel.Camel 24 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.animal.camel.Camel 24 sees
+net.minecraft.world.entity.animal.frog.Frog 0 links
+net.minecraft.world.entity.animal.frog.Frog 0 obstacles 4.0 8.0
+net.minecraft.world.entity.animal.frog.Frog 0 sees
+net.minecraft.world.entity.animal.frog.Frog 2 links
+net.minecraft.world.entity.animal.frog.Frog 2 obstacles 5.0 16.0
+net.minecraft.world.entity.animal.frog.Frog 2 sees
+net.minecraft.world.entity.animal.frog.Frog 8 links
+net.minecraft.world.entity.animal.frog.Frog 8 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.frog.Frog 8 sees
+net.minecraft.world.entity.animal.frog.Frog 10 links
+net.minecraft.world.entity.animal.frog.Frog 10 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.frog.Frog 10 obstacles 5.0 16.0
+net.minecraft.world.entity.animal.frog.Frog 16 links
+net.minecraft.world.entity.animal.frog.Frog 16 obstacles 4.0 8.0
+net.minecraft.world.entity.animal.frog.Frog 16 sees
+net.minecraft.world.entity.animal.frog.Frog 18 links
+net.minecraft.world.entity.animal.frog.Frog 18 obstacles 5.0 8.0
+net.minecraft.world.entity.animal.frog.Frog 18 sees
+net.minecraft.world.entity.animal.frog.Frog 24 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.frog.Frog 26 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.frog.Tadpole 0 links
+net.minecraft.world.entity.animal.frog.Tadpole 0 sees
+net.minecraft.world.entity.animal.frog.Tadpole 4 links
+net.minecraft.world.entity.animal.frog.Tadpole 4 sees
+net.minecraft.world.entity.animal.frog.Tadpole 8 links
+net.minecraft.world.entity.animal.frog.Tadpole 8 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.frog.Tadpole 12 links
+net.minecraft.world.entity.animal.frog.Tadpole 12 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.animal.frog.Tadpole 16 links
+net.minecraft.world.entity.animal.frog.Tadpole 16 sees
+net.minecraft.world.entity.animal.frog.Tadpole 20 links
+net.minecraft.world.entity.animal.frog.Tadpole 20 sees
+net.minecraft.world.entity.animal.frog.Tadpole 24 links
+net.minecraft.world.entity.animal.frog.Tadpole 24 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.frog.Tadpole 24 sees
+net.minecraft.world.entity.animal.frog.Tadpole 28 links
+net.minecraft.world.entity.animal.frog.Tadpole 28 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.frog.Tadpole 28 sees
+net.minecraft.world.entity.animal.goat.Goat 0 links
+net.minecraft.world.entity.animal.goat.Goat 0 obstacles 5.0 3.0
+net.minecraft.world.entity.animal.goat.Goat 0 sees
+net.minecraft.world.entity.animal.goat.Goat 8 links
+net.minecraft.world.entity.animal.goat.Goat 8 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.animal.goat.Goat 8 net.minecraft.world.entity.item.ItemEntity 32.0 16.0
+net.minecraft.world.entity.animal.goat.Goat 8 obstacles 5.0 3.0
+net.minecraft.world.entity.animal.goat.Goat 8 sees
+net.minecraft.world.entity.animal.goat.Goat 16 links
+net.minecraft.world.entity.animal.goat.Goat 16 obstacles 5.0 3.0
+net.minecraft.world.entity.animal.goat.Goat 16 sees
+net.minecraft.world.entity.animal.goat.Goat 24 links
+net.minecraft.world.entity.animal.goat.Goat 24 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.animal.goat.Goat 24 obstacles 5.0 3.0
+net.minecraft.world.entity.animal.goat.Goat 24 sees
+net.minecraft.world.entity.animal.horse.Llama 0 net.minecraft.world.entity.Entity 16.0 4.0
+net.minecraft.world.entity.animal.horse.TraderLlama 0 net.minecraft.world.entity.Entity 16.0 4.0
+net.minecraft.world.entity.animal.horse.TraderLlama 0 net.minecraft.world.entity.animal.Wolf 5.0 4.0
+net.minecraft.world.entity.animal.horse.TraderLlama 0 net.minecraft.world.entity.monster.AbstractIllager 24.0 16.0
+net.minecraft.world.entity.animal.horse.TraderLlama 0 net.minecraft.world.entity.monster.Zombie 24.0 16.0
+net.minecraft.world.entity.animal.sniffer.Sniffer 0 links
+net.minecraft.world.entity.animal.sniffer.Sniffer 0 sees
+net.minecraft.world.entity.animal.sniffer.Sniffer 2 links
+net.minecraft.world.entity.animal.sniffer.Sniffer 2 sees
+net.minecraft.world.entity.animal.sniffer.Sniffer 8 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.sniffer.Sniffer 10 links
+net.minecraft.world.entity.animal.sniffer.Sniffer 10 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.sniffer.Sniffer 16 links
+net.minecraft.world.entity.animal.sniffer.Sniffer 16 sees
+net.minecraft.world.entity.animal.sniffer.Sniffer 18 links
+net.minecraft.world.entity.animal.sniffer.Sniffer 18 sees
+net.minecraft.world.entity.animal.sniffer.Sniffer 24 links
+net.minecraft.world.entity.animal.sniffer.Sniffer 24 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.animal.sniffer.Sniffer 24 sees
+net.minecraft.world.entity.monster.Bogged 0 net.minecraft.world.entity.animal.IronGolem 24.0 16.0
+net.minecraft.world.entity.monster.CaveSpider 0 net.minecraft.world.entity.animal.armadillo.Armadillo 7.0 4.0
+net.minecraft.world.entity.monster.CaveSpider 4 net.minecraft.world.entity.animal.armadillo.Armadillo 7.0 3.0
+net.minecraft.world.entity.monster.Drowned 0 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Drowned 0 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.Drowned 0 net.minecraft.world.entity.animal.axolotl.Axolotl 40.0 40.0
+net.minecraft.world.entity.monster.Drowned 0 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Drowned 16 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Drowned 16 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.Drowned 16 net.minecraft.world.entity.animal.axolotl.Axolotl 40.0 40.0
+net.minecraft.world.entity.monster.Drowned 16 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.ElderGuardian 0 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.monster.ElderGuardian 0 net.minecraft.world.entity.monster.Guardian 16.0 3.0
+net.minecraft.world.entity.monster.EnderMan 0 net.minecraft.world.entity.monster.Endermite 64.0 64.0
+net.minecraft.world.entity.monster.Evoker 0 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Evoker 0 net.minecraft.world.entity.animal.IronGolem 16.0 16.0
+net.minecraft.world.entity.monster.Evoker 0 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.monster.Evoker 0 net.minecraft.world.entity.monster.Evoker 16.0 16.0
+net.minecraft.world.entity.monster.Evoker 0 net.minecraft.world.entity.monster.Vex 24.0 16.0
+net.minecraft.world.entity.monster.Evoker 0 net.minecraft.world.entity.monster.creaking.Creaking 16.0 3.0
+net.minecraft.world.entity.monster.Evoker 0 net.minecraft.world.entity.npc.AbstractVillager 16.0 16.0
+net.minecraft.world.entity.monster.Evoker 4 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Evoker 4 net.minecraft.world.entity.animal.IronGolem 16.0 16.0
+net.minecraft.world.entity.monster.Evoker 4 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.monster.Evoker 4 net.minecraft.world.entity.monster.Evoker 16.0 16.0
+net.minecraft.world.entity.monster.Evoker 4 net.minecraft.world.entity.monster.Vex 24.0 16.0
+net.minecraft.world.entity.monster.Evoker 4 net.minecraft.world.entity.npc.AbstractVillager 16.0 16.0
+net.minecraft.world.entity.monster.Guardian 0 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.monster.Guardian 0 net.minecraft.world.entity.monster.Guardian 16.0 4.0
+net.minecraft.world.entity.monster.Guardian 4 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.monster.Husk 0 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Husk 0 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.Husk 0 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Illusioner 0 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Illusioner 0 net.minecraft.world.entity.animal.IronGolem 24.0 24.0
+net.minecraft.world.entity.monster.Illusioner 0 net.minecraft.world.entity.item.ItemEntity 24.0 8.0
+net.minecraft.world.entity.monster.Illusioner 0 net.minecraft.world.entity.monster.creaking.Creaking 16.0 3.0
+net.minecraft.world.entity.monster.Illusioner 0 net.minecraft.world.entity.npc.AbstractVillager 24.0 24.0
+net.minecraft.world.entity.monster.MagmaCube 0 net.minecraft.world.entity.animal.IronGolem 16.0 16.0
+net.minecraft.world.entity.monster.Pillager 0 links
+net.minecraft.world.entity.monster.Pillager 0 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Pillager 0 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Pillager 0 net.minecraft.world.entity.item.ItemEntity 40.0 8.0
+net.minecraft.world.entity.monster.Pillager 0 net.minecraft.world.entity.monster.PatrollingMonster 24.0 16.0
+net.minecraft.world.entity.monster.Pillager 0 net.minecraft.world.entity.monster.Pillager 40.0 16.0
+net.minecraft.world.entity.monster.Pillager 0 net.minecraft.world.entity.monster.creaking.Creaking 8.0 3.0
+net.minecraft.world.entity.monster.Pillager 0 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Pillager 4 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Pillager 4 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Pillager 4 net.minecraft.world.entity.item.ItemEntity 40.0 8.0
+net.minecraft.world.entity.monster.Pillager 4 net.minecraft.world.entity.monster.Pillager 40.0 16.0
+net.minecraft.world.entity.monster.Pillager 4 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Pillager 16 net.minecraft.world.entity.item.ItemEntity 40.0 8.0
+net.minecraft.world.entity.monster.Pillager 16 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Ravager 0 links
+net.minecraft.world.entity.monster.Ravager 0 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Ravager 0 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Ravager 0 net.minecraft.world.entity.item.ItemEntity 40.0 8.0
+net.minecraft.world.entity.monster.Ravager 0 net.minecraft.world.entity.monster.Ravager 32.0 16.0
+net.minecraft.world.entity.monster.Ravager 0 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Ravager 0 sees
+net.minecraft.world.entity.monster.Ravager 4 links
+net.minecraft.world.entity.monster.Ravager 4 net.minecraft.world.entity.Mob 8.0 3.0
+net.minecraft.world.entity.monster.Ravager 4 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Ravager 4 net.minecraft.world.entity.item.ItemEntity 40.0 8.0
+net.minecraft.world.entity.monster.Ravager 4 net.minecraft.world.entity.monster.Ravager 40.0 16.0
+net.minecraft.world.entity.monster.Ravager 4 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Ravager 16 links
+net.minecraft.world.entity.monster.Ravager 16 sees
+net.minecraft.world.entity.monster.Ravager 20 links
+net.minecraft.world.entity.monster.Ravager 20 net.minecraft.world.entity.item.ItemEntity 32.0 8.0
+net.minecraft.world.entity.monster.Ravager 20 net.minecraft.world.entity.npc.AbstractVillager 32.0 32.0
+net.minecraft.world.entity.monster.Ravager 20 sees
+net.minecraft.world.entity.monster.Shulker 0 obstacles 0 2.0
+net.minecraft.world.entity.monster.Shulker 16 obstacles 0 2.0
+net.minecraft.world.entity.monster.Skeleton 0 net.minecraft.world.entity.animal.IronGolem 24.0 16.0
+net.minecraft.world.entity.monster.Skeleton 0 net.minecraft.world.entity.animal.Turtle 24.0 16.0
+net.minecraft.world.entity.monster.Skeleton 0 net.minecraft.world.entity.animal.Wolf 6.0 3.0
+net.minecraft.world.entity.monster.Skeleton 4 net.minecraft.world.entity.animal.Wolf 6.0 4.0
+net.minecraft.world.entity.monster.Slime 0 net.minecraft.world.entity.animal.IronGolem 24.0 16.0
+net.minecraft.world.entity.monster.Spider 0 net.minecraft.world.entity.animal.IronGolem 24.0 16.0
+net.minecraft.world.entity.monster.Stray 0 net.minecraft.world.entity.animal.IronGolem 24.0 16.0
+net.minecraft.world.entity.monster.Stray 0 net.minecraft.world.entity.animal.Wolf 6.0 3.0
+net.minecraft.world.entity.monster.Strider 0 net.minecraft.world.entity.monster.Strider 8.0 3.0
+net.minecraft.world.entity.monster.Strider 16 net.minecraft.world.entity.monster.Strider 8.0 3.0
+net.minecraft.world.entity.monster.Vex 0 links
+net.minecraft.world.entity.monster.Vex 0 net.minecraft.world.entity.Mob 16.0 4.0
+net.minecraft.world.entity.monster.Vex 0 net.minecraft.world.entity.monster.Vex 24.0 16.0
+net.minecraft.world.entity.monster.Vex 0 sees
+net.minecraft.world.entity.monster.Vex 1 links
+net.minecraft.world.entity.monster.Vex 2 links
+net.minecraft.world.entity.monster.Vex 3 links
+net.minecraft.world.entity.monster.Vex 4 links
+net.minecraft.world.entity.monster.Vex 4 net.minecraft.world.entity.Mob 16.0 4.0
+net.minecraft.world.entity.monster.Vex 4 net.minecraft.world.entity.monster.Vex 24.0 16.0
+net.minecraft.world.entity.monster.Vex 5 links
+net.minecraft.world.entity.monster.Vex 6 links
+net.minecraft.world.entity.monster.Vex 7 links
+net.minecraft.world.entity.monster.Vex 8 links
+net.minecraft.world.entity.monster.Vex 9 links
+net.minecraft.world.entity.monster.Vex 10 links
+net.minecraft.world.entity.monster.Vex 11 links
+net.minecraft.world.entity.monster.Vex 12 links
+net.minecraft.world.entity.monster.Vex 13 links
+net.minecraft.world.entity.monster.Vex 14 links
+net.minecraft.world.entity.monster.Vex 15 links
+net.minecraft.world.entity.monster.Vex 16 links
+net.minecraft.world.entity.monster.Vex 17 links
+net.minecraft.world.entity.monster.Vex 18 links
+net.minecraft.world.entity.monster.Vex 19 links
+net.minecraft.world.entity.monster.Vex 20 links
+net.minecraft.world.entity.monster.Vex 21 links
+net.minecraft.world.entity.monster.Vex 22 links
+net.minecraft.world.entity.monster.Vex 23 links
+net.minecraft.world.entity.monster.Vex 24 links
+net.minecraft.world.entity.monster.Vex 25 links
+net.minecraft.world.entity.monster.Vex 26 links
+net.minecraft.world.entity.monster.Vex 27 links
+net.minecraft.world.entity.monster.Vex 28 links
+net.minecraft.world.entity.monster.Vex 29 links
+net.minecraft.world.entity.monster.Vex 30 links
+net.minecraft.world.entity.monster.Vex 31 links
+net.minecraft.world.entity.monster.Vindicator 0 links
+net.minecraft.world.entity.monster.Vindicator 0 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Vindicator 0 net.minecraft.world.entity.animal.IronGolem 16.0 16.0
+net.minecraft.world.entity.monster.Vindicator 0 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.monster.Vindicator 0 net.minecraft.world.entity.monster.Vindicator 16.0 16.0
+net.minecraft.world.entity.monster.Vindicator 0 net.minecraft.world.entity.monster.creaking.Creaking 8.0 3.0
+net.minecraft.world.entity.monster.Vindicator 0 net.minecraft.world.entity.npc.AbstractVillager 16.0 16.0
+net.minecraft.world.entity.monster.Vindicator 0 sees
+net.minecraft.world.entity.monster.Vindicator 4 links
+net.minecraft.world.entity.monster.Vindicator 4 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.monster.Vindicator 4 net.minecraft.world.entity.animal.IronGolem 16.0 16.0
+net.minecraft.world.entity.monster.Vindicator 4 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.monster.Vindicator 4 net.minecraft.world.entity.monster.Vindicator 16.0 16.0
+net.minecraft.world.entity.monster.Vindicator 4 net.minecraft.world.entity.monster.creaking.Creaking 8.0 3.0
+net.minecraft.world.entity.monster.Vindicator 4 net.minecraft.world.entity.npc.AbstractVillager 16.0 16.0
+net.minecraft.world.entity.monster.Vindicator 16 links
+net.minecraft.world.entity.monster.Vindicator 16 net.minecraft.world.entity.Mob 8.0 3.0
+net.minecraft.world.entity.monster.Vindicator 16 net.minecraft.world.entity.item.ItemEntity 16.0 8.0
+net.minecraft.world.entity.monster.Vindicator 16 net.minecraft.world.entity.npc.AbstractVillager 16.0 16.0
+net.minecraft.world.entity.monster.Vindicator 16 sees
+net.minecraft.world.entity.monster.Vindicator 20 links
+net.minecraft.world.entity.monster.Witch 0 net.minecraft.world.entity.item.ItemEntity 24.0 8.0
+net.minecraft.world.entity.monster.Witch 4 net.minecraft.world.entity.item.ItemEntity 24.0 8.0
+net.minecraft.world.entity.monster.WitherSkeleton 0 net.minecraft.world.entity.animal.IronGolem 16.0 16.0
+net.minecraft.world.entity.monster.WitherSkeleton 0 net.minecraft.world.entity.animal.Turtle 16.0 16.0
+net.minecraft.world.entity.monster.WitherSkeleton 0 net.minecraft.world.entity.animal.Wolf 6.0 3.0
+net.minecraft.world.entity.monster.Zoglin 0 links
+net.minecraft.world.entity.monster.Zoglin 0 sees
+net.minecraft.world.entity.monster.Zoglin 8 links
+net.minecraft.world.entity.monster.Zoglin 8 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.Zoglin 8 sees
+net.minecraft.world.entity.monster.Zoglin 16 links
+net.minecraft.world.entity.monster.Zoglin 16 sees
+net.minecraft.world.entity.monster.Zoglin 24 links
+net.minecraft.world.entity.monster.Zoglin 24 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.Zoglin 24 sees
+net.minecraft.world.entity.monster.Zombie 0 links
+net.minecraft.world.entity.monster.Zombie 0 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Zombie 0 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.Zombie 0 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Zombie 0 sees
+net.minecraft.world.entity.monster.Zombie 4 net.minecraft.world.entity.monster.Zombie 40.0 16.0
+net.minecraft.world.entity.monster.Zombie 16 links
+net.minecraft.world.entity.monster.Zombie 16 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.Zombie 16 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.Zombie 16 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.Zombie 16 sees
+net.minecraft.world.entity.monster.ZombieVillager 0 links
+net.minecraft.world.entity.monster.ZombieVillager 0 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 0 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 0 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 0 sees
+net.minecraft.world.entity.monster.ZombieVillager 4 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 4 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 4 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 16 links
+net.minecraft.world.entity.monster.ZombieVillager 16 net.minecraft.world.entity.animal.IronGolem 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 16 net.minecraft.world.entity.animal.Turtle 40.0 40.0
+net.minecraft.world.entity.monster.ZombieVillager 16 net.minecraft.world.entity.npc.AbstractVillager 40.0 40.0
+net.minecraft.world.entity.monster.ZombifiedPiglin 0 links
+net.minecraft.world.entity.monster.ZombifiedPiglin 0 net.minecraft.world.entity.monster.ZombifiedPiglin 40.0 16.0
+net.minecraft.world.entity.monster.ZombifiedPiglin 0 sees
+net.minecraft.world.entity.monster.ZombifiedPiglin 16 links
+net.minecraft.world.entity.monster.ZombifiedPiglin 16 net.minecraft.world.entity.monster.ZombifiedPiglin 40.0 16.0
+net.minecraft.world.entity.monster.ZombifiedPiglin 16 sees
+net.minecraft.world.entity.monster.breeze.Breeze 8 net.minecraft.world.entity.LivingEntity 32.0 24.0
+net.minecraft.world.entity.monster.breeze.Breeze 24 net.minecraft.world.entity.LivingEntity 32.0 24.0
+net.minecraft.world.entity.monster.creaking.Creaking 0 links
+net.minecraft.world.entity.monster.creaking.Creaking 0 sees
+net.minecraft.world.entity.monster.creaking.Creaking 8 links
+net.minecraft.world.entity.monster.creaking.Creaking 8 net.minecraft.world.entity.LivingEntity 32.0 32.0
+net.minecraft.world.entity.monster.creaking.Creaking 16 links
+net.minecraft.world.entity.monster.creaking.Creaking 16 sees
+net.minecraft.world.entity.monster.creaking.Creaking 24 links
+net.minecraft.world.entity.monster.creaking.Creaking 24 net.minecraft.world.entity.LivingEntity 32.0 32.0
+net.minecraft.world.entity.monster.hoglin.Hoglin 0 links
+net.minecraft.world.entity.monster.hoglin.Hoglin 0 sees
+net.minecraft.world.entity.monster.hoglin.Hoglin 8 links
+net.minecraft.world.entity.monster.hoglin.Hoglin 8 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.hoglin.Hoglin 8 sees
+net.minecraft.world.entity.monster.hoglin.Hoglin 16 links
+net.minecraft.world.entity.monster.hoglin.Hoglin 16 sees
+net.minecraft.world.entity.monster.hoglin.Hoglin 24 links
+net.minecraft.world.entity.monster.hoglin.Hoglin 24 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.hoglin.Hoglin 24 sees
+net.minecraft.world.entity.monster.piglin.Piglin 0 links
+net.minecraft.world.entity.monster.piglin.Piglin 0 sees
+net.minecraft.world.entity.monster.piglin.Piglin 8 links
+net.minecraft.world.entity.monster.piglin.Piglin 8 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.piglin.Piglin 8 net.minecraft.world.entity.item.ItemEntity 32.0 16.0
+net.minecraft.world.entity.monster.piglin.Piglin 8 sees
+net.minecraft.world.entity.monster.piglin.Piglin 16 links
+net.minecraft.world.entity.monster.piglin.Piglin 16 sees
+net.minecraft.world.entity.monster.piglin.Piglin 24 links
+net.minecraft.world.entity.monster.piglin.Piglin 24 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.piglin.Piglin 24 net.minecraft.world.entity.item.ItemEntity 32.0 16.0
+net.minecraft.world.entity.monster.piglin.Piglin 24 sees
+net.minecraft.world.entity.monster.piglin.PiglinBrute 0 links
+net.minecraft.world.entity.monster.piglin.PiglinBrute 0 sees
+net.minecraft.world.entity.monster.piglin.PiglinBrute 8 links
+net.minecraft.world.entity.monster.piglin.PiglinBrute 8 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.piglin.PiglinBrute 8 net.minecraft.world.entity.item.ItemEntity 32.0 16.0
+net.minecraft.world.entity.monster.piglin.PiglinBrute 8 sees
+net.minecraft.world.entity.monster.piglin.PiglinBrute 16 links
+net.minecraft.world.entity.monster.piglin.PiglinBrute 16 sees
+net.minecraft.world.entity.monster.piglin.PiglinBrute 24 links
+net.minecraft.world.entity.monster.piglin.PiglinBrute 24 net.minecraft.world.entity.LivingEntity 16.0 16.0
+net.minecraft.world.entity.monster.piglin.PiglinBrute 24 net.minecraft.world.entity.item.ItemEntity 32.0 16.0
+net.minecraft.world.entity.npc.Villager 0 links
+net.minecraft.world.entity.npc.Villager 0 sees
+net.minecraft.world.entity.npc.Villager 4 links
+net.minecraft.world.entity.npc.Villager 4 sees
+net.minecraft.world.entity.npc.Villager 8 links
+net.minecraft.world.entity.npc.Villager 8 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.npc.Villager 8 net.minecraft.world.entity.item.ItemEntity 40.0 16.0
+net.minecraft.world.entity.npc.Villager 8 sees
+net.minecraft.world.entity.npc.Villager 12 links
+net.minecraft.world.entity.npc.Villager 12 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.npc.Villager 12 net.minecraft.world.entity.item.ItemEntity 40.0 16.0
+net.minecraft.world.entity.npc.Villager 12 sees
+net.minecraft.world.entity.npc.Villager 16 links
+net.minecraft.world.entity.npc.Villager 16 sees
+net.minecraft.world.entity.npc.Villager 20 links
+net.minecraft.world.entity.npc.Villager 20 sees
+net.minecraft.world.entity.npc.Villager 24 links
+net.minecraft.world.entity.npc.Villager 24 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.npc.Villager 24 net.minecraft.world.entity.item.ItemEntity 40.0 16.0
+net.minecraft.world.entity.npc.Villager 24 sees
+net.minecraft.world.entity.npc.Villager 28 links
+net.minecraft.world.entity.npc.Villager 28 net.minecraft.world.entity.LivingEntity 24.0 16.0
+net.minecraft.world.entity.npc.Villager 28 net.minecraft.world.entity.item.ItemEntity 40.0 16.0
+net.minecraft.world.entity.npc.Villager 28 sees
+net.minecraft.world.entity.npc.WanderingTrader 0 net.minecraft.world.entity.Mob 16.0 3.0
+net.minecraft.world.entity.npc.WanderingTrader 0 net.minecraft.world.entity.monster.Pillager 16.0 3.0
+net.minecraft.world.entity.npc.WanderingTrader 0 net.minecraft.world.entity.monster.Vex 16.0 3.0
+net.minecraft.world.entity.npc.WanderingTrader 0 net.minecraft.world.entity.monster.Vindicator 16.0 3.0
+net.minecraft.world.entity.npc.WanderingTrader 0 net.minecraft.world.entity.monster.Zombie 16.0 3.0
+net.minecraft.world.entity.projectile.Arrow 0 links
+net.minecraft.world.entity.projectile.Arrow 0 net.minecraft.world.entity.Entity 4.0 3.0
+net.minecraft.world.entity.projectile.Arrow 0 sees
+net.minecraft.world.entity.projectile.EvokerFangs 0 links
+net.minecraft.world.entity.projectile.Snowball 0 net.minecraft.world.entity.Entity 3.0 3.0
+net.minecraft.world.entity.projectile.ThrownEnderpearl 0 net.minecraft.world.entity.Entity 2.0 2.0

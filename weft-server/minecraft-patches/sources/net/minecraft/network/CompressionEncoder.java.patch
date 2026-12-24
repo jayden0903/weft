@@ -1,9 +1,20 @@
 --- a/net/minecraft/network/CompressionEncoder.java
 +++ b/net/minecraft/network/CompressionEncoder.java
-@@ -67,6 +_,20 @@
+@@ -67,6 +_,31 @@
          }
      }
  
++    // Weft start - collect packets until they are flushed
++    /** The same as in Paper, but if only the server's own prepender comes next, a packet that a plugin has looked at goes straight into its buffer. */
++    @Override
++    public void write(ChannelHandlerContext context, Object message, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (message instanceof ByteBuf packet && this.getClass() == CompressionEncoder.class && weft.net.WriteCollector.writeCompressed(context, this, packet, promise)) {
++            return;
++        }
++        super.write(context, message, promise);
++    }
++    // Weft end - collect packets until they are flushed
++
 +    // Weft start - write the same bytes to several players
 +    /** {@link #encode} into a new buffer. On the event loop only, the compressor has a state. */
 +    public ByteBuf weft$encode(ChannelHandlerContext context, ByteBuf from) throws Exception {

@@ -127,7 +127,7 @@
 +    // Weft start - ticket clock
 +    private void weft$startClock(final int chunkX, final int chunkZ, final Ticket<?> ticket) {
 +        final int sectionShift = ((ChunkSystemServerLevel)this.world).moonrise$getRegionChunkShift();
-+        weft.world.TicketClock.add(this.sectionToChunkToExpireCount.get(CoordinateUtils.getChunkKey(chunkX >> sectionShift, chunkZ >> sectionShift)), ticket);
++        weft.world.TicketClock.add(this.sectionToChunkToExpireCount.get(CoordinateUtils.getChunkKey(chunkX >> sectionShift, chunkZ >> sectionShift)), ticket, CoordinateUtils.getChunkKey(chunkX, chunkZ));
 +    }
 +    // Weft end - ticket clock
 +
@@ -227,7 +227,7 @@
                  CoordinateUtils.getChunkX(sectionKey) << sectionShift,
                  CoordinateUtils.getChunkZ(sectionKey) << sectionShift
              );
-@@ -726,7 +_,7 @@
+@@ -726,13 +_,21 @@
                      this.removeTicketAtLevel(ticketType, coord, ticketLevel, ticketIdentifier, false);
                  }
              } finally {
@@ -236,6 +236,20 @@
              }
          }
      }
+ 
+     public void tick() {
++        // Weft start - areas
++        this.weft$tick(true);
++    }
++
++    /** @param now false if the chunks that lost a ticket get their status later, see {@link weft.area.ChunkWork} */
++    public void weft$tick(final boolean now) {
++        // Weft end - areas
+         ++this.currentTick;
++        long weftSince = weft.Timings.start(); // Weft - timings
+ 
+         final int sectionShift = ((ChunkSystemServerLevel)this.world).moonrise$getRegionChunkShift();
+ 
 @@ -754,7 +_,7 @@
                  continue;
              }
@@ -245,7 +259,7 @@
                  CoordinateUtils.getChunkX(sectionKey) << sectionShift,
                  CoordinateUtils.getChunkZ(sectionKey) << sectionShift
              );
-@@ -765,6 +_,12 @@
+@@ -765,18 +_,27 @@
                      // lost to some race
                      continue;
                  }
@@ -258,16 +272,23 @@
  
                  for (final Iterator<Long2IntMap.Entry> iterator1 = chunkToExpireCount.long2IntEntrySet().fastIterator(); iterator1.hasNext();) {
                      final Long2IntMap.Entry entry = iterator1.next();
-@@ -776,7 +_,7 @@
+ 
+                     final long chunkKey = entry.getLongKey();
+                     final int expireCount = entry.getIntValue();
++                    final java.util.List<Ticket<?>> weftDue = weft.world.TicketClock.due(chunkToExpireCount, weftExpireNow, chunkKey); // Weft - ticket clock
++                    if (weftDue != null && weftDue.isEmpty()) continue; // Weft - ticket clock
+ 
+                     final SortedArraySet<Ticket<?>> tickets = this.tickets.get(chunkKey);
                      final int levelBefore = getTicketLevelAt(tickets);
  
                      final int sizeBefore = tickets.size();
 -                    tickets.removeIf(expireNow);
++                    if (weftDue != null) weft.world.TicketClock.expire(chunkToExpireCount, weftDue, tickets); else // Weft - ticket clock
 +                    tickets.removeIf(weftExpireNow); // Weft - ticket clock
                      final int sizeAfter = tickets.size();
                      final int levelAfter = getTicketLevelAt(tickets);
  
-@@ -804,7 +_,7 @@
+@@ -804,11 +_,15 @@
                      this.sectionToChunkToExpireCount.remove(sectionKey);
                  }
              } finally {
@@ -276,6 +297,14 @@
              }
          }
  
++        weft.area.Trace.task("tickets that run out", weftSince); // Weft - timings
++        weftSince = weft.Timings.start(); // Weft - timings
++        if (now) // Weft - areas
+         this.processTicketUpdates();
++        weft.area.Trace.task("ticket updates after that", weftSince); // Weft - timings
+     }
+ 
+     public NewChunkHolder getChunkHolder(final int chunkX, final int chunkZ) {
 @@ -894,10 +_,10 @@
          final Thread waiter = Thread.currentThread();
          final Long entityLoadId = ChunkTaskScheduler.getNextEntityLoadId();
@@ -328,18 +357,45 @@
          }
  
          if (loadTask != null) {
-@@ -1031,7 +_,7 @@
+@@ -1031,15 +_,15 @@
          if (changedFullStatus.isEmpty()) {
              return;
          }
 -        if (!TickThread.isTickThread()) {
+-            this.taskScheduler.scheduleChunkTask(() -> {
 +        if (!weft.area.Here.onServerThread()) { // Weft - areas - was isTickThread()
-             this.taskScheduler.scheduleChunkTask(() -> {
++            this.taskScheduler.scheduleChunkTask(new weft.area.ChunkWork.Note(() -> { // Weft - areas
                  final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = ChunkHolderManager.this.pendingFullLoadUpdate;
                  for (int i = 0, len = changedFullStatus.size(); i < len; ++i) {
-@@ -1088,7 +_,13 @@
+                     pendingFullLoadUpdate.add(changedFullStatus.get(i));
+                 }
+ 
+                 ChunkHolderManager.this.processPendingFullUpdate();
+-            }, Priority.HIGHEST);
++            }), Priority.HIGHEST); // Weft - areas
+         } else {
+             final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = this.pendingFullLoadUpdate;
+             for (int i = 0, len = changedFullStatus.size(); i < len; ++i) {
+@@ -1056,7 +_,13 @@
+     }
+ 
+     // note: never call while inside the chunk system, this will absolutely break everything
++    // Weft start - areas - beside the areas: no chunk gets another status, and what the areas wait for is done between two sections
+     public void processUnloads() {
++        this.weft$processUnloads(false);
++    }
++
++    public void weft$processUnloads(final boolean weftBeside) {
++    // Weft end - areas
+         TickThread.ensureTickThread("Cannot unload chunks off-main");
+ 
+         if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
+@@ -1086,9 +_,15 @@
+         }
+ 
          // We do need to process updates here so that any addTicket that is synchronised before this call does not go missed.
-         this.processTicketUpdates();
+-        this.processTicketUpdates();
++        this.weft$processTicketUpdates(!weftBeside); // Weft - areas
  
 -        final int toUnloadCount = Math.max(50, (int)(unloadCountTentative * 0.05));
 +        // Weft start - save flow
@@ -377,6 +433,14 @@
              }
  
              // stage 2: invoke expensive unload logic, designed to run without locks thanks to stage 1
+@@ -1171,6 +_,7 @@
+                     final NewChunkHolder.UnloadState state = stage2.get(i);
+                     final NewChunkHolder holder = state.holder();
+ 
++                    if (weftBeside) weft.lane.Lane.reach(this.world, new net.minecraft.world.phys.AABB((holder.chunkX - 1) << 4, 0, (holder.chunkZ - 1) << 4, ((holder.chunkX + 2) << 4) - 1, 0, ((holder.chunkZ + 2) << 4) - 1)); // Weft - areas
+                     holder.unloadStage2(state);
+                     stage3.add(holder);
+                 }
 @@ -1179,9 +_,9 @@
              }
  
@@ -389,7 +453,7 @@
                  try {
                      for (int i = 0, len = stage3.size(); i < len; ++i) {
                          final NewChunkHolder holder = stage3.get(i);
-@@ -1194,18 +_,19 @@
+@@ -1194,18 +_,20 @@
                          }
                      }
                  } finally {
@@ -401,6 +465,7 @@
 +                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock); // Weft - lane
              }
  
++            if (weftBeside) { weft.lane.Lane.over(); weft.lane.Lane.serve(); } // Weft - areas
              processedCount += stage1.size();
  
 -            if (processedCount >= toUnloadCount) {
@@ -412,7 +477,7 @@
      }
  
      public enum TicketOperationType {
-@@ -1319,10 +_,24 @@
+@@ -1319,10 +_,42 @@
          BLOCK_TICKET_UPDATES.set(before);
      }
  
@@ -428,6 +493,24 @@
      }
  
 +    // Weft start - areas
++    /** For {@link weft.area.ChunkWork}: a chunk that has to change its status, or null. */
++    public NewChunkHolder weft$nextFullUpdate() {
++        return this.pendingFullLoadUpdate.poll();
++    }
++
++    /** All of them, without taking them out. */
++    public void weft$forFullUpdates(final java.util.function.Consumer<NewChunkHolder> consumer) {
++        this.pendingFullLoadUpdate.forEach(consumer);
++    }
++
++    /** What {@link #processPendingFullUpdate} does with one of them. */
++    public void weft$fullUpdate(final NewChunkHolder holder) {
++        weft.area.ChunkWork.reach(this.world, holder.chunkX, holder.chunkZ);
++        final List<NewChunkHolder> changed = new ArrayList<>();
++        holder.handleFullStatusChange(changed);
++        this.pendingFullLoadUpdate.addAll(changed);
++    }
++
 +    /** @param now false if areas run: then the levels of the chunks are set, but what has to be loaded or unloaded because of it waits for the next time that the server thread processes updates */
 +    public void weft$processTicketUpdates(final boolean now) {
 +        this.processTicketUpdates(now, null);
@@ -446,3 +529,19 @@
  
          boolean ret = false;
          final boolean canProcessFullUpdates = processFullUpdates & isTickThread;
+@@ -1381,6 +_,7 @@
+ 
+     // only call on tick thread
+     private boolean processPendingFullUpdate() {
++        if (weft.area.ChunkWork.onlyNotes()) return false; // Weft - areas - one after the other
+         final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = this.pendingFullLoadUpdate;
+ 
+         boolean ret = false;
+@@ -1389,6 +_,7 @@
+ 
+         NewChunkHolder holder;
+         while ((holder = pendingFullLoadUpdate.poll()) != null) {
++            weft.area.ChunkWork.reach(this.world, holder.chunkX, holder.chunkZ); // Weft - areas
+             ret |= holder.handleFullStatusChange(changedFullStatus);
+ 
+             if (!changedFullStatus.isEmpty()) {

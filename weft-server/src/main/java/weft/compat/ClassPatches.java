@@ -9,48 +9,56 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.slf4j.Logger;
-import weft.skript.PerClass;
-import weft.skript.SkriptPatches;
 
 /**
- * Replaces methods of a known plugin while the server loads its classes. The jar of the plugin stays as it is.
+ * Replaces methods of known plugins while the server loads their classes. The jar of the plugin stays as it is.
  *
- * <p>All or nothing: before the first class of the plugin is defined, the sums ({@link ClassSum}) of all classes that
- * are changed or relied on are compared with those of the release that the replacements were written for. One mismatch,
- * and nothing is touched.</p>
+ * <p>All or nothing for each {@link PatchedPlugin part}: before the first class of the plugin is defined, the sums ({@link ClassSum}) of
+ * all classes that are changed or relied on are compared with those of the release that the replacements were written for. One mismatch,
+ * and nothing of this part is touched.</p>
  */
 public final class ClassPatches {
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Map<String, byte[]> NOTHING = Map.of();
+
+    private static final List<PatchedPlugin> PARTS = List.of(
+        new weft.skript.SkriptPart(),
+        new weft.compat.grim.PassPart(),
+        new weft.compat.grim.ReadPart(),
+        new weft.compat.grim.LoopPart(),
+        new weft.compat.via.ViaPart()
+    );
 
     /** Which classes of this plugin object change, and what they become. A reload brings a new description. */
     private record Plan(PluginDescriptionFile plugin, Map<String, byte[]> patched) {
     }
 
-    private static volatile Plan plan;
+    /** By the name of the plugin. */
+    private static final Map<String, Plan> PLANS = new ConcurrentHashMap<>();
 
     private ClassPatches() {
     }
 
     /** The class file to define in place of the given one, usually the same. */
     public static byte[] apply(final PluginDescriptionFile plugin, final String path, final byte[] original) {
-        if (!"Skript".equals(plugin.getName())) {
+        final String name = plugin.getName();
+        if (!isKnown(name)) {
             return original;
         }
-        Plan current = plan;
+        Plan current = PLANS.get(name);
         if (current == null || current.plugin != plugin) {
             synchronized (ClassPatches.class) {
-                current = plan;
+                current = PLANS.get(name);
                 if (current == null || current.plugin != plugin) {
-                    PerClass.forgetAll();
                     current = new Plan(plugin, make(plugin));
-                    plan = current;
+                    PLANS.put(name, current);
                 }
             }
         }
@@ -58,24 +66,40 @@ public final class ClassPatches {
         return patched == null ? original : patched;
     }
 
-    private static Map<String, byte[]> make(final PluginDescriptionFile plugin) {
-        if (!SkriptPatches.ON.enabled()) {
-            return NOTHING;
+    private static boolean isKnown(final String name) {
+        for (final PatchedPlugin part : PARTS) {
+            if (part.plugin().equals(name)) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    private static Map<String, byte[]> make(final PluginDescriptionFile plugin) {
+        final Map<String, byte[]> out = new HashMap<>();
+        for (final PatchedPlugin part : PARTS) {
+            if (part.plugin().equals(plugin.getName()) && part.on()) {
+                make(plugin, part, out);
+            }
+        }
+        return out;
+    }
+
+    private static void make(final PluginDescriptionFile plugin, final PatchedPlugin part, final Map<String, byte[]> out) {
         final String name = plugin.getName() + ' ' + plugin.getVersion();
         if (assertions()) {
             LOGGER.info("[Weft] {} runs unchanged: Java assertions are on", name);
-            return NOTHING;
+            return;
         }
-        final Map<String, String> table = SkriptPatches.table(plugin.getVersion());
+        final Map<String, String> table = part.table(plugin.getVersion());
         if (table == null) {
             LOGGER.info("[Weft] {} is not known, runs unchanged", name);
-            return NOTHING;
+            return;
         }
         final JarFile jar = jar(plugin);
         if (jar == null) {
             LOGGER.info("[Weft] {} runs unchanged: its jar was not found", name);
-            return NOTHING;
+            return;
         }
         try {
             final Map<String, byte[]> classes = new HashMap<>();
@@ -92,16 +116,20 @@ public final class ClassPatches {
                 }
                 if (bytes == null || !ClassSum.of(bytes).equals(entry.getValue())) {
                     LOGGER.info("[Weft] {} is not the release that is known ({}), runs unchanged", name, entry.getKey());
-                    return NOTHING;
+                    return;
                 }
                 classes.put(path, bytes);
             }
-            final Map<String, byte[]> patched = SkriptPatches.patch(plugin.getVersion(), classes);
-            LOGGER.info("[Weft] {} recognised, faster paths on: {}. Off: -Dweft.skript=false", name, SkriptPatches.items());
-            return patched;
+            final Map<String, byte[]> patched = part.patch(plugin.getVersion(), classes);
+            for (final String path : patched.keySet()) {
+                if (out.containsKey(path)) {
+                    throw new IllegalStateException("two parts change " + path);
+                }
+            }
+            out.putAll(patched);
+            LOGGER.info("[Weft] {} recognised, faster paths on: {}", name, part.items(plugin.getVersion()));
         } catch (final IOException | RuntimeException | LinkageError e) {
             LOGGER.error("[Weft] {} runs unchanged: could not prepare the faster paths", name, e);
-            return NOTHING;
         }
     }
 

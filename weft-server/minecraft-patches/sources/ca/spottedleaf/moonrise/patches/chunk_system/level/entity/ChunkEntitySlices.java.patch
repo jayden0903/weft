@@ -240,6 +240,29 @@
  
          final EntityCollectionBySection byType = this.entitiesByType.get(entity.getType());
          byType.removeEntity(entity, sectionIndex);
+@@ -301,6 +_,22 @@
+         this.hardCollidingEntities.getEntities(except, box, into, predicate);
+     }
+ 
++    // Weft start - Skript
++    /** The players here in the order of a search among all entities, and the section of each. */
++    public final void weft$players(final List<net.minecraft.world.entity.player.Player> into, final it.unimi.dsi.fastutil.ints.IntArrayList sections) {
++        final BasicEntityList<Entity>[] all = this.allEntities.entitiesBySection;
++        for (int section = 0; section < all.length; ++section) {
++            final BasicEntityList<Entity> list = all[section];
++            for (int i = 0, len = list == null ? 0 : list.size(); i < len; ++i) {
++                if (list.storage[i] instanceof final net.minecraft.world.entity.player.Player player) {
++                    into.add(player);
++                    sections.add(section + this.minSection);
++                }
++            }
++        }
++    }
++    // Weft end - Skript
++
+     public void getEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate) {
+         this.allEntities.getEntities(except, box, into, predicate);
+     }
 @@ -359,8 +_,13 @@
          EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
          if (collection != null) {

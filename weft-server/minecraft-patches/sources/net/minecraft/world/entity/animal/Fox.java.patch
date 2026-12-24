@@ -70,6 +70,15 @@
          @Override
          public boolean canUse() {
              return super.canUse() && !Fox.this.isFaceplanted() && !Fox.this.isInterested();
+@@ -1093,7 +_,7 @@
+         protected void checkAndPerformAttack(LivingEntity target) {
+             if (this.canPerformAttack(target)) {
+                 this.resetAttackCooldown();
+-                this.mob.doHurtTarget(getServerLevel(this.mob), target);
++                this.mob.weft$attack(getServerLevel(this.mob), target);
+                 Fox.this.playSound(SoundEvents.FOX_BITE, 1.0F, 1.0F);
+             }
+         }
 @@ -1104,6 +_,13 @@
              super.start();
          }
@@ -84,6 +93,15 @@
          @Override
          public boolean canUse() {
              return !Fox.this.isSitting() && !Fox.this.isSleeping() && !Fox.this.isCrouching() && !Fox.this.isFaceplanted() && super.canUse();
+@@ -1219,7 +_,7 @@
+             }
+ 
+             if (target != null && Fox.this.distanceTo(target) <= 2.0F) {
+-                Fox.this.doHurtTarget(getServerLevel(Fox.this.level()), target);
++                Fox.this.weft$attack(getServerLevel(Fox.this.level()), target);
+             } else if (Fox.this.getXRot() > 0.0F
+                 && Fox.this.onGround()
+                 && (float)Fox.this.getDeltaMovement().y != 0.0F
 @@ -1236,6 +_,19 @@
              this.setFlags(EnumSet.of(Goal.Flag.MOVE));
          }

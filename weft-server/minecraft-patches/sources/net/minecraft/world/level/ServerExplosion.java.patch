@@ -1,5 +1,31 @@
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
+@@ -522,7 +_,7 @@
+                                     }
+                                 }
+                             } else {
+-                                entity.hurtServer(this.level, this.damageSource, this.damageCalculator.getEntityDamageAmount(this, entity, f1));
++                                entity.weft$hurt(this.level, this.damageSource, this.damageCalculator.getEntityDamageAmount(this, entity, f1));
+                             }
+ 
+                             if (entity.lastDamageCancelled) { // SPIGOT-5339, SPIGOT-6252, SPIGOT-6777: Skip entity if damage event was cancelled
+@@ -551,6 +_,7 @@
+                             // Paper end - knockback events
+                         }
+                         // CraftBukkit end
++                        if (weft.lane.PluginTurns.isGuest(entity)) { final Vec3 push = vec3; weft.lane.Lane.call(() -> entity.push(push)); } else // Weft - lane
+                         entity.push(vec3);
+                         if (entity instanceof Player) {
+                             Player player = (Player)entity;
+@@ -559,7 +_,7 @@
+                             }
+                         }
+ 
+-                        entity.onExplosionHit(this.source);
++                        weft.lane.PluginTurns.on(entity, () -> entity.onExplosionHit(this.source)); // Weft - lane
+                     }
+                 }
+             }
 @@ -567,6 +_,7 @@
      }
  

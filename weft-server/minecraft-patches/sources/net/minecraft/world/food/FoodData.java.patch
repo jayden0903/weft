@@ -1,0 +1,21 @@
+--- a/net/minecraft/world/food/FoodData.java
++++ b/net/minecraft/world/food/FoodData.java
+@@ -42,6 +_,18 @@
+     }
+     // CraftBukkit end
+ 
++    // Weft start - several threads
++    /** Whether {@link #tick} will most likely call one of these events: healing, hunger, damage. */
++    public boolean weft$calls(final ServerPlayer player, final boolean heals, final boolean eats, final boolean hurts) {
++        if (eats && this.exhaustionLevel > 4.0F && this.saturationLevel <= 0.0F) {
++            return true;
++        }
++        return heals && this.foodLevel >= 18 && this.tickTimer + 1 >= Math.min(this.saturatedRegenRate, this.unsaturatedRegenRate) && player.isHurt()
++            && (this.saturationLevel > 0.0F && this.foodLevel >= 20 || this.tickTimer + 1 >= this.unsaturatedRegenRate)
++            || hurts && this.foodLevel <= 0 && this.tickTimer + 1 >= this.starvationRate;
++    }
++    // Weft end - several threads
++
+     public void tick(ServerPlayer player) {
+         ServerLevel serverLevel = player.serverLevel();
+         Difficulty difficulty = serverLevel.getDifficulty();

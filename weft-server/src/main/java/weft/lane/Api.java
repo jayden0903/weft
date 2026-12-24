@@ -81,13 +81,13 @@ public final class Api {
     }
 
     public static void at(@Nullable final LevelAccessor level, final BlockPos pos) {
-        if (Areas.isAsking() && isLane()) {
+        if (Areas.isAsking() && isLane() && !Lane.looks(level, pos.getX() >> 4, pos.getZ() >> 4)) {
             chunkNow(level, pos.getX() >> 4, pos.getZ() >> 4);
         }
     }
 
     public static void at(@Nullable final LevelAccessor level, final double x, final double z) {
-        if (Areas.isAsking() && isLane()) {
+        if (Areas.isAsking() && isLane() && !Lane.makes(level, Mth.floor(x) >> 4, Mth.floor(z) >> 4)) {
             chunkNow(level, Mth.floor(x) >> 4, Mth.floor(z) >> 4);
         }
     }
@@ -151,7 +151,7 @@ public final class Api {
 
     /** For lists of everything in a level, and before a value of the level is written that turns read. */
     public static void level(@Nullable final LevelAccessor level) {
-        if (Areas.isAsking() && isLane() && level instanceof final Level real) {
+        if (Areas.isAsking() && isLane() && level instanceof final Level real && !Lane.makes(real)) {
             Lane.reach(real);
         }
     }
@@ -255,7 +255,7 @@ public final class Api {
             case final BlockEntity block -> blockNow(block);
             case final Level level -> Lane.reach(level);
             case final Inventory inventory -> Lane.reach(inventory.player);
-            case final net.minecraft.world.level.chunk.LevelChunk chunk -> Lane.reach(chunk.level, chunk.getPos().x, chunk.getPos().z);
+            case final net.minecraft.world.level.chunk.LevelChunk chunk -> Lane.reachPlace(chunk.level, chunk.getPos().x, chunk.getPos().z);
             case null, default -> {
                 if (otherwise) {
                     LaneStats.exact();
@@ -272,7 +272,7 @@ public final class Api {
 
     private static void chunkNow(final LevelAccessor level, final int chunkX, final int chunkZ) {
         if (level instanceof final Level real) { // otherwise a region that is being generated, which nobody else has
-            Lane.reach(real, chunkX, chunkZ);
+            Lane.reachPlace(real, chunkX, chunkZ);
         }
     }
 

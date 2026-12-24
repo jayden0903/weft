@@ -9,3 +9,11 @@
          super.onHit(result);
  
          for (int i = 0; i < 32; i++) {
+@@ -219,6 +_,7 @@
+     @Nullable
+     @Override
+     public Entity teleport(TeleportTransition teleportTransition) {
++        if (weft.lane.Lane.isJourney(this, teleportTransition)) return weft.lane.Lane.travel(this, teleportTransition, () -> this.teleport(teleportTransition)); // Weft - lane - with what follows here, once
+         Entity entity = super.teleport(teleportTransition);
+         if (entity != null) {
+             if (!this.level().paperConfig().misc.legacyEnderPearlBehavior) entity.placePortalTicket(BlockPos.containing(entity.position())); // Paper - Allow using old ender pearl behavior

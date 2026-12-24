@@ -1,5 +1,6 @@
 package weft.skript;
 
+import java.lang.invoke.VarHandle;
 import java.lang.ref.WeakReference;
 import java.util.Map;
 
@@ -8,6 +9,9 @@ import java.util.Map;
  * a removal nothing may hold it any longer: its value can be a player who has left, or an entity of a world that is gone.
  */
 public final class Place extends WeakReference<Map.Entry<String, Object>> {
+
+    /** What {@link #now} gives if this is not the place any more. */
+    public static final Object GONE = new Object();
 
     /** Where changes are counted that make this wrong. */
     public final Changes changes;
@@ -26,6 +30,20 @@ public final class Place extends WeakReference<Map.Entry<String, Object>> {
     /** The entry if this is still where the value is, else null. */
     public Map.Entry<String, Object> entry() {
         return this.value && this.count == this.changes.removals ? this.get() : null;
+    }
+
+    /**
+     * The value, null for none, or {@link #GONE}. Needs no lock: a tree moves the content of its entries only when it loses
+     * one, and that is counted before. Whatever another thread writes meanwhile could as well have come a moment later.
+     */
+    public Object now() {
+        final Map.Entry<String, Object> entry = this.get();
+        if (entry == null) {
+            return this.none() ? null : GONE;
+        }
+        final Object found = entry.getValue();
+        VarHandle.loadLoadFence();
+        return this.count == this.changes.removals && !(found instanceof Map) ? found : GONE;
     }
 
     /** Whether there is still no value. */

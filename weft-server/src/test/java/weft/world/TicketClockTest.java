@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.function.Predicate;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 class TicketClockTest {
 
     private static final TicketType<Integer> TYPE = TicketType.create("test", Integer::compare);
+    private static final long CHUNK = 7L;
     private static final int[] DELAYS = {1, 1, 2, 5, 40, 100, 300};
 
     @Test
@@ -35,7 +37,7 @@ class TicketClockTest {
                     final Ticket<Integer> ticket = new Ticket<>(TYPE, 33, key);
                     ticket.moonrise$setRemoveDelay(delay);
                     tickets.moonrise$replace(ticket); // a new one, or a longer or shorter time for the same
-                    TicketClock.add(section, ticket);
+                    TicketClock.add(section, ticket, CHUNK);
                     countdown.put(key, delay);
                 }
                 if (random.nextInt(60) == 0) {
@@ -46,7 +48,12 @@ class TicketClockTest {
                 final Predicate<Ticket<?>> expired = TicketClock.tick(section, null, null);
                 if (expired != null) {
                     ++visits;
-                    tickets.removeIf(expired);
+                    final List<Ticket<?>> due = TicketClock.due(section, expired, CHUNK);
+                    if (due == null) { // the switch is off, or was a moment ago
+                        tickets.removeIf(expired);
+                    } else {
+                        TicketClock.expire(section, due, tickets);
+                    }
                 }
                 for (final Iterator<Map.Entry<Integer, Long>> iterator = countdown.entrySet().iterator(); iterator.hasNext();) {
                     final Map.Entry<Integer, Long> entry = iterator.next();

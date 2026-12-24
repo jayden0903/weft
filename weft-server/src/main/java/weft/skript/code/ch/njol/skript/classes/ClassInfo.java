@@ -6,6 +6,8 @@ public class ClassInfo<T> {
 
     public native Class<?> getSerializeAs();
 
+    public native Cloner<? extends T> getCloner();
+
     public native Serializer<? super T> getSerializer();
 
     public native Parser<? super T> getParser();

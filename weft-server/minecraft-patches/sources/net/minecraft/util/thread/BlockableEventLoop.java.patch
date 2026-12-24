@@ -47,7 +47,7 @@
          if (this.scheduleExecutables()) {
              this.schedule(this.wrapRunnable(task));
          } else {
-@@ -119,6 +_,25 @@
+@@ -119,6 +_,39 @@
          }
      }
  
@@ -70,6 +70,20 @@
 +    }
 +    // Weft end - mid-tick precheck
 +
++    // Weft start - areas
++    /** What {@link #pollTask()} of this class would run, or null. */
++    @javax.annotation.Nullable
++    public final R weft$nextTask() {
++        final R next = this.pendingRunnables.peek();
++        return next == null || this.blockingCount == 0 && !this.shouldRun(next) ? null : next;
++    }
++
++    /** It is not in the queue any more. */
++    public final void weft$takeTask() {
++        this.pendingRunnables.remove();
++    }
++    // Weft end - areas
++
      public boolean pollTask() {
          R runnable = this.pendingRunnables.peek();
          if (runnable == null) {
@@ -81,7 +95,7 @@
          this.blockingCount++;
  
          try {
-@@ -146,6 +_,7 @@
+@@ -146,13 +_,16 @@
      }
  
      protected void waitForTasks() {
@@ -89,3 +103,12 @@
          Thread.yield();
          LockSupport.parkNanos("waiting for tasks", 100000L);
      }
+ 
+     protected void doRunTask(R task) {
+         try (Zone zone = TracyClient.beginZone("Task", SharedConstants.IS_RUNNING_IN_IDE)) {
++            final long weftSince = weft.Timings.start(); // Weft - timings
+             task.run();
++            if (weft.area.Trace.ON) weft.area.Trace.task(task instanceof net.minecraft.server.TickTask weftTask ? weftTask.weft$task() : task, weftSince); // Weft - timings
+         } catch (Exception var7) {
+             LOGGER.error(LogUtils.FATAL_MARKER, "Error executing task on {}", this.name(), var7);
+             if (isNonRecoverable(var7)) {

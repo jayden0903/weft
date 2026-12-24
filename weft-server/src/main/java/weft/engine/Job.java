@@ -59,6 +59,7 @@ final class Job extends Work {
                 FAILURE.compareAndSet(this, null, thrown);
             } finally {
                 BUSY.getAndAdd(this, System.nanoTime() - start);
+                weft.Picture.end(weft.Picture.Piece.JOB, from, weft.Picture.start() == 0L ? 0L : start);
                 DONE.getAndAdd(this, to - from); // last: publishes everything this thread wrote
             }
         }

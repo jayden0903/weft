@@ -48,6 +48,12 @@ public class SimpleEntityData {
         return result;
     }
 
+    /** Whether it means all players and nothing else. */
+    @Add
+    public boolean weft$isPlayer() {
+        return this.simpleInfo.c == org.bukkit.entity.Player.class;
+    }
+
     /** The loop of Skript's own method. */
     @Add
     private static ClosestType weft$find(final Class<?> type) {

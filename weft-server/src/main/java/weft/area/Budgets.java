@@ -1,7 +1,6 @@
 package weft.area;
 
 import java.util.Arrays;
-import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -19,7 +18,7 @@ public final class Budgets {
     public static final int VILLAGERS = 2;
     public static final int FLYING = 3;
     public static final int MONSTERS = 4;
-    private static final int KINDS = 5;
+    static final int KINDS = 5;
 
     private final int[] left = new int[KINDS];
     private final int[] asked = new int[KINDS]; // since the last front
@@ -53,49 +52,69 @@ public final class Budgets {
         return true;
     }
 
-    /** Main thread at the front, after Paper has counted up what the level may do. */
-    static void give(final Level level, final List<Area> areas, final int tick) {
-        give(areas, TNT, Math.max(0, level.spigotConfig.maxTntTicksPerTick), tick);
-        give(areas, ANIMALS, level.wakeupInactiveRemainingAnimals, tick);
-        give(areas, VILLAGERS, level.wakeupInactiveRemainingVillagers, tick);
-        give(areas, FLYING, level.wakeupInactiveRemainingFlying, tick);
-        give(areas, MONSTERS, level.wakeupInactiveRemainingMonsters, tick);
-        for (final Area area : areas) {
-            Arrays.fill(area.budgets.asked, 0);
+    // ---- in the slate of the level: only the numbers of the areas, one after the other
+
+    /** Whoever runs the area, at the beginning of its tick: its part. */
+    void readFrom(final Slate slate, final int index) {
+        for (int kind = 0; kind < KINDS; ++kind) {
+            this.left[kind] = slate.left[index * KINDS + kind];
+            this.asked[kind] = 0;
         }
     }
 
-    private static void give(final List<Area> areas, final int kind, final int all, final int tick) {
+    /** At its end: what it had use for, and what is left. */
+    void writeTo(final Slate slate, final int index) {
+        for (int kind = 0; kind < KINDS; ++kind) {
+            slate.left[index * KINDS + kind] = this.left[kind];
+            slate.asked[index * KINDS + kind] = this.asked[kind];
+        }
+    }
+
+    /** Main thread at the front, after Paper has counted up what the level may do. */
+    static void give(final Level level, final Slate slate, final int tick) {
+        give(slate, TNT, Math.max(0, level.spigotConfig.maxTntTicksPerTick), tick);
+        give(slate, ANIMALS, level.wakeupInactiveRemainingAnimals, tick);
+        give(slate, VILLAGERS, level.wakeupInactiveRemainingVillagers, tick);
+        give(slate, FLYING, level.wakeupInactiveRemainingFlying, tick);
+        give(slate, MONSTERS, level.wakeupInactiveRemainingMonsters, tick);
+        Arrays.fill(slate.asked, 0, slate.count * KINDS, 0); // of those that will not run in this tick
+    }
+
+    static void give(final Slate slate, final int kind, final int all, final int tick) {
+        final int end = slate.count * KINDS;
         long weights = 0L;
-        for (final Area area : areas) {
-            weights += weight(area.budgets, kind, all);
+        for (int i = kind; i < end; i += KINDS) {
+            weights += weight(slate.asked[i], all);
         }
         long before = 0L;
         int given = 0;
-        for (int i = 0; i < areas.size(); ++i) {
-            final Budgets budgets = areas.get((i + tick) % areas.size()).budgets; // another one is the first each time: the rest of the divisions goes around
-            before += weight(budgets, kind, all);
+        int next = tick % slate.count * KINDS + kind; // another one is the first each time: the rest of the divisions goes around
+        for (int i = 0; i < slate.count; ++i) {
+            before += weight(slate.asked[next], all);
             final int share = (int)(all * before / weights) - given;
-            budgets.left[kind] = share;
+            slate.left[next] = share;
             given += share;
+            next = next + KINDS < end ? next + KINDS : kind;
         }
     }
 
-    private static long weight(final Budgets budgets, final int kind, final int all) {
-        return 1L + 64L * Math.min(budgets.asked[kind], all);
+    private static long weight(final int asked, final int all) {
+        return 1L + 64L * Math.min(asked, all);
     }
 
     /** Main thread at the end: what is left of the wake-ups is there for the next ticks. */
-    static void takeBack(final Level level, final List<Area> areas) {
-        final int[] left = new int[KINDS];
-        for (final Area area : areas) {
-            for (int i = 0; i < KINDS; ++i) {
-                left[i] += area.budgets.left[i];
-            }
+    static void takeBack(final Level level, final Slate slate) {
+        level.wakeupInactiveRemainingAnimals = left(slate, ANIMALS);
+        level.wakeupInactiveRemainingVillagers = left(slate, VILLAGERS);
+        level.wakeupInactiveRemainingFlying = left(slate, FLYING);
+        level.wakeupInactiveRemainingMonsters = left(slate, MONSTERS);
+    }
+
+    private static int left(final Slate slate, final int kind) {
+        int left = 0;
+        for (int i = kind; i < slate.count * KINDS; i += KINDS) {
+            left += slate.left[i];
         }
-        level.wakeupInactiveRemainingAnimals = left[ANIMALS];
-        level.wakeupInactiveRemainingVillagers = left[VILLAGERS];
-        level.wakeupInactiveRemainingFlying = left[FLYING];
-        level.wakeupInactiveRemainingMonsters = left[MONSTERS];
+        return left;
     }
 }

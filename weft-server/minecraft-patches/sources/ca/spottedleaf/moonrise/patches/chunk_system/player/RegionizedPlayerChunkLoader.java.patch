@@ -41,7 +41,7 @@
      private final ServerLevel world;
  
      public RegionizedPlayerChunkLoader(final ServerLevel world) {
-@@ -304,6 +_,14 @@
+@@ -304,6 +_,15 @@
      public void tick() {
          TickThread.ensureTickThread("Cannot tick player chunk loader async");
          long currTime = System.nanoTime();
@@ -53,13 +53,18 @@
 +        this.weft$last = currTime;
 +        // Weft end - near chunks first, and progress between two ticks
 +        if (this.world.weft$areas.isDivided()) return; // Weft - areas - each area does it for its players
++        weft.net.ChunkSends.begin(this.world.weft$areas.all().get(0), this.world.players().size()); // Weft - chunks by several threads
          for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
              final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
              if (loader == null || loader.removed || loader.world != this.world) {
-@@ -315,6 +_,26 @@
+@@ -313,7 +_,30 @@
+             loader.update(); // can't invoke plugin logic
+             loader.updateQueues(currTime);
          }
-     }
- 
+-    }
++        weft.net.ChunkSends.end(); // Weft - chunks by several threads
++    }
++
 +    // Weft start - areas
 +    /** The same for the players of an area. Which chunks become or stop being loaded because of it is up to the server thread, when no area runs. */
 +    public void weft$tick(final java.util.List<ServerPlayer> players) {
@@ -68,6 +73,7 @@
 +        }
 +        final long time = System.nanoTime();
 +        final weft.area.Here here = weft.area.Here.now();
++        weft.net.ChunkSends.begin(here.area, players.size()); // Weft - chunks by several threads
 +        for (int i = 0; i < players.size(); ++i) {
 +            final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)players.get(i)).moonrise$getChunkLoader();
 +            if (loader != null && !loader.removed && loader.world == this.world && weft.area.Here.runs(players.get(i))) { // else a listener of the one before has taken him to another area
@@ -77,12 +83,12 @@
 +                here.turn.entity = null;
 +            }
 +        }
++        weft.net.ChunkSends.end(); // Weft - chunks by several threads
 +    }
 +    // Weft end - areas
-+
+ 
      public static final class PlayerChunkLoaderData {
  
-         private static final AtomicLong ID_GENERATOR = new AtomicLong();
 @@ -323,6 +_,7 @@
  
          private static final long MAX_RATE = 10_000L;
@@ -107,7 +113,7 @@
              return Integer.compare(
                  Math.abs(c1x - centerX) + Math.abs(c1z - centerZ),
                  Math.abs(c2x - centerX) + Math.abs(c2z - centerZ)
-@@ -413,6 +_,7 @@
+@@ -413,12 +_,14 @@
  
          private void sendChunk(final int chunkX, final int chunkZ) {
              if (this.sentChunks.add(CoordinateUtils.getChunkKey(chunkX, chunkZ))) {
@@ -115,6 +121,13 @@
                  ((ChunkSystemChunkHolder)((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager
                          .getChunkHolder(chunkX, chunkZ).vanillaChunkHolder).moonrise$addReceivedChunk(this.player);
  
+                 final LevelChunk chunk = ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(chunkX, chunkZ);
+ 
+                 PlatformHooks.get().onChunkWatch(this.world, chunk, this.player);
++                if (!weft.net.ChunkSends.put(this.player.connection, this.world, chunk)) // Weft - chunks by several threads
+                 PlayerChunkSender.sendChunk(this.player.connection, this.world, chunk);
+                 return;
+             }
 @@ -432,7 +_,20 @@
              this.sendUnloadChunkRaw(chunkX, chunkZ);
          }
@@ -131,7 +144,7 @@
 +        // Weft end - skip unchanged viewers in the entity tracker
 +
          private void sendUnloadChunkRaw(final int chunkX, final int chunkZ) {
-+            weft.lane.Lane.touches(weft.area.Here.now(), this.world, new net.minecraft.core.BlockPos(chunkX << 4, 0, chunkZ << 4), this.player); // Weft - areas - after a teleport it can be another one's
++            weft.lane.Lane.touches(weft.area.Here.now(), this.world, new net.minecraft.core.BlockPos(chunkX << 4, 0, chunkZ << 4), weft.area.Cause.TELEPORT); // Weft - areas - after a teleport it can be another one's
 +            this.weft$sentChanged(chunkX, chunkZ); // Weft - skip unchanged viewers in the entity tracker; the callers have just removed it from sentChunks
              PlatformHooks.get().onChunkUnWatch(this.world, new ChunkPos(chunkX, chunkZ), this.player);
              // Note: Check PlayerChunkSender#dropChunk for other logic
@@ -160,6 +173,36 @@
              } else if (configLimit < 0L) {
                  configLimit = Integer.MAX_VALUE;
              } // else: use the value configured
+@@ -644,11 +_,29 @@
+             if (this.removed) {
+                 throw new IllegalStateException("Ticking removed player chunk loader");
+             }
++            // Weft start - players whose chunks are all there
++            if (weft$IDLE.on() && (this.weft$isSettled || this.weft$hasNothingToDo())) {
++                if (weft.Weft.VERIFY) weft.Verify.check("chunkloader.idle", this.weft$hasNothingToDo(), () -> this.player.getScoreboardName());
++                this.weft$isSettled = true; // until update() fills the queues again
++                this.weft$isIdle = true;
++                this.weft$idleSince = time; // the only thing that such a tick does is to let time pass for the limits
++                return;
++            }
++            // Weft end - players whose chunks are all there
+             // update rate limits
+             final double loadRate = this.getMaxChunkLoadRate();
+             final double genRate = this.getMaxChunkGenRate();
+             final double sendRate = this.getMaxChunkSendRate();
+ 
++            // Weft start - players whose chunks are all there - as if the limits had been asked in each of these ticks
++            if (this.weft$isIdle) {
++                this.weft$isIdle = false;
++                this.chunkLoadTicketLimiter.tickAllocation(this.weft$idleSince, loadRate, loadRate);
++                this.chunkGenerateTicketLimiter.tickAllocation(this.weft$idleSince, genRate, genRate);
++                this.chunkSendLimiter.tickAllocation(this.weft$idleSince, sendRate, sendRate);
++                this.chunkSendLimiter.takeAllocation(this.weft$idleSince, sendRate, MAX_RATE);
++            }
++            // Weft end - players whose chunks are all there
+             this.chunkLoadTicketLimiter.tickAllocation(time, loadRate, loadRate);
+             this.chunkGenerateTicketLimiter.tickAllocation(time, genRate, genRate);
+             this.chunkSendLimiter.tickAllocation(time, sendRate, sendRate);
 @@ -704,7 +_,7 @@
                  // load - only generate ticket levels start anything, but they start generation...
                  // propagate levels
@@ -169,7 +212,102 @@
  
                  if (this.removed) {
                      // process ticket updates may invoke plugin logic, which may remove this player
-@@ -825,7 +_,7 @@
+@@ -820,12 +_,102 @@
+             final long maxSends = Math.max(0L, Math.min(MAX_RATE, Integer.MAX_VALUE)); // note: no logic to track concurrent sends
+             final int maxSendsThisTick = Math.min((int)this.chunkSendLimiter.takeAllocation(time, sendRate, maxSends), this.sendQueue.size());
+             // we do not return sends that we took from the allocation back because we want to limit the max send rate, not target it
++            // Weft start - chunks by several threads
++            if (maxSendsThisTick > 0 && weft.net.ChunkSends.add(this)) {
++                this.weft$sendsLeft = maxSendsThisTick;
++                this.flushDelayedTicketOps();
++                return;
++            }
++            this.weft$sendChunks(maxSendsThisTick);
++        }
++
++        private static final weft.Switch weft$IDLE = weft.Switch.of("chunkloader.idle", true);
++        private long weft$idleSince;
++        private boolean weft$isIdle;
++        private boolean weft$isSettled;
++
++        private boolean weft$hasNothingToDo() {
++            return this.sendQueue.isEmpty() && this.tickingQueue.isEmpty() && this.generatingQueue.isEmpty() && this.genQueue.isEmpty()
++                && this.loadingQueue.isEmpty() && this.loadQueue.isEmpty() && this.delayedTicketOps.isEmpty();
++        }
++
++        /** How many chunks this player may still get in this tick, see {@link weft.net.ChunkSends}. */
++        private int weft$sendsLeft;
++        /** Which ones another thread has sent. The main thread tells the rest of the server. */
++        private final LongArrayList weft$sent = new LongArrayList();
++
++        /** While another thread sends: the same chunks, and what is known of them. */
++        private final java.util.ArrayList<LevelChunk> weft$chunks = new java.util.ArrayList<>();
++        private final java.util.ArrayList<weft.net.ChunkShare.Entry> weft$entries = new java.util.ArrayList<>();
++
++        /**
++         * Any of the threads: sends the chunks of this tick, up to the first one that needs the main thread. Writes only what belongs to this player.
++         */
++        public void weft$sendBeside(final weft.net.ChunkSends pass) {
++            final weft.area.Area area = pass.area();
++            final weft.net.ChunkShare share = area.chunkShare();
++            if (!weft.net.ChunkShare.mayShare(this.world, this.player.connection)) {
++                return;
++            }
++            while (this.weft$sendsLeft > 0 && !this.removed && !this.sendQueue.isEmpty()) {
++                final long key = this.sendQueue.firstLong();
++                final int chunkX = CoordinateUtils.getChunkX(key);
++                final int chunkZ = CoordinateUtils.getChunkZ(key);
++                final LevelChunk chunk = ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(chunkX, chunkZ);
++                final weft.net.ChunkShare.Entry entry = !this.areNeighboursGenerated(chunkX, chunkZ, 1) || !((ChunkSystemLevelChunk)chunk).moonrise$isPostProcessingDone() || area.ownsLists() && (chunk.weft$area == null || chunk.weft$area.current() != area) ? null : share.entry(this.world, chunk);
++                if (entry == null) {
++                    break;
++                }
++                if (!this.sentChunks.add(key)) {
++                    throw new IllegalStateException();
++                }
++                this.sendQueue.dequeueLong();
++                --this.weft$sendsLeft;
++                this.weft$sent.add(key);
++                this.weft$chunks.add(chunk);
++                this.weft$entries.add(entry);
++            }
++            pass.send(this.player.connection, this.world, this.weft$chunks, this.weft$entries);
++            this.weft$chunks.clear();
++            this.weft$entries.clear();
++        }
++
++        public int weft$sendsLeft() {
++            return this.weft$sendsLeft;
++        }
++
++        public int weft$sentBeside() {
++            return this.weft$sent.size();
++        }
++
++        /** Main thread, afterwards: what is written in {@link #sendChunk} besides, and the chunks that are left. Returns how many of those there were. */
++        public int weft$endSends() {
++            final int left = Math.min(this.weft$sendsLeft, this.sendQueue.size());
++            this.weft$sendsLeft = 0;
++            for (int i = 0; i < this.weft$sent.size(); ++i) {
++                final int chunkX = CoordinateUtils.getChunkX(this.weft$sent.getLong(i));
++                final int chunkZ = CoordinateUtils.getChunkZ(this.weft$sent.getLong(i));
++                this.weft$sentChanged(chunkX, chunkZ);
++                ((ChunkSystemChunkHolder)((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager
++                    .getChunkHolder(chunkX, chunkZ).vanillaChunkHolder).moonrise$addReceivedChunk(this.player);
++            }
++            this.weft$sent.clear();
++            if (left <= 0 || this.removed) {
++                return 0;
++            }
++            final int before = this.sentChunks.size();
++            this.weft$sendChunks(left);
++            return Math.max(0, this.sentChunks.size() - before);
++        }
++
++        private void weft$sendChunks(final int maxSendsThisTick) {
+             for (int i = 0; i < maxSendsThisTick; ++i) {
++            // Weft end - chunks by several threads
+                 final long pendingSend = this.sendQueue.firstLong();
                  final int pendingSendX = CoordinateUtils.getChunkX(pendingSend);
                  final int pendingSendZ = CoordinateUtils.getChunkZ(pendingSend);
                  final LevelChunk chunk = ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(pendingSendX, pendingSendZ);
@@ -178,3 +316,13 @@
                      // nothing to do
                      // the target chunk may not be owned by this region, but this should be resolved in the future
                      break;
+@@ -948,7 +_,9 @@
+                 // nothing we care about changed, so we're not re-calculating
+                 return;
+             }
++            if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(this::update); return; } // Weft - areas
+ 
++            this.weft$isSettled = false; // Weft - players whose chunks are all there
+             // update distance maps
+             this.broadcastMap.update(currentChunkX, currentChunkZ, sendViewDistance + 1);
+             this.loadTicketCleanup.update(currentChunkX, currentChunkZ, loadViewDistance + 1);

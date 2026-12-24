@@ -64,8 +64,14 @@ public final class Gate {
 
     /** Before an entity is written that need not be the one whose turn it is. */
     public static void writes(final Entity entity, final Cause cause) {
+        if (entity.weft$writer == Thread.currentThread() && !Areas.VERIFY) {
+            return;
+        }
         if (Areas.isAsking()) {
             writesNow(entity, cause);
+        }
+        if (entity.weft$cards != null) {
+            weft.team.Cards.stale(entity);
         }
     }
 

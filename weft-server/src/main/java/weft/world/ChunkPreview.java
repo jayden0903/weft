@@ -15,6 +15,7 @@ import weft.area.Crew;
 import weft.engine.AheadLoop;
 import weft.engine.Feature;
 import weft.engine.WeftEngine;
+import weft.net.TrackerPass;
 import weft.spawn.SpawnLoop;
 import weft.spawn.SpawnTry;
 
@@ -127,6 +128,7 @@ public final class ChunkPreview extends AheadLoop implements RowTries.Quiet {
      */
     int visit(@Nullable final SpawnLoop spawning) {
         final int size = this.table.size();
+        TrackerPass.finish("the preview of the chunks"); // which needs the threads
         running = this;
         int row = 0;
         for (int i = 0; i < MOST_STARTS && size - row >= MIN_ROWS_LEFT && this.open(row, spawning); ++i) {

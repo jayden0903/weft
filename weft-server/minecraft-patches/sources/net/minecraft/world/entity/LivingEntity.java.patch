@@ -146,6 +146,14 @@
      protected LivingEntity(EntityType<? extends LivingEntity> entityType, Level level) {
          super(entityType, level);
          this.attributes = new AttributeMap(DefaultAttributes.getSupplier(entityType));
+@@ -322,6 +_,7 @@
+         this.yHeadRot = this.getYRot();
+         NbtOps nbtOps = NbtOps.INSTANCE;
+         this.brain = this.makeBrain(new Dynamic<>(nbtOps, nbtOps.createMap(ImmutableMap.of(nbtOps.createString("memories"), nbtOps.emptyMap()))));
++        this.brain.weft$owner = this; // Weft - areas
+     }
+ 
+     public Brain<?> getBrain() {
 @@ -380,7 +_,7 @@
  
      @Override
@@ -249,7 +257,14 @@
          this.noActionTime = idleTime;
      }
  
-@@ -887,6 +_,7 @@
+@@ -881,12 +_,14 @@
+ 
+         if (compound.contains("Brain", 10)) {
+             this.brain = this.makeBrain(new Dynamic<>(NbtOps.INSTANCE, compound.get("Brain")));
++            this.brain.weft$owner = this; // Weft - areas
+         }
+     }
+ 
      // CraftBukkit start
      private boolean isTickingEffects = false;
      private List<ProcessableEffect> effectsToProcess = Lists.newArrayList();
@@ -403,11 +418,15 @@
      protected void playHurtSound(DamageSource source) {
          this.makeSound(this.getHurtSound(source));
      }
-@@ -1688,6 +_,7 @@
+@@ -1688,6 +_,11 @@
      }
  
      public void die(DamageSource damageSource) {
-+        if (!this.isRemoved() && !this.dead && weft.lane.Steps.isStep(org.bukkit.event.entity.EntityDeathEvent.getHandlerList())) { weft.lane.Lane.call(() -> this.die(damageSource)); return; } // Weft - lane
++        if (!this.isRemoved() && !this.dead && weft.lane.Steps.isStep(org.bukkit.event.entity.EntityDeathEvent.getHandlerList())) { weft.lane.Lane.call(() -> this.weft$die(damageSource)); return; } // Weft - lane - not die: what a subclass does in front of this has happened
++        this.weft$die(damageSource); // Weft - lane
++    }
++
++    private void weft$die(DamageSource damageSource) { // Weft - lane
          if (!this.isRemoved() && !this.dead) {
              Entity entity = damageSource.getEntity();
              LivingEntity killCredit = this.getKillCredit();
@@ -692,6 +711,33 @@
          if (map != null) {
              this.handleHandSwap(map);
              if (!map.isEmpty()) {
+@@ -3230,6 +_,26 @@
+         }
+     }
+ 
++    // Weft start - several threads
++    /** Whether {@link #detectEquipmentUpdatesPublic} would find nothing. Only reads. */
++    public final boolean weft$isEquipmentSettled() {
++        if (weft.entity.Equipment.isNothing(this) || this.weft$equipment != weft.entity.Equipment.UNKNOWN && this.weft$equipmentRests()) {
++            return true;
++        }
++        for (final EquipmentSlot slot : EquipmentSlot.VALUES) {
++            final ItemStack last = switch (slot.getType()) {
++                case HAND -> this.getLastHandItem(slot);
++                case HUMANOID_ARMOR -> this.getLastArmorItem(slot);
++                case ANIMAL_ARMOR -> this.lastBodyItemStack;
++            };
++            if (this.equipmentHasChanged(last, this.getItemBySlot(slot))) {
++                return false;
++            }
++        }
++        return true;
++    }
++    // Weft end - several threads
++
+     @Nullable
+     private Map<EquipmentSlot, ItemStack> collectEquipmentChanges() {
+         Map<EquipmentSlot, ItemStack> map = null;
 @@ -3256,6 +_,7 @@
              };
              ItemStack itemBySlot = this.getItemBySlot(equipmentSlot);
@@ -732,6 +778,15 @@
          this.setDeltaMovement(d, d1, d2);
          ProfilerFiller profilerFiller = Profiler.get();
          profilerFiller.push("ai");
+@@ -3505,7 +_,7 @@
+         profilerFiller.pop();
+         // Paper start - Add EntityMoveEvent
+         if (((ServerLevel) this.level()).hasEntityMoveEvent && !(this instanceof Player)) {
+-            if (this.xo != this.getX() || this.yo != this.getY() || this.zo != this.getZ() || this.yRotO != this.getYRot() || this.xRotO != this.getXRot()) {
++            if ((this.xo != this.getX() || this.yo != this.getY() || this.zo != this.getZ() || this.yRotO != this.getYRot() || this.xRotO != this.getXRot()) && !weft.compat.quiet.QuietMoves.nothingToDo(this)) { // Weft - quiet
+                 Location from = new Location(this.level().getWorld(), this.xo, this.yo, this.zo, this.yRotO, this.xRotO);
+                 Location to = new Location(this.level().getWorld(), this.getX(), this.getY(), this.getZ(), this.getYRot(), this.getXRot());
+                 io.papermc.paper.event.entity.EntityMoveEvent event = new io.papermc.paper.event.entity.EntityMoveEvent(this.getBukkitLivingEntity(), from, to.clone());
 @@ -3574,6 +_,17 @@
              if (!this.isPushable()) {
                  return;
@@ -850,11 +905,15 @@
      }
  
      public InteractionHand getUsedItemHand() {
-@@ -3974,6 +_,7 @@
+@@ -3974,6 +_,11 @@
      }
  
      public void completeUsingItem() {
-+        if (this instanceof ServerPlayer && weft.lane.Steps.isStep(PlayerItemConsumeEvent.getHandlerList())) { weft.lane.Lane.call(this::completeUsingItem); return; } // Weft - lane
++        if (this instanceof ServerPlayer && weft.lane.Steps.isStep(PlayerItemConsumeEvent.getHandlerList())) { weft.lane.Lane.call(this::weft$completeUsingItem); return; } // Weft - lane - not completeUsingItem: the player's own part in front of this has happened
++        this.weft$completeUsingItem(); // Weft - lane
++    }
++
++    private void weft$completeUsingItem() { // Weft - lane
          if (!this.level().isClientSide || this.isUsingItem()) {
              InteractionHand usedItemHand = this.getUsedItemHand();
              if (!this.useItem.equals(this.getItemInHand(usedItemHand))) {

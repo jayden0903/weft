@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/projectile/EvokerFangs.java
++++ b/net/minecraft/world/entity/projectile/EvokerFangs.java
+@@ -125,7 +_,7 @@
+                 }
+ 
+                 DamageSource damageSource = this.damageSources().indirectMagic(this, owner);
+-                if (this.level() instanceof ServerLevel serverLevel && target.hurtServer(serverLevel, damageSource, 6.0F)) {
++                if (this.level() instanceof ServerLevel serverLevel && target.weft$hurt(serverLevel, damageSource, 6.0F)) {
+                     EnchantmentHelper.doPostAttackEffects(serverLevel, target, damageSource);
+                 }
+             }

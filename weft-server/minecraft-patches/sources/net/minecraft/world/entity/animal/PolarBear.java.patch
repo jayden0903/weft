@@ -37,3 +37,12 @@
                      for (PolarBear polarBear : PolarBear.this.level()
                          .getEntitiesOfClass(PolarBear.class, PolarBear.this.getBoundingBox().inflate(8.0, 4.0, 8.0))) {
                          if (polarBear.isBaby()) {
+@@ -304,7 +_,7 @@
+         protected void checkAndPerformAttack(LivingEntity target) {
+             if (this.canPerformAttack(target)) {
+                 this.resetAttackCooldown();
+-                this.mob.doHurtTarget(getServerLevel(this.mob), target);
++                this.mob.weft$attack(getServerLevel(this.mob), target);
+                 PolarBear.this.setStanding(false);
+             } else if (this.mob.distanceToSqr(target) < (target.getBbWidth() + 3.0F) * (target.getBbWidth() + 3.0F)) {
+                 if (this.isTimeToAttack()) {

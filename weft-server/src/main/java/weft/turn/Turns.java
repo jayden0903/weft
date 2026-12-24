@@ -68,6 +68,7 @@ public final class Turns {
                 entity.weft$lastTurn = tick;
             }
             final Turn current = here.turn;
+            final long start = weft.Picture.start();
             if (ownRandom) {
                 current.begin(entity, seed);
             } else {
@@ -77,6 +78,9 @@ public final class Turns {
                 PluginTurns.run(here, entity, turn);
             } finally {
                 current.end();
+            }
+            if (start != 0L) {
+                weft.Picture.end(weft.Picture.Piece.TURN, weft.Picture.turn(0, entity), start);
             }
         });
     }

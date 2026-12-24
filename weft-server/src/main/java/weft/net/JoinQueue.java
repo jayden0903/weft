@@ -1,8 +1,6 @@
 package weft.net;
 
 import java.util.ArrayDeque;
-import net.minecraft.ReportedException;
-import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.network.protocol.configuration.ServerboundFinishConfigurationPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
@@ -141,25 +139,7 @@ public final class JoinQueue {
         while (!WAITING.isEmpty() && (mayPlace(server) || waitedLong(WAITING.peek().since))) {
             final Waiting next = WAITING.poll();
             next.listener.weft$waitingToJoin = false;
-            handle(next.listener, next.packet);
-        }
-    }
-
-    /** What {@link PacketUtils#ensureRunningOnSameThread} does around the handler of a packet. */
-    private static void handle(final ServerConfigurationPacketListenerImpl listener, final ServerboundFinishConfigurationPacket packet) {
-        PacketUtils.packetProcessing.push(listener);
-        try {
-            if (listener.processedDisconnect || !listener.shouldHandleMessage(packet)) {
-                return;
-            }
-            place(listener);
-        } catch (final Exception exception) {
-            if (exception instanceof ReportedException reported && reported.getCause() instanceof OutOfMemoryError) {
-                throw PacketUtils.makeReportedException(exception, packet, listener);
-            }
-            listener.onPacketError(packet, exception);
-        } finally {
-            PacketUtils.packetProcessing.pop();
+            ProtocolChange.handle(next.listener, next.packet, () -> place(next.listener));
         }
     }
 }

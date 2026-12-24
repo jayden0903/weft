@@ -17,6 +17,8 @@ public final class AreaThread extends TickThread {
     /** For the loops of {@link weft.engine.AheadLoop}. */
     public final LoopState loop = new LoopState();
     volatile boolean parked;
+    /** The last {@link Crew#beside} that it has looked at. */
+    int seenBeside;
 
     AreaThread(final int index) {
         super("Weft Area Thread #" + index);
@@ -27,6 +29,7 @@ public final class AreaThread extends TickThread {
 
     @Override
     public void run() {
+        weft.Counts.preferFastCores();
         Crew.run(this);
     }
 }

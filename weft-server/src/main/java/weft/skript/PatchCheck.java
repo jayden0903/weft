@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.jar.JarEntry;
@@ -26,6 +27,7 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import weft.compat.ClassSum;
 import weft.compat.ClassTemplate;
+import weft.skript.compile.Known;
 
 /**
  * For whoever writes the replacements, never used by the server. Makes {@code Sums.java} out of the replacements and
@@ -64,7 +66,12 @@ public final class PatchCheck {
         for (int i = 1; i < args.length; i += 2) {
             try (JarFile skript = new JarFile(args[i + 1])) {
                 out.append("            case \"").append(args[i]).append("\" -> \"\"\"\n");
-                for (final String name : templates.keySet()) {
+                final boolean compiles = SkriptPatches.compiles(args[i]);
+                final TreeSet<String> relied = needed(templates, changed, args[i]);
+                if (compiles) {
+                    relied.addAll(Known.paths());
+                }
+                for (final String name : relied) {
                     final JarEntry entry = skript.getJarEntry(name + ".class");
                     if (entry == null) {
                         throw new IllegalStateException("not in Skript " + args[i] + ": " + name);
@@ -74,16 +81,41 @@ public final class PatchCheck {
                 out.append("                \"\"\";\n");
                 final Map<String, byte[]> patched = new HashMap<>();
                 for (final String name : changed) {
+                    if (SkriptPatches.leavesOut(args[i], name)) {
+                        continue;
+                    }
                     patched.put(name, ClassTemplate.apply(skript.getInputStream(skript.getJarEntry(name + ".class")).readAllBytes(), templates.get(name), SkriptPatches.CODE, SkriptPatches.renamed(args[i], name)));
                 }
-                final int here = names(skript, templates, patched, SkriptPatches.CODE) + verify(skript, patched);
-                System.out.println("Skript " + args[i] + ": " + templates.size() + " classes relied on, " + changed.size() + " changed, " + here + " problems");
+                final int here = names(skript, relied, templates, patched, SkriptPatches.CODE) + verify(skript, patched);
+                System.out.println("Skript " + args[i] + ": " + relied.size() + " classes relied on, " + patched.size() + " changed, " + here + " problems");
                 problems += here;
             }
         }
         out.append("            default -> null;\n        };\n    }\n}\n");
         Files.writeString(Path.of(args[0]), out);
         System.exit(problems == 0 ? 0 : 1);
+    }
+
+    /** The changed classes and all stand-ins that they name, directly or not. */
+    private static TreeSet<String> needed(final Map<String, byte[]> templates, final Set<String> changed, final String version) {
+        final TreeSet<String> found = new TreeSet<>();
+        final List<String> todo = new ArrayList<>(changed);
+        todo.removeIf(name -> SkriptPatches.leavesOut(version, name));
+        while (!todo.isEmpty()) {
+            final String name = todo.removeLast();
+            if (templates.containsKey(name) && found.add(name)) {
+                new ClassReader(templates.get(name)).accept(new ClassRemapper(new ClassNode(), new Remapper() {
+                    @Override
+                    public String map(final String other) {
+                        if (other.startsWith(SkriptPatches.CODE)) {
+                            todo.add(other.substring(SkriptPatches.CODE.length()));
+                        }
+                        return other;
+                    }
+                }), 0);
+            }
+        }
+        return found;
     }
 
     private static ClassNode read(final JarFile jar, final Map<String, byte[]> patched, final Map<String, ClassNode> read, final String name) throws IOException {
@@ -104,7 +136,7 @@ public final class PatchCheck {
         return node;
     }
 
-    private static int names(final JarFile jar, final Map<String, byte[]> templates, final Map<String, byte[]> patched, final String prefix) throws IOException {
+    private static int names(final JarFile jar, final Set<String> relied, final Map<String, byte[]> templates, final Map<String, byte[]> patched, final String prefix) throws IOException {
         final Map<String, ClassNode> read = new HashMap<>();
         final List<String> problems = new ArrayList<>();
         for (final String name : patched.keySet()) {
@@ -130,6 +162,9 @@ public final class PatchCheck {
         }
         // what the stand-ins say must be true as a whole: kind, parent class
         for (final Map.Entry<String, byte[]> template : templates.entrySet()) {
+            if (!relied.contains(template.getKey())) {
+                continue;
+            }
             final ClassNode mine = new ClassNode();
             new ClassReader(template.getValue()).accept(new ClassRemapper(mine, new Remapper() {
                 @Override

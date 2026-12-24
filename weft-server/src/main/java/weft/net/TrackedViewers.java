@@ -175,7 +175,7 @@ public abstract class TrackedViewers {
     /** The part of it that depends on the entity and its chunk. */
     final boolean weft$sameAudience(final Entity entity, final NearbyPlayers.TrackedChunk chunk, final ViewTracker view, final long[] different) {
         final ChunkAudience.Range range = this.weft$range;
-        if (entity.passengers != NO_PASSENGERS || this.weft$layout != view.layout || range.stamp != view.stamp && !range.refresh()) {
+        if (entity.passengers != NO_PASSENGERS || this.weft$layout != view.layout || !range.isCurrent(view.stamp) && !range.refresh()) {
             return false;
         }
         if (entity.weft$moves != this.weft$moves && !this.weft$place(entity, chunk)) {
@@ -236,11 +236,10 @@ public abstract class TrackedViewers {
         if (bukkit != null && !ClassInfo.isVanilla(bukkit.getClass())) {
             return null; // may have its own answers for canSee
         }
-        final ChunkAudience audience = ChunkAudience.of(chunk, players, view);
-        if (audience == null || !this.weft$place(entity, chunk) || !this.weft$count(seenBy, view)) {
+        final ChunkAudience.Range range = ChunkAudience.of(chunk, players, blocks, view);
+        if (range == null || !this.weft$place(entity, chunk) || !this.weft$count(seenBy, view)) {
             return null;
         }
-        final ChunkAudience.Range range = audience.range(blocks);
         if (this.weft$isCheck(view)) {
             Arrays.fill(different, -1L);
         } else {
@@ -401,6 +400,22 @@ public abstract class TrackedViewers {
             range.audience = audience;
         }
         return this.weft$audience = audience;
+    }
+
+    /**
+     * The same without writing anything here, for a turn of a {@link weft.team.Team}: turns of others can send something about this entity at the same time. Nobody comes to see
+     * it or stops while turns run.
+     */
+    protected final @Nullable Audience weft$audienceBeside(final Set<ServerPlayerConnection> seenBy, final ViewTracker view) {
+        if (!SeenBySet.reportsTo(this, seenBy)) {
+            return null;
+        }
+        final Audience audience = this.weft$audience;
+        if (audience != null && this.weft$layout == view.layout) {
+            return audience;
+        }
+        final long[] bits = new long[view.numbers.words()];
+        return view.numbers.numbers(seenBy, bits) ? Audience.of(bits) : null;
     }
 
     /**

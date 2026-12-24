@@ -1,0 +1,27 @@
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -470,6 +_,7 @@
+             }
+             if (task.isSync()) {
+                 this.currentTask = task;
++                final long weftTask = weft.Timings.start(); // Weft - timings
+                 try {
+                     task.run();
+                 } catch (final Throwable throwable) {
+@@ -487,6 +_,7 @@
+                     // Paper end
+                 } finally {
+                     this.currentTask = null;
++                    weft.Timings.end(weft.Timings.Phase.PLUGIN_TASKS, weftTask); // Weft - timings
+                 }
+                 this.parsePending();
+             } else {
+@@ -520,7 +_,7 @@
+             return task;
+         }
+         // Paper end
+-        task.setNextRun(this.currentTick + delay);
++        task.setNextRun(this.currentTick + delay + weft.lane.TaskSpread.shift(task, this.currentTick + delay, delay, task.getPeriod())); // Weft - lane - 0 unless the owner names the plugin
+         this.addTask(task);
+         return task;
+     }

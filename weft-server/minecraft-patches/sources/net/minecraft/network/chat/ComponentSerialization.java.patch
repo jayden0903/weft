@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/chat/ComponentSerialization.java
 +++ b/net/minecraft/network/chat/ComponentSerialization.java
-@@ -54,6 +_,28 @@
+@@ -54,6 +_,41 @@
  
              @Override
              public void encode(RegistryFriendlyByteBuf registryFriendlyByteBuf, Component object) {
@@ -19,6 +19,19 @@
 +                    } else {
 +                        weft.net.TextBytes.put(text, registryFriendlyByteBuf, start);
 +                    }
++                    return;
++                }
++                final weft.text.WrittenText written = weft.text.WrittenText.of(object);
++                if (written != null) {
++                    final byte[] bytes = written.bytes();
++                    if (bytes != null && !weft.Weft.VERIFY) {
++                        registryFriendlyByteBuf.writeBytes(bytes);
++                        return;
++                    }
++                    final int start = registryFriendlyByteBuf.writerIndex();
++                    final Component source = bytes == null ? written.source(object) : object; // to compare
++                    this.weft$encode(registryFriendlyByteBuf, source);
++                    written.written(source, registryFriendlyByteBuf, start);
 +                    return;
 +                }
 +                this.weft$encode(registryFriendlyByteBuf, object);

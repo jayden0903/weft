@@ -1,14 +1,24 @@
 --- a/net/minecraft/network/PacketEncoder.java
 +++ b/net/minecraft/network/PacketEncoder.java
-@@ -51,6 +_,59 @@
+@@ -51,6 +_,109 @@
          }
      }
  
++    // Weft start - write the same bytes to several players
++    /** On the event loop: has something for this player that was sent before everything that comes here now. */
++    @javax.annotation.Nullable
++    public weft.net.TapeConnection weft$waiting;
++    /** Past handlers of plugins that would do nothing with a packet. */
++    @javax.annotation.Nullable
++    public weft.net.Pass weft$pass;
++    // Weft end - write the same bytes to several players
++
 +    // Weft start - collect packets until they are flushed
 +    /** The same as in Paper, but if only the server's own compressor and prepender come next, the packet goes straight into their buffer. */
 +    @Override
 +    @SuppressWarnings("unchecked")
 +    public void write(ChannelHandlerContext context, Object message, io.netty.channel.ChannelPromise promise) throws Exception {
++        if (this.weft$waiting != null) this.weft$waiting.writeNow();
 +        if (!(message instanceof Packet<?> packet) || packet.isTerminal() || this.getClass() != PacketEncoder.class || !weft.net.WriteCollector.SWITCH.on()) {
 +            super.write(context, message, promise);
 +            return;
@@ -23,7 +33,12 @@
 +        if (prependerContext == null || prependerContext.handler().getClass() != Varint21LengthFieldPrepender.class
 +            || !(((Varint21LengthFieldPrepender)prependerContext.handler()).weft$collector() instanceof weft.net.WriteCollector collector)
 +            || !collector.begin(prependerContext)) {
-+            super.write(context, message, promise);
++            weft.net.Pass pass = this.weft$pass;
++            if (pass == null || !pass.isOpen(context)) {
++                super.write(context, message, promise);
++            } else {
++                this.weft$write(context, (Packet<T>)packet, promise, pass);
++            }
 +            return;
 +        }
 +        final ByteBuf buffer = collector.takeSpare(prependerContext);
@@ -36,6 +51,30 @@
 +            throw new io.netty.handler.codec.EncoderException(throwable);
 +        } finally {
 +            collector.giveBack(buffer);
++        }
++    }
++
++    /** The same as in Paper for handlers of plugins that look at the packet. Those that would not do anything with it are left out. */
++    private void weft$write(ChannelHandlerContext context, Packet<T> packet, io.netty.channel.ChannelPromise promise, weft.net.Pass pass) {
++        final weft.net.WriteCollector collector = pass.collector();
++        final ByteBuf buffer = collector.takeSpare(pass.prepender());
++        ByteBuf handedOn = null;
++        try {
++            this.encode(context, packet, buffer);
++            if (pass.takes(buffer)) {
++                collector.write(pass.prepender(), buffer, pass.compressor(), pass.compressorContext(), promise);
++            } else {
++                handedOn = context.alloc().ioBuffer(Math.max(buffer.readableBytes(), 256)).writeBytes(buffer);
++            }
++        } catch (io.netty.handler.codec.EncoderException exception) {
++            throw exception;
++        } catch (Throwable throwable) {
++            throw new io.netty.handler.codec.EncoderException(throwable);
++        } finally {
++            collector.giveBack(buffer);
++        }
++        if (handedOn != null) {
++            context.write(handedOn, promise);
 +        }
 +    }
 +    // Weft end - collect packets until they are flushed
@@ -54,6 +93,17 @@
 +    @SuppressWarnings("unchecked")
 +    public void weft$encode(Packet<?> packet, ByteBuf into) {
 +        this.protocolInfo.codec().encode(into, (Packet<T>)packet);
++    }
++
++    /** The language for text that is written on this thread from now on, null: as it is. */
++    public static void weft$setLanguage(@javax.annotation.Nullable java.util.Locale locale) {
++        ADVENTURE_LOCALE.set(locale);
++    }
++
++    /** The same for a packet with text, as {@link #encode} writes it for a player with this language. */
++    public void weft$encode(Packet<?> packet, ByteBuf into, @javax.annotation.Nullable java.util.Locale locale) {
++        weft$setLanguage(locale);
++        this.weft$encode(packet, into);
 +    }
 +    // Weft end - write the same bytes to several players
 +

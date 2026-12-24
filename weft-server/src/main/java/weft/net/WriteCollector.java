@@ -6,6 +6,7 @@ import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
+import io.netty.handler.codec.EncoderException;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,8 +44,11 @@ public final class WriteCollector {
     @Nullable
     private ByteBuf collected;
     private int packets;
+    private long handedOver; // packets, until now
     private final List<ChannelPromise> promises = new ArrayList<>(); // of those among them that somebody waits for
     private int usualSize = 512;
+    @Nullable
+    TapeConnection waiting; // has something for this player that was sent before
     @Nullable
     private ByteBuf spare; // to encode a packet into
 
@@ -56,6 +60,9 @@ public final class WriteCollector {
     public void setPlay(final ChannelHandlerContext prepender, final boolean play) {
         this.flush(prepender);
         this.play = play && prepender.channel().isOpen();
+        if (!play) {
+            NetLoops.look(prepender.pipeline());
+        }
         if (play && !this.watched) {
             this.watched = true;
             // When the client hangs up nobody calls close(), and the server's handler has to be there when these packets fail.
@@ -65,6 +72,9 @@ public final class WriteCollector {
 
     /** Whether packets are collected right now. Otherwise the caller writes them as before, everything earlier is on its way. */
     public boolean begin(final ChannelHandlerContext prepender) {
+        if (this.waiting != null) {
+            this.waiting.writeNow();
+        }
         if (this.collected != null) {
             if (SWITCH.on()) {
                 return true;
@@ -137,6 +147,34 @@ public final class WriteCollector {
         return true;
     }
 
+    private static final Switch COMPRESSED = Switch.of("collector.compressed", true);
+
+    /**
+     * What the compressor gets from a handler that is not the server's, without a buffer of its own for every packet.
+     *
+     * @return false if the compressor has to do it, the packet is still its own then
+     */
+    public static boolean writeCompressed(final ChannelHandlerContext context, final CompressionEncoder compressor, final ByteBuf packet, final ChannelPromise promise) {
+        if (!COMPRESSED.on()) {
+            return false;
+        }
+        final ChannelHandlerContext next = towardsSocket(context);
+        if (next == null || next.handler().getClass() != Varint21LengthFieldPrepender.class
+            || !(((Varint21LengthFieldPrepender) next.handler()).weft$collector() instanceof final WriteCollector collector) || !collector.begin(next)) {
+            return false;
+        }
+        try {
+            collector.write(next, packet, compressor, context, promise);
+        } catch (final EncoderException e) {
+            throw e;
+        } catch (final Throwable e) {
+            throw new EncoderException(e);
+        } finally {
+            packet.release();
+        }
+        return true;
+    }
+
     /** What the encoder made of a packet, if only the compressor is between it and the prepender. */
     public void write(final ChannelHandlerContext prepender, final ByteBuf packet, @Nullable final CompressionEncoder compressor, @Nullable final ChannelHandlerContext compressorContext, final ChannelPromise promise) throws Exception {
         if (compressor != null && packet.readableBytes() >= compressor.getThreshold() || packet.readableBytes() >= LARGE) {
@@ -164,6 +202,11 @@ public final class WriteCollector {
             }
             out.writeBytes(packet, packet.readerIndex(), packet.readableBytes());
         }
+    }
+
+    /** How many packets came here so far. */
+    long collected() {
+        return this.handedOver + this.packets;
     }
 
     /** Packets with their lengths. */
@@ -227,6 +270,7 @@ public final class WriteCollector {
         if (Weft.VERIFY) {
             this.verify(collected);
         }
+        this.handedOver += this.packets;
         this.packets = 0;
         this.usualSize = Math.max(256, Math.min(FULL, Math.max(collected.readableBytes() * 5 / 4, this.usualSize * 7 / 8)));
         final ChannelFuture written = isOurs(prepender) ? prepender.write(collected) : writeOneByOne(prepender, collected);

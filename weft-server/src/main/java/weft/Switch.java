@@ -7,10 +7,14 @@ package weft;
  * <p>State that an optimization maintains (counters, caches) must be kept up to date whenever {@link #enabled()} is
  * true. Only the use of that state is decided by {@link #on()}: an A/B test flips it between ticks.</p>
  */
-public record Switch(String name, boolean enabled, boolean tested) {
+public record Switch(String name, boolean enabled, boolean tested, int bit) {
 
     private static final String ALL = System.getProperty("weft.all");
     private static final String AB = System.getProperty("weft.ab");
+
+    public Switch(final String name, final boolean enabled, final boolean tested) {
+        this(name, enabled, tested, tested ? AbTest.bit(AB, name) : 0);
+    }
 
     /** @param byDefault true for exact single-threaded optimizations, false for anything still experimental */
     public static Switch of(final String name, final boolean byDefault) {
@@ -33,6 +37,6 @@ public record Switch(String name, boolean enabled, boolean tested) {
 
     /** Whether to use the optimized path right now. */
     public boolean on() {
-        return this.enabled && (!Weft.AB || !this.tested || AbTest.arm);
+        return this.enabled && (!Weft.AB || !this.tested || (AbTest.on & this.bit) != 0);
     }
 }

@@ -29,6 +29,12 @@ final class VariablesMap {
     /** The tree of these local variables is not filled yet. Then all names have one part, and the hash map has all values. */
     @Add
     boolean weft$treeLater;
+    /**
+     * Whether a name like "a::" was ever written, which has the place of "a" in the tree and one of its own in the map. From
+     * then on the value of a name in the map says nothing about the tree.
+     */
+    @Add
+    volatile boolean weft$apart;
 
     private native Object weft$getVariable(String name);
 
@@ -55,9 +61,12 @@ final class VariablesMap {
     @Replace
     void setVariable(final String name, final Object value) {
         if (!SkriptPatches.NAMES.on()) {
+            final String[] parts = Names.split(name);
             this.weft$fillTree();
-            this.weft$changed(Names.split(name));
+            this.weft$apart |= !Names.exact(name, parts);
+            this.weft$changed(parts);
             this.weft$setVariable(name, value);
+            this.weft$changed(parts);
             return;
         }
         final String[] parts = Names.split(name);
@@ -76,7 +85,7 @@ final class VariablesMap {
 
     /** null: there are too many already. A write makes room then; a read cannot, others read at the same time. */
     @Add
-    private Changes weft$changes(final Name name) {
+    Changes weft$changes(final Name name) {
         final Changes known = name.changes;
         if (known != null && !known.over) {
             return known;
@@ -105,16 +114,30 @@ final class VariablesMap {
         }
         if (parts[0].equals("*")) {
             for (final Changes changes : all.values()) {
-                ++changes.removals;
+                changes.removed();
                 ++changes.additions;
+                changes.wrote(-1);
             }
             return;
         }
         for (int i = 0; i < 2; ++i) {
             final Changes changes = all.get(i == 0 ? parts[0] : "::");
             if (changes != null) {
-                ++changes.removals;
+                changes.removed();
                 ++changes.additions;
+                changes.wrote(-1);
+            }
+        }
+    }
+
+    /** Something below this first part has another value now, or will have. */
+    @Add
+    void weft$wrote(final String[] parts) {
+        final ConcurrentHashMap<String, Changes> all = this.weft$changes;
+        if (all != null && parts.length != 0) {
+            final Changes changes = all.get(parts.length == 1 ? "::" : parts[0]);
+            if (changes != null) {
+                changes.wrote(Changes.stripe(parts));
             }
         }
     }
@@ -126,10 +149,12 @@ final class VariablesMap {
         if (all != null) {
             Changes changes = all.get(parts[0]);
             if (changes != null) {
-                ++changes.removals;
+                changes.removed();
+                changes.wrote(depth == 0 ? -1 : Changes.stripe(parts));
             }
             if (depth == 0 && (changes = all.get("::")) != null) {
-                ++changes.removals;
+                changes.removed();
+                changes.wrote(-1);
             }
         }
     }
@@ -215,6 +240,7 @@ final class VariablesMap {
             if (entry != null) {
                 this.hashMap.put(name.low, value);
                 entry.setValue(value);
+                changes.wrote(name.stripe);
                 if (Weft.VERIFY) {
                     Verify.check("skript.names", this.weft$inTree(name.parts) == value, () -> "place in the tree of " + name.low);
                 }
@@ -273,7 +299,7 @@ final class VariablesMap {
     }
 
     @Add
-    private Object weft$inTree(final String[] parts) {
+    Object weft$inTree(final String[] parts) {
         Object found = this.treeMap;
         for (final String part : parts) {
             if (!(found instanceof final TreeMap<?, ?> tree)) {
@@ -286,8 +312,14 @@ final class VariablesMap {
 
     /** What Skript's own setVariable does, with the name in its parts already. */
     @Add
-    @SuppressWarnings("unchecked")
     void weft$put(final String name, final boolean star, final boolean exact, final String[] parts, final Object value) {
+        this.weft$write(name, star, exact, parts, value);
+        this.weft$wrote(parts);
+    }
+
+    @Add
+    @SuppressWarnings("unchecked")
+    private void weft$write(final String name, final boolean star, final boolean exact, final String[] parts, final Object value) {
         boolean noTree = false;
         if (this.weft$treeLater) {
             noTree = !star && exact && parts.length == 1;
@@ -307,6 +339,7 @@ final class VariablesMap {
         }
         if (!exact) {
             // goes to the place of another name in the tree, but not in the map
+            this.weft$apart = true;
             this.weft$changed(parts);
         }
         TreeMap<String, Object> tree = this.treeMap;
@@ -332,6 +365,7 @@ final class VariablesMap {
             } else if (there instanceof TreeMap) {
                 final TreeMap<String, Object> child = (TreeMap<String, Object>) there;
                 if (i == last) {
+                    this.weft$removed(parts, i);
                     child.remove(null);
                     this.weft$removed(parts, i);
                     return;
@@ -341,6 +375,7 @@ final class VariablesMap {
                     for (int j = 1; j <= i; ++j) {
                         path.append("::").append(parts[j]);
                     }
+                    this.weft$removed(parts, i);
                     this.deleteFromHashMap(path.toString(), child);
                     final Object own = child.get(null);
                     if (own == null) {
@@ -353,12 +388,14 @@ final class VariablesMap {
                 }
                 tree = child;
             } else if (i == last) {
+                this.weft$removed(parts, i);
                 tree.remove(part);
                 this.weft$removed(parts, i);
                 return;
             } else {
                 if (value != null) {
                     // becomes a list
+                    this.weft$removed(parts, i);
                     this.weft$setVariable(name, value);
                     this.weft$removed(parts, i);
                 }

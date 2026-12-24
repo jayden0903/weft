@@ -9,7 +9,7 @@ import net.minecraft.world.phys.AABB;
 import weft.area.Here;
 
 /** What a thread of a {@link Team} has for itself. The others only look at the volatile fields, and at its part of the plan when that is finished. */
-public final class Member {
+public final class Member extends Apart {
 
     // what it is doing, the same as Area.State
     static final int REST = 0;
@@ -30,6 +30,8 @@ public final class Member {
     /** For whose end its turn waits. Under the lock of the team. */
     @Nullable
     Member waitsFor;
+    /** What {@link #turns} of that one was then. If it is more now, the wait is over, whether this thread has noticed it or not. */
+    int waitsTurn;
 
     // ---- the turn
     int place;
@@ -38,6 +40,10 @@ public final class Member {
     boolean hasRight;
     /** It had the right when it came to a call. */
     boolean hadRight;
+    /** It stands because somebody else has the right. Written before {@link #state} says so, and after that is over. */
+    boolean waitsRight;
+    /** Listeners in its turn have looked at blocks, so it keeps the right until these are done, whatever they wait for. Main thread. */
+    boolean looked;
     /** What it may write and look at without asking: its box with its reach and its way. */
     double nearMinX;
     double nearMinY;
@@ -68,16 +74,24 @@ public final class Member {
     final Ints leaders = new Ints();
     int[] buffer = new int[256];
     final List<Entity> known = new ArrayList<>();
-    int ownResource;
     int finished;
+    /** Where its share goes on if it is not helping somebody: what comes there has been read ahead. */
+    int expected = -1;
 
     // ---- counted since the last report
+    final CoreCounts counts = new CoreCounts();
     long planNanos;
     long runNanos;
+    /** Without a turn, also while the main thread has stopped everybody. */
     long idleNanos;
+    long restNanos;
+    /** Its thread has looked again at what listeners may have changed, see {@link Team}. */
+    int heard;
     long waitNanos;
     long ran;
     long usesMade;
+    /** Entities that the plan had to look at itself. */
+    long asked;
     long edgesMade;
     long contacts;
     long swaps;
@@ -89,6 +103,8 @@ public final class Member {
     long rights;
     long rightWaits;
     long calls;
+    long again;
+    long helped;
     final List<Learned> learned = new ArrayList<>();
 
     /** Somebody has looked farther than the plan knew. */
@@ -110,10 +126,13 @@ public final class Member {
 
     Member(final int slot) {
         this.slot = slot;
+        this.held = new Entity[64]; // so long that two members do not have theirs in one cache line
+        this.heldBefore = new Member[64];
     }
 
     void reset() {
         this.uses = this.follows = this.finished = 0;
+        this.expected = -1;
         this.touched.size = this.cells.size = this.leaders.size = 0;
     }
 

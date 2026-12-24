@@ -38,7 +38,7 @@ public final class News {
         if (!SWITCH.on()) {
             return false;
         }
-        final PacketListener sender = PacketUtils.packetProcessing.peekFirst();
+        final PacketListener sender = PacketUtils.weft$sender();
         return sender != null && sender != receiver;
     }
 

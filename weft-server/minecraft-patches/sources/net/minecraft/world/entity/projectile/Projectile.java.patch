@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/entity/projectile/Projectile.java
++++ b/net/minecraft/world/entity/projectile/Projectile.java
+@@ -306,6 +_,12 @@
+ 
+     // CraftBukkit start - call projectile hit event
+     public ProjectileDeflection preHitTargetOrDeflectSelf(HitResult hitResult) { // Paper - protected -> public
++        // Weft start - lane - what a hit does to an entity of a plugin's class is the server thread's
++        if (hitResult instanceof EntityHitResult hit && weft.lane.PluginTurns.isGuest(hit.getEntity())) return weft.lane.Lane.ask(() -> this.weft$preHitTargetOrDeflectSelf(hitResult));
++        return this.weft$preHitTargetOrDeflectSelf(hitResult);
++    }
++    private ProjectileDeflection weft$preHitTargetOrDeflectSelf(HitResult hitResult) {
++        // Weft end
+         org.bukkit.event.entity.ProjectileHitEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callProjectileHitEvent(this, hitResult);
+         this.hitCancelled = event != null && event.isCancelled();
+         if (hitResult.getType() == HitResult.Type.BLOCK || !this.hitCancelled) {

@@ -1,0 +1,12 @@
+--- a/net/minecraft/world/entity/ai/goal/FollowMobGoal.java
++++ b/net/minecraft/world/entity/ai/goal/FollowMobGoal.java
+@@ -53,7 +_,8 @@
+ 
+     @Override
+     public boolean canContinueToUse() {
+-        return this.followingMob != null && !this.navigation.isDone() && this.mob.distanceToSqr(this.followingMob) > this.stopDistance * this.stopDistance;
++        return this.followingMob != null && !this.navigation.isDone() && weft.area.Gate.looksAt(this.followingMob) // Weft - areas - found in an earlier turn, and what the mob is up to can have changed since
++            && this.mob.distanceToSqr(this.followingMob) > this.stopDistance * this.stopDistance;
+     }
+ 
+     @Override

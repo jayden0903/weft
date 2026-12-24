@@ -1,0 +1,36 @@
+--- a/src/main/java/io/papermc/paper/adventure/AdventureComponent.java
++++ b/src/main/java/io/papermc/paper/adventure/AdventureComponent.java
+@@ -83,6 +_,33 @@
+ 
+     @Override
+     public boolean equals(final Object obj) {
++        // Weft start - wrapped text
++        if (obj instanceof final net.minecraft.network.chat.Component other && weft.text.WrappedText.SWITCH.on()) {
++            final int answer = other instanceof final AdventureComponent wrapper ? weft.text.WrappedText.compare(this.adventure, wrapper.adventure) : weft.text.WrappedText.compare(this.adventure, other);
++            if (answer != weft.text.WrappedText.UNKNOWN) {
++                if (weft.Weft.VERIFY) {
++                    final boolean equal = this.deepConverted().equals(obj);
++                    weft.Verify.check("wrappedtext.equals", equal == (answer == weft.text.WrappedText.EQUAL), () -> this.adventure + " and " + obj + " equal: " + equal);
++                }
++                return answer == weft.text.WrappedText.EQUAL;
++            }
++        }
++        // Weft end - wrapped text
+         return this.deepConverted().equals(obj);
+     }
++
++    // Weft start - wrapped text
++    @Override
++    public @Nullable String tryCollapseToString() {
++        if (this.vanilla == null && weft.text.WrappedText.SWITCH.on() && weft.text.WrappedText.isPlain(this.adventure)) {
++            final String text = weft.text.WrappedText.collapse(this.adventure);
++            if (weft.Weft.VERIFY) {
++                final String converted = net.minecraft.network.chat.Component.super.tryCollapseToString();
++                weft.Verify.check("wrappedtext.string", java.util.Objects.equals(text, converted), () -> this.adventure + " as string: " + converted);
++            }
++            return text;
++        }
++        return net.minecraft.network.chat.Component.super.tryCollapseToString();
++    }
++    // Weft end - wrapped text
+ }

@@ -16,6 +16,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import weft.Switch;
 import weft.Verify;
@@ -26,6 +27,8 @@ import weft.area.Gate;
 import weft.state.AreaState;
 import weft.state.Shared;
 import weft.state.TurnState;
+import weft.area.Here;
+import weft.team.PlayerTurns;
 
 /**
  * The positions of a level's players in flat arrays, in list order. The nearest player is found by position alone, and only that
@@ -60,6 +63,8 @@ public final class PlayerIndex {
     /** The slots of areas that have been used since the front. */
     private final ConcurrentLinkedQueue<Slots> views = new ConcurrentLinkedQueue<>();
     private boolean listChanged;
+    /** Somebody has moved whose way no area has counted, because he was in land that is not loaded. */
+    private boolean cameFromNowhere;
     /** Of the list, when the slots of the areas were emptied the last time. */
     private int usedVersion;
 
@@ -120,6 +125,7 @@ public final class PlayerIndex {
         this.level = level;
         this.views.clear();
         this.listChanged = false;
+        this.cameFromNowhere = false;
         this.clock.nextInterval();
         final Slots slots = SWITCH.on() ? this.slots(this.list) : null;
         if (slots == null) {
@@ -134,7 +140,7 @@ public final class PlayerIndex {
 
     /** Server thread, when all areas are done. */
     public void back() {
-        boolean reset = false;
+        boolean reset = this.cameFromNowhere;
         for (final Slots view : this.views) {
             reset |= this.clock.join(view.clock);
             view.source = null;
@@ -216,6 +222,7 @@ public final class PlayerIndex {
         live.z[index] = z;
         final Slots front = this.front;
         if (area == null || front == null) {
+            this.cameFromNowhere = true;
             return; // the others see it at the next front
         }
         final Slots view = area.players != null && area.players.source == front ? area.players : this.makeView(area, front, area.players);
@@ -281,12 +288,13 @@ public final class PlayerIndex {
         }
         final double squared = radius * radius;
         final int[] around = slots.around(x, z, Math.abs(radius));
+        final ServerPlayer inTurn = PlayerTurns.inTurn(); // sees himself where he is right now
         // first their places in the order
         int[] found = Slots.NONE;
         int size = 0;
         for (int i = 0, end = around == null ? order.length : around.length; i < end; ++i) {
             final int place = around == null ? i : places[around[i]];
-            if (place >= 0 && slots.squared(order[place], x, y, z) < squared) {
+            if (place >= 0 && (inTurn != null && slots.players[order[place]] == inTurn ? inTurn.distanceToSqr(x, y, z) : slots.squared(order[place], x, y, z)) < squared) {
                 if (size == found.length) {
                     found = Arrays.copyOf(found, Math.max(16, size * 2));
                 }
@@ -303,9 +311,14 @@ public final class PlayerIndex {
         if (Weft.VERIFY) {
             final List<ServerPlayer> expected = new ArrayList<>();
             for (final ServerPlayer player : online) {
-                final double dx = x - player.getX();
-                final double dy = y - player.getY();
-                final double dz = z - player.getZ();
+                Vec3 at = player.position();
+                final Vec3 stands = inTurn == null || player == inTurn ? null : player.weft$stands; // asked after his position
+                if (stands != null) {
+                    at = stands;
+                }
+                final double dx = x - at.x;
+                final double dy = y - at.y;
+                final double dz = z - at.z;
                 if (player.level().dimension() == level.dimension() && dx * dx + dy * dy + dz * dz < radius * radius) {
                     expected.add(player);
                 }
@@ -452,6 +465,21 @@ public final class PlayerIndex {
         }
 
         public void moved(final double x, final double y, final double z) {
+            final ServerPlayer inTurn = PlayerTurns.inTurn();
+            if (inTurn != null && inTurn == this.slots.players[this.index]) {
+                return; // see settle
+            }
+            this.write(x, y, z);
+        }
+
+        /** At the end of a player's turn in a team: where he stands now. Most of the time that is where he was before. */
+        public void settle(final double x, final double y, final double z) {
+            if (x != this.slots.x[this.index] || y != this.slots.y[this.index] || z != this.slots.z[this.index]) {
+                this.write(x, y, z);
+            }
+        }
+
+        private void write(final double x, final double y, final double z) {
             if (Shared.isShared()) {
                 synchronized (this.slots.owner) { // two vehicles of one area can carry players at the same time
                     this.slots.owner.moved(this.slots, this.index, x, y, z);

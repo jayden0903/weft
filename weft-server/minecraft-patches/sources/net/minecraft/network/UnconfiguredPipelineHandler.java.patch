@@ -1,0 +1,17 @@
+--- a/net/minecraft/network/UnconfiguredPipelineHandler.java
++++ b/net/minecraft/network/UnconfiguredPipelineHandler.java
+@@ -24,6 +_,14 @@
+         };
+     }
+ 
++    // Weft start - no wait for the network thread at a protocol change
++    /** {@link #setupInboundProtocol} without reading again. */
++    public static <T extends PacketListener> UnconfiguredPipelineHandler.InboundConfigurationTask weft$prepareInboundProtocol(ProtocolInfo<T> protocolInfo) {
++        final PacketDecoder<T> decoder = new PacketDecoder<>(protocolInfo);
++        return context -> context.pipeline().replace(context.name(), "decoder", decoder);
++    }
++    // Weft end - no wait for the network thread at a protocol change
++
+     public static <T extends PacketListener> UnconfiguredPipelineHandler.OutboundConfigurationTask setupOutboundProtocol(ProtocolInfo<T> protocolInfo) {
+         return setupOutboundHandler(new PacketEncoder<>(protocolInfo));
+     }

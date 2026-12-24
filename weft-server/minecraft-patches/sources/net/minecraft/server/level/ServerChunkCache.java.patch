@@ -107,7 +107,7 @@
 +    }
 +
 +    private boolean weft$hasPollWork(final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler scheduler) {
-+        return scheduler.chunkHolderManager.weft$hasTicketUpdates() || this.mainThreadProcessor.weft$hasPendingTasks() || scheduler.weft$hasMainThreadTasks();
++        return weft.area.ChunkWork.hasLater() || scheduler.chunkHolderManager.weft$hasTicketUpdates() || this.mainThreadProcessor.weft$hasPendingTasks() || scheduler.weft$hasMainThreadTasks();
 +    }
 +
 +    /** Polls although there is nothing to do. Only what another thread adds in between may be found then, and the counts tell whether one did. */
@@ -137,7 +137,7 @@
          if (this.level.tickRateManager().runsNormally() || !tickChunks || this.level.spigotConfig.unloadFrozenChunks) { // Spigot
              this.distanceManager.purgeStaleTickets();
          }
-@@ -491,16 +_,185 @@
+@@ -491,16 +_,199 @@
          profilerFiller.popPush("chunks");
          if (tickChunks) {
              ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system
@@ -157,13 +157,19 @@
      }
  
 +    // Weft start - areas - the parts of tick(hasTimeLeft, true) for AreaRun
-+    /** Old tickets, status changes, what players load. Main thread. */
-+    public void weft$beforeAreas() {
++    /** Old tickets, status changes, what players load. Main thread.
++     * @param weftBeside whether {@link weft.area.ChunkWork} changes the status of chunks while the areas run */
++    public void weft$beforeAreas(final boolean weftBeside) {
 +        final long start = weft.Timings.start();
 +        if (this.level.tickRateManager().runsNormally() || this.level.spigotConfig.unloadFrozenChunks) { // Spigot
++            if (weftBeside) this.chunkMap.level.moonrise$getChunkTaskScheduler().chunkHolderManager.weft$tick(false); else
 +            this.distanceManager.purgeStaleTickets();
 +        }
++        weft.Timings.end(weft.Timings.Phase.CHUNK_TICKETS, start);
++        final long status = weft.Timings.start();
++        if (!weftBeside)
 +        this.runDistanceManagerUpdates();
++        weft.Timings.end(weft.Timings.Phase.CHUNK_STATUS, status);
 +        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system
 +        weft.Timings.end(weft.Timings.Phase.CHUNK_SYSTEM, start);
 +    }
@@ -235,7 +241,9 @@
 +    private NaturalSpawner.SpawnState weft$countMobs() {
 +        final int chunks = this.distanceManager.getNaturalSpawnChunkCount();
 +        final NaturalSpawner.SpawnState state;
-+        if (this.spawnFriendlies || this.spawnEnemies) {
++        if ((this.spawnFriendlies || this.spawnEnemies) && weft.spawn.MobCount.SWITCH.on() && weft.spawn.MobLedger.SWITCH.on()) {
++            state = this.weft$spawnLoop().countMobs(chunks, this::getFullChunk, true); // each area does it for its players, see weft$tickArea
++        } else if (this.spawnFriendlies || this.spawnEnemies) {
 +            for (final ServerPlayer player : this.level.players) {
 +                for (int i = 0; i < ServerPlayer.MOBCATEGORY_TOTAL_ENUMS; ++i) {
 +                    player.mobCounts[i] = 0;
@@ -262,6 +270,7 @@
 +    /** Random ticks and spawning in an area of a divided level. Whoever runs it. */
 +    public void weft$tickArea(final weft.area.Here here, final weft.area.Area area) {
 +        final weft.world.TickTable table = area.table();
++        if (this.weft$areasTick && (this.spawnFriendlies || this.spawnEnemies)) this.level.weft$mobLedger.countInArea(area);
 +        if (!this.weft$areasTick || table.size() == 0 && table.isUpToDate()) {
 +            return;
 +        }
@@ -286,11 +295,8 @@
 +        if (changed.isEmpty() || this.level.isDebug()) {
 +            return;
 +        }
-+        for (final ChunkHolder holder : changed) {
-+            final LevelChunk chunk = holder.getChunkToSend();
-+            if (chunk != null) {
-+                holder.broadcastChanges(chunk);
-+            }
++        if (!weft.net.ChangedBlocks.begin(area, changed)) {
++            changed.forEach(weft.net.ChangedBlocks::broadcast);
 +        }
 +        changed.clear();
 +    }
@@ -308,9 +314,17 @@
 +    }
 +
 +    /** Chunks that nobody needs. Main thread. */
++    /** The first part of {@link #weft$unload}, while the areas run. Main thread. */
++    public void weft$unloadBeside() {
++        final long start = weft.Timings.start();
++        this.chunkMap.weft$unloadBeside();
++        weft.Timings.end(weft.Timings.Phase.CHUNK_BESIDE, start);
++    }
++
 +    public void weft$unload(final BooleanSupplier hasTimeLeft) {
 +        final long start = weft.Timings.start();
 +        this.chunkMap.tick(hasTimeLeft);
++        weft.Timings.end(weft.Timings.Phase.CHUNK_UNLOAD, start);
 +        weft.Timings.end(weft.Timings.Phase.CHUNK_SYSTEM, start);
 +        this.clearCache();
 +    }
@@ -512,7 +526,7 @@
          }
  
          @Override
-@@ -820,6 +_,17 @@
+@@ -820,8 +_,20 @@
  
          @Override
          public boolean pollTask() {
@@ -529,4 +543,7 @@
 +            // Weft end - main epoch
              // Paper start - rewrite chunk system
              final ServerChunkCache serverChunkCache = ServerChunkCache.this;
++            if (weft.area.ChunkWork.runLater()) return true; // Weft - areas
              if (serverChunkCache.runDistanceManagerUpdates()) {
+                 return true;
+             } else {

@@ -3,6 +3,7 @@ package weft.compat.protocollib;
 import io.netty.channel.Channel;
 import javax.annotation.Nullable;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import weft.Switch;
 import weft.Weft;
 import weft.net.NetLoops;
@@ -105,14 +106,31 @@ public final class Door {
             }
             return null;
         }
-        if (!SINGLE.on() || !ProtocolLib.SWITCH.on() || !this.playing || !injection.isUnmarked()
-            || injection.library.whoListens(injection.manager, injection.library.type(packet.getClass())) != ProtocolLib.NOBODY) {
+        if (!SINGLE.on() || !ProtocolLib.SWITCH.on() || !this.playing || !injection.isUnmarked()) {
             return null;
         }
+        // Weft start - quiet
+        final Object type = injection.library.type(packet.getClass());
+        if ((packet instanceof final ClientboundBundlePacket bundle && PairingRound.SWITCH.on() ? injection.library.whoListens(injection.manager, bundle)
+            : injection.library.whoListens(injection.manager, type)) != ProtocolLib.NOBODY) {
+            final weft.compat.quiet.QuietPackets quiet = injection.library.quiet(injection.manager);
+            if (quiet != null) quiet.called(type, 1);
+            return null;
+        }
+        // Weft end - quiet
         if (Weft.VERIFY) {
             injection.verifyNobody(packet);
         }
         return injection;
+    }
+
+    /** Whether {@link #past} would let packets of this class go to the channel directly, as it looks now. Any thread, nobody is called. */
+    public boolean letsPast(final Channel seen, final Class<?> packets) {
+        if (this.isOpen(seen) || !SINGLE.on() || !ProtocolLib.SWITCH.on() || !this.playing) {
+            return false;
+        }
+        final Injection injection = this.injection(seen);
+        return injection != null && injection.isUnmarked() && injection.library.whoListens(injection.manager, injection.library.type(packets)) == ProtocolLib.NOBODY;
     }
 
     /** The same for a flush, with which ProtocolLib never has anything to do. */

@@ -1,5 +1,14 @@
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -291,6 +_,8 @@
+     private int receivedMovePacketCount;
+     private int knownMovePacketCount;
+     private boolean receivedMovementThisTick;
++    public final java.util.concurrent.ConcurrentLinkedQueue<weft.area.PacketRound.Queued> weft$packets = new java.util.concurrent.ConcurrentLinkedQueue<>(); // Weft - areas - those that have not been handled, they are in the queue of the server thread as well
++    public int weft$waits; // Weft - areas - the last round of packets in which one of his was for the server thread
+     // CraftBukkit start - add fields
+     private int lastTick = MinecraftServer.currentTick;
+     private int allowedPlayerTicks = 1;
 @@ -330,6 +_,7 @@
  
      @Override
@@ -17,6 +26,56 @@
          this.tickCount++;
          this.knownMovePacketCount = this.receivedMovePacketCount;
          if (this.clientIsFloating && !this.player.isSleeping() && !this.player.isPassenger() && !this.player.isDeadOrDying()) {
+@@ -397,6 +_,49 @@
+         // Paper end - Prevent causing expired keys from impacting new joins
+     }
+ 
++    // Weft start - team
++    /** The tick in which nothing was left to do after the turn of the player, see {@link #weft$rest}. */
++    public int weft$rested = -1;
++
++    /**
++     * The rest of {@link #tick} and {@link Connection#tick}, right after the first part in the turn of the player, if it only counts something of this connection.
++     *
++     * @return false if nothing was done, because somebody may be kicked, or something may be sent
++     */
++    public boolean weft$rest() {
++        final boolean ends = weft.area.AreaRun.endsInTurns(); // then what the loop over the connections does belongs to it
++        final boolean all = this.weft$isAtRest() && (!ends || this.chunkSender.weft$isIdle() && this.weft$isFlushedWithTape()) && this.connection.weft$rest(this);
++        if (ends) {
++            weft.area.AreaRun.ends(this.connection, all);
++        }
++        if (!all) {
++            return false;
++        }
++        if (ends) {
++            this.chunkSender.sendNextChunks(this.player); // counts only
++        }
++        this.tickCount++;
++        this.knownMovePacketCount = this.receivedMovePacketCount;
++        this.aboveGroundTickCount = 0;
++        this.lastVehicle = null;
++        this.clientVehicleIsFloating = false;
++        this.aboveGroundVehicleTickCount = 0;
++        this.chatSpamThrottler.tick();
++        this.dropSpamThrottler.tick();
++        this.tabSpamThrottler.tick();
++        this.recipeSpamPackets.tick();
++        this.weft$rested = MinecraftServer.currentTick;
++        return true;
++    }
++
++    private boolean weft$isAtRest() {
++        return !(this.getClass() != ServerGamePacketListenerImpl.class || this.clientIsFloating || this.player.isPassenger()
++            || !this.isSingleplayerOwner() && Util.getMillis() - this.keepAliveTime >= 15000L
++            || this.player.getLastActionTime() > 0L && this.server.getPlayerIdleTimeout() > 0 && Util.getMillis() - this.player.getLastActionTime() > this.server.getPlayerIdleTimeout() * 1000L * 60L
++            || !this.hasLoggedExpiry && this.chatSession != null && this.chatSession.profilePublicKey().data().hasExpired());
++    }
++    // Weft end - team
++
+     private int getMaximumFlyingTicks(Entity entity) {
+         double gravity = entity.getGravity();
+         if (gravity < 1.0E-5F) {
 @@ -1174,7 +_,7 @@
      public void handleEditBook(ServerboundEditBookPacket packet) {
          // Paper start - Book size limits
@@ -49,6 +108,17 @@
                                  // CraftBukkit start - fire PlayerMoveEvent
                                  // Reset to old location first
                                  this.player.absMoveTo(prevX, prevY, prevZ, prevYaw, prevPitch);
+@@ -1551,7 +_,9 @@
+                                     // there to avoid any 'Moved wrongly' or 'Moved too quickly' errors.
+                                     // We only do this if the Event was not cancelled.
+                                     if (!oldTo.equals(event.getTo()) && !event.isCancelled()) {
+-                                        this.player.getBukkitEntity().teleport(event.getTo(), PlayerTeleportEvent.TeleportCause.PLUGIN);
++                                        weft.lane.Lane.call(() -> // Weft - areas
++                                        this.player.getBukkitEntity().teleport(event.getTo(), PlayerTeleportEvent.TeleportCause.PLUGIN)
++                                        ); // Weft - areas
+                                         return;
+                                     }
+ 
 @@ -1564,6 +_,7 @@
                                  }
                                  // CraftBukkit end
@@ -147,6 +217,15 @@
          }
          // CraftBukkit end
          LOGGER.info("{} lost connection: {}", this.player.getName().getString(), details.reason().getString());
+@@ -2342,7 +_,7 @@
+             this.player.resetLastActionTime();
+             // CraftBukkit start
+             if (sync) {
+-                this.server.execute(handler);
++                this.server.execute(weft.area.PacketRound.command(this, handler)); // Weft - areas - in the order of his packets
+             } else {
+                 handler.run();
+             }
 @@ -2385,7 +_,7 @@
              // Do nothing, this is coming from a plugin
              // Paper start
@@ -172,6 +251,37 @@
  
          // Arm swing animation
          io.papermc.paper.event.player.PlayerArmSwingEvent event = new io.papermc.paper.event.player.PlayerArmSwingEvent(this.getCraftPlayer(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(packet.getHand())); // Paper - Add PlayerArmSwingEvent
+@@ -2721,9 +_,17 @@
+     // Spigot end
+ 
+     public void switchToConfig() {
++        if (weft.net.TapeStrip.isOpen() && weft.net.TapeStrip.take(this::switchToConfig)) return; // Weft - several threads - the encoder changes for what was sent before, too
+         this.waitingForSwitchToConfig = true;
+         this.removePlayerFromWorld();
+         this.send(ClientboundStartConfigurationPacket.INSTANCE);
++        // Weft start - no wait for the network thread at a protocol change
++        if (weft.net.ProtocolChange.NO_WAIT.on()) {
++            // nothing follows here, and whatever is sent from now on comes after the change
++            Connection.weft$whenDone(this.connection.weft$setupOutboundProtocolLater(ConfigurationProtocols.CLIENTBOUND));
++            return;
++        }
++        // Weft end - no wait for the network thread at a protocol change
+         this.connection.setupOutboundProtocol(ConfigurationProtocols.CLIENTBOUND);
+     }
+ 
+@@ -2735,10 +_,12 @@
+     @Override
+     public void handleInteract(ServerboundInteractPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.serverLevel());
++        if (weft.lane.Lane.isCall() && packet.getTarget(this.player.serverLevel()) instanceof final Entity other && !other.weft$classInfo.serverClass()) { weft.lane.Lane.call(() -> this.handleInteract(packet)); return; } // Weft - lane - a plugin's
+         if (this.player.isImmobile()) return; // CraftBukkit
+         if (this.player.hasClientLoaded()) {
+             final ServerLevel serverLevel = this.player.serverLevel();
+             final Entity target = packet.getTarget(serverLevel);
++            if (weft.lane.PluginTurns.isGuest(target)) { weft.lane.Lane.call(() -> this.handleInteract(packet)); return; } // Weft - lane - a click on an entity of a plugin's class, nothing has happened so far
+             // Spigot start
+             if (target == this.player && !this.player.isSpectator()) {
+                 this.disconnect(Component.literal("Cannot interact with self!"), org.bukkit.event.player.PlayerKickEvent.Cause.SELF_INTERACTION); // Paper - kick event cause
 @@ -3294,7 +_,7 @@
      @Override
      public void handlePlaceRecipe(ServerboundPlaceRecipePacket packet) {
@@ -186,7 +296,7 @@
      @Override
      public void handleClientTickEnd(ServerboundClientTickEndPacket packet) {
 +        // Weft start - count client ticks
-+        if (this.getClass() == ServerGamePacketListenerImpl.class && !this.server.isSameThread() && this.weft$clientTicks.count()) {
++        if (this.getClass() == ServerGamePacketListenerImpl.class && !this.server.isSameThread() && !weft.area.Here.onAreaThread() && this.weft$clientTicks.count()) {
 +            return;
 +        }
 +        // Weft end - count client ticks

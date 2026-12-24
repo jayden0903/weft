@@ -1,13 +1,41 @@
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -271,6 +_,24 @@
+@@ -36,7 +_,7 @@
+     protected final MinecraftServer server;
+     public final Connection connection; // Paper
+     private final boolean transferred;
+-    private long keepAliveTime = Util.getMillis(); // Paper
++    protected long keepAliveTime = Util.getMillis(); // Paper
+     private boolean keepAlivePending;
+     private long keepAliveChallenge;
+     private long closedListenerTime;
+@@ -271,12 +_,56 @@
          }
      }
  
 +    // Weft start - one task per player for tracker packets
 +    /** Main thread: whether {@link #send} passes a packet on, but does not flush it. */
 +    public final boolean weft$sendsWithoutFlush() {
-+        return this.suspendFlushingOnServerThread && !this.processedDisconnect;
++        return this.weft$isSuspended() && !this.processedDisconnect;
++    }
++
++    // Weft - areas - to suspend everybody without going to everybody: a number that grows with each tick, or 0. Who has resumed since then has the same
++    private static volatile int weft$suspendedAt;
++    private static int weft$suspensions;
++    private volatile int weft$resumedAt;
++
++    /** {@link #suspendFlushing} for all players. Each of them needs {@link #resumeFlushing} before {@link #weft$endSuspension}. Main thread. */
++    public static void weft$suspendAll() {
++        weft$suspendedAt = ++weft$suspensions == 0 ? ++weft$suspensions : weft$suspensions;
++    }
++
++    public static void weft$endSuspension() {
++        weft$suspendedAt = 0;
++    }
++
++    private boolean weft$isSuspended() {
++        final int since = weft$suspendedAt;
++        return this.suspendFlushingOnServerThread || since != 0 && since != this.weft$resumedAt && this instanceof ServerGamePacketListenerImpl;
 +    }
 +    // Weft end - one task per player for tracker packets
 +
@@ -18,23 +46,36 @@
 +            return false;
 +        }
 +        this.suspendFlushingOnServerThread = false;
++        this.weft$resumedAt = weft$suspendedAt; // Weft - areas
 +        return true;
++    }
++
++    /** Any thread: whether {@link #weft$endSuspension} is enough for him, because he is flushed with all others when the tick is over. */
++    protected final boolean weft$isFlushedWithTape() {
++        return !this.suspendFlushingOnServerThread && weft.net.Tape.flushes(this.connection);
 +    }
 +    // Weft end - tape
 +
      public void suspendFlushing() {
          this.suspendFlushingOnServerThread = true;
      }
+ 
+     public void resumeFlushing() {
+         this.suspendFlushingOnServerThread = false;
++        this.weft$resumedAt = weft$suspendedAt; // Weft - areas
+         this.connection.flushChannel();
+     }
+ 
 @@ -296,9 +_,16 @@
              this.close();
          }
  
 -        boolean flag = !this.suspendFlushingOnServerThread || !this.server.isSameThread();
-+        boolean flag = !this.suspendFlushingOnServerThread || !weft.area.Here.owns(this.player); // Weft - areas
++        boolean flag = !this.weft$isSuspended() || !weft.area.Here.owns(this.player); // Weft - areas
  
          try {
 +            // Weft start - flush rule between ticks
-+            if (flag && listener == null && !this.suspendFlushingOnServerThread && weft.net.News.SWITCH.on() && weft.area.Here.onServerThread() && !packet.isTerminal() && weft.net.News.mayWait(this)) {
++            if (flag && listener == null && !this.weft$isSuspended() && weft.net.News.SWITCH.on() && weft.area.Here.onServerThread() && !packet.isTerminal() && weft.net.News.mayWait(this)) {
 +                this.connection.send(packet, null, false);
 +                weft.net.News.add(this.connection);
 +                return;

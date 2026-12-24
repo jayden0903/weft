@@ -41,6 +41,8 @@ public final class StockPipeline {
     private boolean foreignWire; // somebody else sees finished frames
     private boolean foreignFrames; // somebody else sees the bytes of every packet
     private boolean foreignPackets; // somebody else sees the packets
+    @Nullable
+    private Pass pass; // past those who see the bytes of every packet, if they are known
 
     private StockPipeline(final Connection connection, final ChannelHandlerContext[] contexts) {
         this.contexts = contexts;
@@ -78,6 +80,10 @@ public final class StockPipeline {
         if (this.encoder == null || this.encoder.weft$protocolInfo() != this.protocol || this.protocol.id() != ConnectionProtocol.PLAY
             || unpacker != null && unpacker.weft$bundlerInfo() != this.protocol.bundlerInfo()) {
             this.known = false;
+        }
+        if (this.encoder != null) {
+            this.pass = this.foreignFrames ? Pass.between(this.encoderContext, this.prepender) : null;
+            this.encoder.weft$pass = this.pass;
         }
     }
 
@@ -166,6 +172,12 @@ public final class StockPipeline {
     /** Whether nobody but the server sees the packets, so that they can be written as bytes behind the encoder. */
     public boolean takesBodies() {
         return !this.foreignPackets;
+    }
+
+    /** The way past plugins that see the bytes of every packet, null if there is none. */
+    @Nullable
+    Pass pass() {
+        return this.pass;
     }
 
     public PacketEncoder<?> encoder() {

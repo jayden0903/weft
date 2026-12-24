@@ -67,6 +67,23 @@ public final class TextBytes {
         Verify.check("sharedtext", Arrays.equals(bytes, expected), text::toString);
     }
 
+    /** Whether the text is written in the same way for everybody. */
+    static boolean isFixed(final net.minecraft.network.chat.Component text) {
+        if (text instanceof final io.papermc.paper.adventure.AdventureComponent wrapper) {
+            return isFixed(wrapper.adventure$component());
+        }
+        if (text.getClass() != net.minecraft.network.chat.MutableComponent.class || !(text.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents)
+            || text.getStyle().getHoverEvent() != null) {
+            return false;
+        }
+        for (final net.minecraft.network.chat.Component part : text.getSiblings()) {
+            if (!isFixed(part)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean isFixed(final Component text) {
         if (!(text instanceof TextComponent || text instanceof KeybindComponent) || text instanceof VirtualComponent || !ClassInfo.isVanilla(text.getClass())) {
             return false;

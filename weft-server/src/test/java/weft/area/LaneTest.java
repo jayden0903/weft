@@ -225,6 +225,64 @@ class LaneTest {
     }
 
     @Test
+    void whatIsHeldBeginsWhenTheMainThreadLetsGo() throws InterruptedException {
+        onMain(() -> {
+            Crew.start(2);
+            for (int round = 0; round < 300; ++round) {
+                Areas.begin(true);
+                final Area[] areas = {new Area(null, 0, false), new Area(null, 1, false)};
+                final long[] turns = new long[2]; // plain memory, read while the area rests
+                final boolean[] free = new boolean[1];
+                final AtomicInteger left = new AtomicInteger(2);
+                final AtomicReference<Throwable> thrown = new AtomicReference<>();
+                Lane.reach(areas[0]);
+                Lane.hold();
+                Crew.publish(new Work() {
+                    @Override
+                    protected void work() {
+                        final Here here = Here.now();
+                        final int own = Crew.slot() - 1;
+                        if (own >= 2) {
+                            return; // a spare thread
+                        }
+                        here.enter(areas[own]);
+                        try {
+                            for (int turn = 0; turn < 2_000; ++turn) {
+                                Lane.between(here);
+                                assertTrue(own == 1 || free[0], "it runs although it is held");
+                                ++turns[own];
+                            }
+                        } catch (final Throwable failure) {
+                            thrown.compareAndSet(null, failure);
+                        } finally {
+                            here.leave();
+                            left.decrementAndGet();
+                        }
+                    }
+                }, 2);
+                for (int i = 0; i < 20; ++i) { // lane turns of its own, which let go of what they have reached themselves
+                    Lane.own(() -> {
+                        Lane.reach(areas[1]);
+                        Lane.reach(areas[0]);
+                        ++turns[1];
+                        ++turns[0];
+                    });
+                    assertTrue(!areas[1].isWanted() && areas[0].isWanted());
+                }
+                free[0] = true;
+                Lane.letGo();
+                Lane.serveUntil(() -> left.get() == 0);
+                Crew.withdraw();
+                Areas.end();
+                assertNull(thrown.get(), () -> thrown.get().toString());
+                assertEquals(2_020L, turns[0]);
+                assertEquals(2_020L, turns[1]);
+            }
+            Crew.stop();
+        });
+    }
+
+    @Test
     void whatACallThrowsArrivesAndLocksAreNoticed() throws InterruptedException {
         onMain(() -> {
             Crew.start(1);
@@ -279,6 +337,9 @@ class LaneTest {
             Crew.publish(new Work() {
                 @Override
                 protected void work() {
+                    if (Crew.slot() != 1) {
+                        return; // a spare thread
+                    }
                     try {
                         assertThrows(IllegalStateException.class, () -> Here.now().enter(new Area(null, 0, false)));
                         assertNull(Here.now().area);

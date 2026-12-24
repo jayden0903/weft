@@ -7,7 +7,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 
 /** Comparisons for the verify mode. They look at more than {@code equals}, which ignores for example whether a colour has a name. */
-final class SameText {
+public final class SameText {
 
     private SameText() {
     }
@@ -42,7 +42,7 @@ final class SameText {
         return true;
     }
 
-    static boolean same(final Component a, final Component b) {
+    public static boolean same(final Component a, final Component b) {
         return a.getClass() == b.getClass() && a.getContents().getClass() == b.getContents().getClass() && a.getContents().equals(b.getContents())
             && same(a.getStyle(), b.getStyle()) && canGrow(a) == canGrow(b) && same(a.getSiblings(), b.getSiblings());
     }

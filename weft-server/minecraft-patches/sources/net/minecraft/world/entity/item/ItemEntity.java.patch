@@ -124,3 +124,11 @@
          if (!this.level().isClientSide) {
              ItemStack item = this.getItem();
              Item item1 = item.getItem();
+@@ -524,6 +_,7 @@
+     @Nullable
+     @Override
+     public Entity teleport(TeleportTransition teleportTransition) {
++        if (weft.lane.Lane.isJourney(this, teleportTransition)) return weft.lane.Lane.travel(this, teleportTransition, () -> this.teleport(teleportTransition)); // Weft - lane - with what follows here, once
+         Entity entity = super.teleport(teleportTransition);
+         if (!this.level().isClientSide && entity instanceof ItemEntity itemEntity) {
+             itemEntity.mergeWithNeighbours();

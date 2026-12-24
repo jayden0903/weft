@@ -153,6 +153,7 @@ public final class TickTable {
     @Nullable private final SlowRound startChecks;
     @Nullable private final SlowRound searches;
     private int round; // of the checks
+    private int startRound; // counts ticks. Only the first chunks of each tick get a look at their starts, so which ticks look at all chunks follows no pattern
     private final LongOpenHashSet forgottenElsewhere = new LongOpenHashSet(); // chunks around which another thread changed something, guarded by itself
 
     private final LiveTicks liveTicks = new LiveTicks(); // the buffers of the search
@@ -241,6 +242,10 @@ public final class TickTable {
         this.tickingBlocks = new short[LENGTH * this.sections];
         this.plan = new TickPlan(this, randomTicks);
         this.verifier = Weft.VERIFY && !ofArea ? new TickTableCheck(this, level, randomTicks) : null;
+        if (ofArea) { // its chunks come from another table with what is known about them, see move
+            this.live = LiveTicks.SWITCH.on();
+            this.liveGeneration = StateFacts.stateGeneration();
+        }
     }
 
     public boolean isOfArea() {
@@ -594,16 +599,21 @@ public final class TickTable {
     private void checkSome() {
         final int count = this.checks == null ? Math.min(this.size, this.size / CHECKED + 1) : this.checks.take(this.level, this.level.weft$areas.rows() / CHECKED + 1, this.size);
         final int starts = this.startChecks == null ? Math.min(STARTS_CHECKED, count) : this.startChecks.take(this.level, STARTS_CHECKED, this.size);
+        ++this.startRound;
         for (int i = 0; i < Math.max(count, starts); ++i) {
             this.nextCheck = this.nextCheck + 1 < this.size ? this.nextCheck + 1 : 0;
             final LevelChunk chunk = this.chunks[this.nextCheck];
             if (this.verifier != null && this.live == LiveTicks.SWITCH.on()) { // else updateLive() is about to count all rows anew
                 this.verifier.checkReports(chunk);
             }
-            chunk.weft$countRandomTicks();
             this.round += this.nextCheck == 0 ? 1 : 0;
-            this.stale[this.nextCheck] |= this.round % LIVE_CHECKED == 0;
-            if (i < starts && chunk.weft$starts != null) {
+            if (Touched.forTicks(chunk) | Touched.all(this.round, this.nextCheck)) {
+                chunk.weft$countRandomTicks();
+            }
+            if (this.round % LIVE_CHECKED == 0) {
+                this.stale[this.nextCheck] |= Touched.forLive(chunk) | Touched.all(this.round / LIVE_CHECKED, this.nextCheck);
+            }
+            if (i < starts && chunk.weft$starts != null && (Touched.forStarts(chunk) | Touched.all(this.startRound * 0x9E3779B9 >>> 29, 0))) {
                 chunk.weft$startsChanged();
             }
         }
@@ -713,13 +723,13 @@ public final class TickTable {
         }
     }
 
-    /** The spawn tables were made again. */
+    /** The spawn tables were made again, or this table is that of a new area: then its chunks may know their starts and their reach already. */
     public void forgetSpawns(final int tablesVersion) {
         synchronized (this.lock()) {
             this.tablesVersion = tablesVersion;
             for (int row = 0; row < this.size; ++row) {
                 this.reach[row] = SpawnReach.UNKNOWN;
-                this.setStarts(row, null);
+                this.setStarts(row, this.startsOf(row));
                 this.refresh(row);
             }
             this.reachUnknown = true;
@@ -878,6 +888,9 @@ public final class TickTable {
     public void add(final LevelChunk chunk) {
         synchronized (this.lock()) {
             if (this.isFixed() || this.isElsewhere()) {
+                if (this.ofArea) {
+                    this.level.weft$areas.tablesWait = true;
+                }
                 this.afterwards.add(() -> this.add(chunk));
                 return;
             }
@@ -914,6 +927,9 @@ public final class TickTable {
     public void remove(final LevelChunk chunk) {
         synchronized (this.lock()) {
             if (this.isFixed() || this.isElsewhere()) {
+                if (this.ofArea) {
+                    this.level.weft$areas.tablesWait = true;
+                }
                 this.afterwards.add(() -> this.remove(chunk));
                 return;
             }
@@ -966,15 +982,20 @@ public final class TickTable {
         final int row = chunk.weft$row;
         final boolean counted = from.blockRisk[row] != UNKNOWN;
         final boolean stale = from.stale[row];
+        final boolean sameLive = from.live == to.live && from.liveGeneration == to.liveGeneration;
         from.remove(chunk);
         to.moving = true;
         to.add(chunk);
         to.moving = false;
         if (chunk.weft$table == to) { // not put off
             to.stale[chunk.weft$row] = stale;
-            if (counted) {
+            if (counted && sameLive) {
                 to.blocksCounted(chunk);
             }
+        }
+        if (!sameLive) { // the other table was about to forget them
+            LiveTicks.forget(chunk);
+            to.liveChanged(chunk);
         }
     }
 

@@ -12,11 +12,25 @@
              this.synchronizeRegistriesTask.handleResponse(packet.knownPacks(), this::send);
              this.finishCurrentTask(SynchronizeRegistriesTask.TYPE);
          }
-@@ -144,7 +_,37 @@
+@@ -144,7 +_,51 @@
      public void handleConfigurationFinished(ServerboundFinishConfigurationPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.server);
          this.finishCurrentTask(JoinWorldTask.TYPE);
 -        this.connection.setupOutboundProtocol(GameProtocols.CLIENTBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(this.server.registryAccess())));
++        // Weft start - no wait for the network thread at a protocol change
++        if (weft.net.ProtocolChange.NO_WAIT.on()) {
++            final weft.net.ProtocolChange change = new weft.net.ProtocolChange(this.server, this, packet, () -> {
++                if (weft.net.JoinQueue.SWITCH.enabled()) {
++                    weft.net.JoinQueue.placeOrWait(this.server, this, packet);
++                } else {
++                    this.weft$place();
++                }
++            }, false);
++            this.connection.weft$setupOutboundProtocolLater(this.weft$playProtocol(), this.connection.channel.newPromise().addListener(change));
++            this.connection.weft$prepareInboundProtocol(GameProtocols.SERVERBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(this.server.registryAccess())), this.connection.channel.newPromise().addListener(change));
++            return;
++        }
++        // Weft end - no wait for the network thread at a protocol change
 +        // Weft start - join queue, one wait per protocol change
 +        if (Connection.weft$ONE_WAIT.on()) {
 +            this.weft$protocolChange = this.connection.weft$setupOutboundProtocolLater(this.weft$playProtocol());

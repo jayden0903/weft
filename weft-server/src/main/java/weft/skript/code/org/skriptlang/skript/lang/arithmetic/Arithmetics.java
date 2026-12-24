@@ -24,6 +24,10 @@ public final class Arithmetics {
 
     private static native <L, R, T> void weft$registerOperation(Operator operator, Class<L> left, Class<R> right, Class<T> result, Operation<L, R, T> operation);
 
+    public static native <T> T getDefaultValue(Class<T> type);
+
+    public static native <L, R, T> OperationInfo<L, R, T> lookupOperationInfo(Operator operator, Class<L> left, Class<R> right, Class<T> result);
+
     @Replace
     public static <L, R, T> void registerOperation(final Operator operator, final Class<L> left, final Class<R> right, final Class<T> result, final Operation<L, R, T> operation) {
         weft$registerOperation(operator, left, right, result, operation);

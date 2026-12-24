@@ -2,6 +2,8 @@ package weft.net;
 
 import ca.spottedleaf.moonrise.common.list.ReferenceList;
 import ca.spottedleaf.moonrise.common.misc.NearbyPlayers;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,7 +19,8 @@ import weft.Switch;
  * needs one comparison.</p>
  *
  * <p>{@link NearbyPlayers} and the chunk loader report who comes near and to whom the chunk is sent. Moves are read from the
- * log of the {@link ViewTracker} when somebody asks. All of it is written by the thread that owns the chunk, only {@link #look} also by others.</p>
+ * log of the {@link ViewTracker} when somebody asks. All of it is written by the thread that owns the chunk, only {@link #look} also by others. While
+ * several threads run the tracker of a level ({@link ViewTracker#shared}) the first who asks in this tick brings it up to date under a lock; after that it stays as it is until they are done.</p>
  *
  * <p>If a player of another area can see the chunk, this is of no use: his area does not tell what he does. Then Paper's loop looks at everybody.</p>
  */
@@ -25,6 +28,16 @@ public final class ChunkAudience {
 
     public static final Switch SWITCH = Switch.of("audience", true);
     static final int CROWD = Integer.getInteger("weft.audience.players", 8);
+
+    private static final VarHandle STAMP;
+
+    static {
+        try {
+            STAMP = MethodHandles.lookup().findVarHandle(Range.class, "stamp", int.class);
+        } catch (final ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
 
     private final NearbyPlayers.TrackedChunk chunk;
     private final ViewTracker view;
@@ -57,8 +70,8 @@ public final class ChunkAudience {
         boolean anyEdge;
         /** Counts the changes of the two sets. */
         int changes;
-        /** {@link ViewTracker#stamp} when everything here was right, or 0. */
-        int stamp;
+        /** {@link ViewTracker#stamp} when everything here was right, or 0. Who finds the current one here may read the rest. */
+        private volatile int stamp;
         /** The last audience that was made for an entity. */
         Audience audience;
 
@@ -71,15 +84,28 @@ public final class ChunkAudience {
 
         /** See {@link IdleScan#prepare}. */
         int touch() {
-            return this.stamp + (int) this.bits[0];
+            return (int) STAMP.getOpaque(this) + (int) this.bits[0];
+        }
+
+        boolean isCurrent(final int stamp) {
+            return (int) STAMP.getAcquire(this) == stamp;
         }
 
         /** Brings this object up to date. False if it is outdated for good. */
         boolean refresh() {
+            if (!this.owner.view.shared) {
+                return this.refreshNow();
+            }
+            synchronized (this.owner.chunk) {
+                return this.isCurrent(this.owner.view.stamp) || this.refreshNow();
+            }
+        }
+
+        private boolean refreshNow() {
             if (this.owner.dropped || !this.owner.update()) {
                 return false;
             }
-            this.stamp = this.owner.view.stamp;
+            STAMP.setRelease(this, this.owner.view.stamp);
             return true;
         }
 
@@ -159,7 +185,7 @@ public final class ChunkAudience {
             }
             this.anyEdge = any != 0L;
             ++this.changes;
-            this.stamp = 0;
+            STAMP.setRelease(this, 0);
         }
     }
 
@@ -173,9 +199,21 @@ public final class ChunkAudience {
         this.fill();
     }
 
-    /** The audience of this chunk, or null if there are not enough players near. */
+    /** The players for one range of this chunk, up to date. Null if there are not enough players near. */
     @Nullable
-    static ChunkAudience of(final NearbyPlayers.TrackedChunk chunk, final int players, final ViewTracker view) {
+    static Range of(final NearbyPlayers.TrackedChunk chunk, final int players, final int blocks, final ViewTracker view) {
+        if (view.shared) {
+            synchronized (chunk) {
+                final ChunkAudience audience = of(chunk, players, view);
+                return audience == null ? null : audience.range(blocks);
+            }
+        }
+        final ChunkAudience audience = of(chunk, players, view);
+        return audience == null ? null : audience.range(blocks);
+    }
+
+    @Nullable
+    private static ChunkAudience of(final NearbyPlayers.TrackedChunk chunk, final int players, final ViewTracker view) {
         ChunkAudience audience = chunk.weft$audience;
         if (players < (audience == null ? CROWD : CROWD / 2) || !view.hasPlaces) {
             if (audience != null) {
@@ -205,15 +243,15 @@ public final class ChunkAudience {
             this.chunk.weft$audience = null;
         }
         for (int i = 0; i < this.size; ++i) {
-            this.ranges[i].stamp = 0;
+            STAMP.setRelease(this.ranges[i], 0);
         }
     }
 
     /** The up to date players for one range. */
-    Range range(final int blocks) {
+    private Range range(final int blocks) {
         final Range range = this.find(blocks);
-        if (range.stamp != this.view.stamp) {
-            range.refresh();
+        if (!range.isCurrent(this.view.stamp)) {
+            range.refreshNow();
         }
         return range;
     }

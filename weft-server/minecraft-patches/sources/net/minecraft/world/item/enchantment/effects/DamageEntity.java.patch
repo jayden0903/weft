@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/item/enchantment/effects/DamageEntity.java
++++ b/net/minecraft/world/item/enchantment/effects/DamageEntity.java
+@@ -25,7 +_,7 @@
+     @Override
+     public void apply(ServerLevel level, int enchantmentLevel, EnchantedItemInUse item, Entity entity, Vec3 origin) {
+         float f = Mth.randomBetween(entity.getRandom(), this.minDamage.calculate(enchantmentLevel), this.maxDamage.calculate(enchantmentLevel));
+-        entity.hurtServer(level, new DamageSource(this.damageType, item.owner()), f);
++        entity.weft$hurt(level, new DamageSource(this.damageType, item.owner()), f);
+     }
+ 
+     @Override

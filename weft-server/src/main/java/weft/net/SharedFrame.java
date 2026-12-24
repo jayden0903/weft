@@ -6,6 +6,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import java.util.Arrays;
+import java.util.Locale;
 import javax.annotation.Nullable;
 import net.minecraft.network.VarInt;
 import net.minecraft.network.protocol.Packet;
@@ -22,6 +23,9 @@ public final class SharedFrame {
     private static final byte[] TOO_LARGE = new byte[0];
 
     private final Packet<?> packet;
+    private final boolean text;
+    @Nullable
+    private final Locale locale; // if there is text
     private volatile Encoded encoded;
 
     private record Encoded(int threshold, byte[] bytes) {
@@ -29,7 +33,14 @@ public final class SharedFrame {
 
     /** @param packet no plugin may have seen it, and nothing in it may change any more */
     SharedFrame(final Packet<?> packet) {
+        this(packet, false, null);
+    }
+
+    /** @param text whether it is for players with this language only */
+    SharedFrame(final Packet<?> packet, final boolean text, @Nullable final Locale locale) {
         this.packet = packet;
+        this.text = text;
+        this.locale = locale;
     }
 
     /** On the event loop. Null if the packet has to take the normal path. */
@@ -38,7 +49,7 @@ public final class SharedFrame {
         final int threshold = pipeline.threshold();
         Encoded encoded = this.encoded;
         if (encoded == null || encoded.threshold != threshold) {
-            encoded = this.encoded = new Encoded(threshold, encode(channel, pipeline, threshold, this.packet));
+            encoded = this.encoded = new Encoded(threshold, this.encode(channel, pipeline, threshold, this.packet));
         }
         return encoded.bytes == TOO_LARGE ? null : encoded.bytes;
     }
@@ -70,11 +81,15 @@ public final class SharedFrame {
     }
 
     /** What the encoder, the compressor and the prepender would make of the packet. */
-    private static byte[] encode(final Channel channel, final StockPipeline pipeline, final int threshold, final Packet<?> packet) throws Exception {
+    private byte[] encode(final Channel channel, final StockPipeline pipeline, final int threshold, final Packet<?> packet) throws Exception {
         final ByteBuf body = channel.alloc().directBuffer();
         ByteBuf payload = body;
         try {
-            pipeline.encoder().weft$encode(packet, body);
+            if (this.text) {
+                pipeline.encoder().weft$encode(packet, body, this.locale);
+            } else {
+                pipeline.encoder().weft$encode(packet, body);
+            }
             if (body.readableBytes() > MAX_BYTES) {
                 return TOO_LARGE;
             }
@@ -101,7 +116,7 @@ public final class SharedFrame {
     void verify(final String check, final Channel channel, final StockPipeline pipeline, final Packet<?> packet) throws Exception {
         final Encoded encoded = this.encoded;
         if (encoded != null) {
-            final byte[] own = encode(channel, pipeline, encoded.threshold, packet);
+            final byte[] own = this.encode(channel, pipeline, encoded.threshold, packet);
             Verify.check(check, Arrays.equals(own, encoded.bytes), () -> packet.type() + " has " + own.length + " bytes, shared " + encoded.bytes.length);
         }
     }

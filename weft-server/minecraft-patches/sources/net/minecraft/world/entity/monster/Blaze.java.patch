@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/monster/Blaze.java
++++ b/net/minecraft/world/entity/monster/Blaze.java
+@@ -206,7 +_,7 @@
+ 
+                     if (this.attackTime <= 0) {
+                         this.attackTime = 20;
+-                        this.blaze.doHurtTarget(getServerLevel(this.blaze), target);
++                        this.blaze.weft$attack(getServerLevel(this.blaze), target);
+                     }
+ 
+                     this.blaze.getMoveControl().setWantedPosition(target.getX(), target.getY(), target.getZ(), 1.0);

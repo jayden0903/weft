@@ -59,6 +59,11 @@ final class LoopQueue extends AbstractQueue<Runnable> {
         return true;
     }
 
+    /** The same for one tape. By any thread: when two do it at once, one of the tasks finds nothing left. */
+    void note(final Tape tape) {
+        this.note(this.reader.cursors[tape.index]);
+    }
+
     private boolean note(final TapeReader.Cursor cursor) {
         final long head = cursor.tape.head();
         if (head != cursor.noted) {

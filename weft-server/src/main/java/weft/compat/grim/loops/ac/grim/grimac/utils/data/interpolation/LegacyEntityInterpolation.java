@@ -1,0 +1,130 @@
+package weft.compat.grim.loops.ac.grim.grimac.utils.data.interpolation;
+
+import weft.Weft;
+import weft.compat.ClassTemplate.Add;
+import weft.compat.ClassTemplate.Replace;
+import weft.compat.grim.Loops;
+import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.vector.positionpath.PositionPath;
+import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.util.Vector3d;
+import weft.compat.grim.loops.ac.grim.grimac.utils.collisions.datatypes.SimpleCollisionBox;
+import weft.compat.grim.loops.ac.grim.grimac.utils.data.ReachInterpolationData;
+import weft.compat.grim.loops.ac.grim.grimac.utils.data.packetentity.PacketEntity;
+
+/**
+ * Keeps an area that the entity cannot have left, see {@link weft.compat.grim.Loops}. All places come from the start and the target of the
+ * last two steps. Ticks move it between these, and a new step starts where the entity may be now, so only a new target can lie outside.
+ */
+public final class LegacyEntityInterpolation implements EntityInterpolation {
+
+    private PacketEntity entity;
+    private ReachInterpolationData oldPacketLocation;
+    private ReachInterpolationData newPacketLocation;
+
+    @Add
+    private double weft$minX;
+    @Add
+    private double weft$maxX;
+    @Add
+    private double weft$minZ;
+    @Add
+    private double weft$maxZ;
+    /** How far the entity reaches out of the area at most. 0: nothing is known about the area. */
+    @Add
+    private double weft$reach;
+    /** Only the last step is left, and it has arrived. */
+    @Add
+    private boolean weft$rests;
+
+    private native void weft$begin(PositionPath path, boolean relative, boolean hasPos, double x, double y, double z, Float xRot, Float yRot, boolean positionSync, int transaction);
+
+    private native void weft$reset(SimpleCollisionBox box);
+
+    private native void weft$tick(boolean tickingReliably);
+
+    @Replace
+    public void begin(final PositionPath path, final boolean relative, final boolean hasPos, final double x, final double y, final double z,
+                      final Float xRot, final Float yRot, final boolean positionSync, final int transaction) {
+        final double reach = this.weft$reach;
+        this.weft$reach = 0.0;
+        this.weft$rests = false;
+        this.weft$begin(path, relative, hasPos, x, y, z, xRot, yRot, positionSync, transaction);
+        if (reach > 0.0) {
+            this.weft$reach = reach;
+            final Vector3d target = this.entity.trackedServerPosition.getPos();
+            this.weft$include(target.x, target.x, target.z, target.z);
+        }
+    }
+
+    @Replace
+    public void reset(final SimpleCollisionBox box) {
+        this.weft$reach = 0.0;
+        this.weft$rests = false;
+        this.weft$reset(box);
+    }
+
+    @Replace
+    public void tick(final boolean tickingReliably) {
+        if (this.weft$rests && Loops.BOXES.on()) {
+            if (Weft.VERIFY) {
+                this.weft$tick(tickingReliably);
+                Loops.checkRest(this.oldPacketLocation == null && this.newPacketLocation.weft$rests(), this.entity);
+            }
+            return;
+        }
+        this.weft$tick(tickingReliably);
+        this.weft$rests = this.oldPacketLocation == null && this.newPacketLocation.weft$rests();
+    }
+
+    /** Whether the entity cannot touch this box, whatever else is asked of it. */
+    @Add
+    public boolean weft$isFar(final SimpleCollisionBox box) {
+        final double x = Math.max(box.minX - this.weft$maxX, this.weft$minX - box.maxX);
+        final double z = Math.max(box.minZ - this.weft$maxZ, this.weft$minZ - box.maxZ);
+        return this.weft$reach > 0.0 && Math.max(x, z) > this.weft$reach;
+    }
+
+    /** The size may be another one from now on. */
+    @Add
+    public void weft$forget() {
+        this.weft$reach = 0.0;
+    }
+
+    /** Makes the area as small as it can be. */
+    @Add
+    public void weft$measure(final double reach) {
+        this.weft$reach = reach;
+        if (reach > 0.0) {
+            this.weft$minX = this.weft$minZ = Double.POSITIVE_INFINITY;
+            this.weft$maxX = this.weft$maxZ = Double.NEGATIVE_INFINITY;
+            this.weft$include(this.newPacketLocation);
+            if (this.oldPacketLocation != null) {
+                this.weft$include(this.oldPacketLocation);
+            }
+        }
+    }
+
+    @Add
+    private void weft$include(final ReachInterpolationData step) {
+        final SimpleCollisionBox start = step.startingLocation;
+        this.weft$include(start.minX, start.maxX, start.minZ, start.maxZ);
+        final SimpleCollisionBox target = step.weft$target();
+        this.weft$include(target.minX, target.maxX, target.minZ, target.maxZ);
+    }
+
+    @Add
+    private void weft$include(final double minX, final double maxX, final double minZ, final double maxZ) {
+        // either may be the smaller one
+        final double x0 = Math.min(minX, maxX);
+        final double x1 = Math.max(minX, maxX);
+        final double z0 = Math.min(minZ, maxZ);
+        final double z1 = Math.max(minZ, maxZ);
+        if (x0 > -Loops.LIMIT && x1 < Loops.LIMIT && z0 > -Loops.LIMIT && z1 < Loops.LIMIT) {
+            this.weft$minX = Math.min(this.weft$minX, x0);
+            this.weft$maxX = Math.max(this.weft$maxX, x1);
+            this.weft$minZ = Math.min(this.weft$minZ, z0);
+            this.weft$maxZ = Math.max(this.weft$maxZ, z1);
+        } else {
+            this.weft$reach = 0.0; // also for what is not a number
+        }
+    }
+}

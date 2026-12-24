@@ -17,3 +17,11 @@
              this.villager = getServerLevel(this.golem)
                  .getNearestEntity(
                      Villager.class,
+@@ -57,6 +_,7 @@
+ 
+     @Override
+     public void tick() {
++        weft.area.Gate.looksAt(this.villager); // Weft - areas - found in an earlier turn, and what the mob is up to can have changed since
+         this.golem.getLookControl().setLookAt(this.villager, 30.0F, 30.0F);
+         this.tick--;
+     }

@@ -22,11 +22,62 @@ import weft.Weft;
  * whatever else is not plain text go to the library's serializer, which also answers {@link #toBuilder()}.
  *
  * <p>The library's writer compares colours by identity: a colour that is the same object as the one before is not
- * written again. So a hex colour that was read must always be a new object, and no result may be remembered.</p>
+ * written again. So a hex colour that was read must always be a new object, and such a result is not remembered. The
+ * others are, for a while: a plugin reads the same lines of a scoreboard for every player, and writes both the old and the
+ * new line again to see whether they are the same.</p>
  */
 public final class LegacyText implements LegacyComponentSerializer {
 
     public static final Switch SWITCH = Switch.of("textlegacy", true);
+    /** Texts that were read a short time ago are not read again. */
+    public static final Switch AGAIN = Switch.of("textlegacy.again", true);
+
+    /** A text that was read, what it became, and what that is as text. */
+    private static final class Known {
+        final String input;
+        final char mark;
+        final TextComponent text;
+        /** With one mark and with the other, once somebody has asked. */
+        String section;
+        String ampersand;
+
+        Known(final String input, final char mark, final TextComponent text) {
+            this.input = input;
+            this.mark = mark;
+            this.text = text;
+        }
+    }
+
+    private static final int PLACES = 8192;
+    private static final int LONGEST = 256;
+    /** By the text, and by {@link #place(TextComponent)}. A new one takes the place of an old one. Any thread may do so: a lost one is made again. */
+    private static final Known[] BY_INPUT = new Known[PLACES];
+    private static final Known[] BY_TEXT = new Known[PLACES];
+
+    private static int place(final int hash) {
+        return (hash ^ hash >>> 13 ^ hash >>> 26) & PLACES - 1;
+    }
+
+    /** Texts keep their hash, so this costs little. */
+    private static int place(final TextComponent text) {
+        final List<Component> children = text.children();
+        int hash = text.content().hashCode();
+        for (int i = 0, count = children.size(); i < count; ++i) {
+            hash = hash * 31 + (children.get(i) instanceof final TextComponent child ? child.content().hashCode() : 0);
+        }
+        return place(hash);
+    }
+
+    /** Whether there is a code for a colour that has no name. */
+    private static boolean hasHex(final String input, final char mark) {
+        for (int at = input.indexOf(mark); at >= 0 && at + 1 < input.length(); at = input.indexOf(mark, at + 1)) {
+            final char code = input.charAt(at + 1);
+            if (code == '#' || code == 'x' || code == 'X') {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static final String COLOUR_CODES = "0123456789abcdef";
     private static final String FORMAT_CODES = "klmnor";
@@ -69,8 +120,22 @@ public final class LegacyText implements LegacyComponentSerializer {
     @Override
     public TextComponent deserialize(final String input) {
         if (SWITCH.on() && input != null) {
-            final TextComponent text = read(input, this.mark);
+            final boolean keeps = input.length() <= LONGEST && AGAIN.on();
+            final int place = keeps ? place(input.hashCode()) : 0;
+            final Known known = keeps ? BY_INPUT[place] : null;
+            final boolean again = known != null && known.mark == this.mark && known.input.equals(input);
+            final TextComponent text = again ? known.text : read(input, this.mark);
             if (text != null) {
+                if (again) {
+                    final int textPlace = place(text);
+                    if (BY_TEXT[textPlace] != known) {
+                        BY_TEXT[textPlace] = known;
+                    }
+                } else if (keeps && !hasHex(input, this.mark)) {
+                    final Known now = new Known(input, this.mark, text);
+                    BY_INPUT[place] = now;
+                    BY_TEXT[place(text)] = now;
+                }
                 if (Weft.VERIFY) {
                     final TextComponent expected = this.paper.deserialize(input);
                     Verify.check("textlegacy.read", SameText.same(expected, text) && this.paper.serialize(expected).equals(this.paper.serialize(text)),
@@ -85,9 +150,19 @@ public final class LegacyText implements LegacyComponentSerializer {
     @Override
     public String serialize(final Component component) {
         if (SWITCH.on() && component != null) {
-            final Writer writer = new Writer(this.mark);
-            if (writer.write(component, 0)) {
-                final String text = writer.out.toString();
+            final Known found = component.getClass() == PLAIN && AGAIN.on() ? BY_TEXT[place((TextComponent) component)] : null;
+            final Known known = found != null && found.text == component ? found : null;
+            final String before = known == null ? null : this.mark == LegacyComponentSerializer.SECTION_CHAR ? known.section : known.ampersand;
+            final Writer writer = before == null ? new Writer(this.mark) : null;
+            if (before != null || writer.write(component, 0)) {
+                final String text = before != null ? before : writer.out.toString();
+                if (known != null && before == null) {
+                    if (this.mark == LegacyComponentSerializer.SECTION_CHAR) {
+                        known.section = text;
+                    } else {
+                        known.ampersand = text;
+                    }
+                }
                 if (Weft.VERIFY) {
                     final String expected = this.paper.serialize(component);
                     Verify.check("textlegacy.write", expected.equals(text), () -> component + ": " + expected + " but " + text);

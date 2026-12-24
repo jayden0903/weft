@@ -49,6 +49,16 @@
          @Override
          public boolean canUse() {
              return this.enderman.getCarriedBlock() != null
+@@ -546,7 +_,8 @@
+             this.enderman = enderman;
+             this.isAngerInducing = (entity, level) -> (enderman.isBeingStaredBy((Player)entity) || enderman.isAngryAt(entity, level))
+                 && !enderman.hasIndirectPassenger(entity);
+-            this.startAggroTargetConditions = TargetingConditions.forCombat().range(this.getFollowDistance()).selector(this.isAngerInducing);
++            this.startAggroTargetConditions = TargetingConditions.forCombat().range(this.getFollowDistance()).selector(this.isAngerInducing)
++                .weft$pureUnless(com.destroystokyo.paper.event.entity.EndermanAttackPlayerEvent.getHandlerList()); // Weft - target range first
+         }
+ 
+         @Override
 @@ -630,6 +_,14 @@
          public EndermanTakeBlockGoal(EnderMan enderman) {
              this.enderman = enderman;

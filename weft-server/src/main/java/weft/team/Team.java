@@ -16,12 +16,16 @@ import java.util.concurrent.locks.LockSupport;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.entity.EntityTickList;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
+import weft.Picture;
 import weft.Switch;
+import weft.Weft;
 import weft.area.Area;
 import weft.area.Areas;
 import weft.area.Cause;
@@ -29,9 +33,14 @@ import weft.area.Crew;
 import weft.area.Here;
 import weft.area.Watcher;
 import weft.area.Work;
+import weft.lane.Held;
 import weft.lane.Lane;
 import weft.lane.PluginChannels;
+import weft.net.ChunkSends;
 import weft.net.Tape;
+import weft.net.TapeStrip;
+import weft.net.TapeStrips;
+import weft.net.TrackerPass;
 import weft.state.AreaState;
 import weft.state.Shared;
 import weft.state.TurnState;
@@ -48,7 +57,12 @@ import weft.turn.Turns;
  * <p><b>The write right.</b> There is one for each area. A turn takes it before it writes something that is not an entity: blocks, lists, scheduled ticks. It has it until
  * it is over. A turn that stands never has it, so whoever has it goes on.</p>
  *
- * <p><b>Calls.</b> While a listener runs, nobody else does: {@link #stop} waits until every member is between two turns or stands at a call itself.</p>
+ * <p><b>Calls.</b> While a listener runs, nobody else does: {@link #stop} waits until every member is between two turns or stands at a call itself. Turns of which it is known before that they call are
+ * {@link LoudTurns loud}: only the main thread takes them, so nobody has to wait for it in the middle of a turn, and plugins hear them in the order of the list.</p>
+ *
+ * <p><b>The box rule.</b> With {@code weft.lane.box} the others go on while listeners run in a turn of the main thread, as long as these only touch what the turn may touch itself: by the plan nobody
+ * else has it then, and it is held like everything that a turn writes. The first gate that asks for anything else (another entity, a block, a list, something that nobody can follow) stops everybody, until
+ * the listeners are done.</p>
  *
  * <ul>
  * <li>{@code -Dweft.team=true}, together with {@code weft.areas} and with at least one {@code weft.threads}. Off is Paper's loop</li>
@@ -73,15 +87,29 @@ public final class Team implements Watcher {
     static final boolean IDS = ENABLED && Boolean.getBoolean("weft.team.ids");
     @Nullable
     private static final String WRITE_KNOWN = System.getProperty("weft.team.writeKnown");
-    private static final int LOG = Integer.getInteger("weft.team.log", 0);
+    static final int LOG = Integer.getInteger("weft.team.log", 0);
     /** Measures every turn and works out how fast several threads could be. Only for one thread. */
     private static final boolean SIMULATE = Boolean.getBoolean("weft.team.simulate");
     private static final int[] SIMULATED = {1, 2, 4, 6, 8, 16};
+    /** Only to look at the price: with one thread every other eight ticks are run as a team of one. */
+    private static final boolean ONE = Boolean.getBoolean("weft.team.one");
+    /** {@code file,first,last}: writes the turns of these passes of entities into a file. */
+    private static final String[] DUMP = System.getProperty("weft.team.dump", "").split(",");
+    private static final int DUMP_FROM = DUMP.length == 3 ? Integer.parseInt(DUMP[1]) : Integer.MAX_VALUE;
+    private static final int DUMP_TO = DUMP.length == 3 ? Integer.parseInt(DUMP[2]) : 0;
+    private static final boolean TIME_TURNS = SIMULATE || DUMP.length == 3;
     /** Fewer entities are not worth it. */
     private static final int LEAST = Integer.getInteger("weft.team.least", 64);
+    /** Tests want a team whether it is worth it or not. */
+    private static final boolean ALL_THREADS = LEAST <= 1 || ALWAYS || CHECK || Weft.VERIFY || WRITE_KNOWN != null;
 
+    /** What the turns send goes out when all of them are over, in the order of the list. Off: each thread sends at once. */
+    private static final Switch SENDS_LATER = Switch.of("team.strips", true);
     private static final int STRIP = 32;
     private static final int BATCH = 8;
+    /** So many turns at most are taken over from another thread at once. */
+    private static final int HELP = Integer.getInteger("weft.team.help", 4);
+    private static final boolean SHARES = !"false".equals(System.getProperty("weft.team.shares"));
     private static final int IDS_OF_A_TURN = 32;
     private static final int TICKS_OF_A_TURN = 256;
     /** More fences than one in so many turns, and one thread is faster. */
@@ -113,19 +141,29 @@ public final class Team implements Watcher {
     private static final int FINISHED = 10 * LINE;
     private static final int RING_HEAD = 11 * LINE;
     private static final int RING_TAIL = 12 * LINE;
-    private static final int LEADERS = 13 * LINE;  // for each member
+    private static final int LEADERS = 13 * LINE;  // for each member, or what is left of its share
     private static final VarHandle INTS = Plan.INTS;
+    private static final VarHandle LONGS = MethodHandles.arrayElementVarHandle(long[].class);
 
     private static final Team TEAM = new Team();
     private static boolean running;
     private static int passes;
 
     // ---- the pass. Written by the main thread before it is published
-    private final Plan plan = new Plan();
+    private final PlayerPlan playerPlan = new PlayerPlan();
+    private final CardPlan entityPlan = new CardPlan();
+    private Plan plan = this.entityPlan;
+    /** Those of the entities, or null while the players have the second half of their turns. */
+    @Nullable
+    private Cards cards;
+    private Member[] members = {};
+    /** The threads take the turns as {@link Plan#run} says. */
+    private boolean shares;
     private Area area;
     private ServerLevel level;
     private AreaState areaState;
     private Round round;
+    private boolean sendsLater;
     private int size;
     private int count;
     private long seed;
@@ -136,8 +174,28 @@ public final class Team implements Watcher {
     private int[] ring = {};
     /** So many fences are behind us. */
     private volatile int segment;
+    /** So long a member spins while the main thread has stopped it, as it does without a turn. A nap costs more than most listeners take. */
+    private static final long REST_NANOS = 1_000_000L;
+    /** A line for each pass: only to look at. */
+    private static final boolean PASSES = Boolean.getBoolean("weft.team.log.passes");
+    private final long[] passBefore = new long[9];
+
     /** Nobody but the main thread runs, and it may write everything. Written by the main thread only. */
     private volatile boolean stopped;
+    /** The others stand still until the turn of the main thread is over, not only until its listeners are done. Main thread. */
+    private boolean untilEnd;
+    /** How often listeners are done, written by the main thread before the others go on. Each member has a MainEpoch of its own, and what it has seen may be different now. */
+    private volatile int heard;
+    /** The next turn of the main thread wants them to stand still as well. Main thread. */
+    private boolean stays;
+    /**
+     * The main thread runs listeners in the turn of this one, its own or that of a member that stands at a call, and the others go on until these ask for something else than what this turn may touch.
+     * Written by the main thread, under the lock of {@link #standing}.
+     */
+    @Nullable
+    private Member listening;
+    /** When listeners were done the last time. */
+    private volatile long listenedAt;
     @Nullable
     private volatile Throwable failure;
     /** Who may write what is not an entity. */
@@ -160,18 +218,87 @@ public final class Team implements Watcher {
     private int logged;
     private static final int SUMS = 6;
     private static final int MOST_COUNTED = 16;
+    /** Every 8 ticks another number of threads, to compare them in the same server at the same time. A letter behind the number: w without {@link Warming}, p without {@link Ahead}, b with batches of the same size to the end. */
+    private static final String[] ROTATE = System.getProperty("weft.team.rotate", "").isEmpty() ? null : System.getProperty("weft.team.rotate").split(",");
+    private static final boolean WARM = !"false".equals(System.getProperty("weft.team.warm"));
+    private static final boolean GUIDED = !"false".equals(System.getProperty("weft.team.guided"));
+    private static final boolean AHEAD = !"false".equals(System.getProperty("weft.team.ahead"));
+    private final Warming warming = new Warming();
+
+    private static int variant() {
+        return (net.minecraft.server.MinecraftServer.currentTick >> 3) % ROTATE.length;
+    }
+
+    static int rotated() {
+        return ROTATE == null ? 0 : Math.min(Crew.parallelism(), Integer.parseInt(ROTATE[variant()].replaceAll("[a-z]", "")));
+    }
+
+    private static boolean isTried(final char letter) {
+        return ROTATE != null && ROTATE[variant()].indexOf(letter) >= 0;
+    }
+
+    /** Where the passes with so many threads are counted. */
+    private static int counted(final int threads) {
+        return ROTATE == null ? Math.min(threads, MOST_COUNTED) : variant();
+    }
+
+    /** The clock of each pass, for the median. */
+    private final it.unimi.dsi.fastutil.ints.IntArrayList[][] clocksOf = new it.unimi.dsi.fastutil.ints.IntArrayList[2][MOST_COUNTED + 1];
+
+    private void countClock(final int kind, final int at, final long nanos) {
+        if (LOG == 0) {
+            return; // nobody asks for them
+        }
+        if (this.clocksOf[kind][at] == null) {
+            this.clocksOf[kind][at] = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        }
+        this.clocksOf[kind][at].add((int)nanos);
+    }
+
+    private String medians(final int kind, final int at) {
+        final int[] clocks = this.clocksOf[kind][at] == null ? new int[] {0} : this.clocksOf[kind][at].toIntArray();
+        this.clocksOf[kind][at] = null;
+        Arrays.sort(clocks);
+        return String.format(Locale.ROOT, ", clock median %.1f quartile %.1f us", clocks[clocks.length / 2] / 1e3, clocks[clocks.length / 4] / 1e3);
+    }
     /** For each kind of round and number of threads: passes, turns, time on the clock and over all threads the plan, the turns, idle. */
     private final long[][][] sumsOf = new long[2][MOST_COUNTED + 1][SUMS];
     private final long[] sumsBefore = new long[SUMS];
     private int[] turnNanos = {};
+    private long[] turnStart = {};
+    private byte[] turnMember = {};
+    private final long[][][] countsOf = new long[2][MOST_COUNTED + 1][CoreCounts.PHASES * CoreCounts.NUMBERS];
+    private static final CoreCounts PLAIN = new CoreCounts();
     private final long[] simulated = new long[SIMULATED.length];
     private long passNanos;
     private long fencesSeen;
-    private int windowPasses;
-    private long windowTurns;
-    private long windowContacts;
+    private final int[] windowPasses = new int[2]; // of the entities and of the players
+    private final long[] windowTurns = new long[2];
+    private final long[] windowContacts = new long[2];
+    /** Of the entities and of the players. */
+    private final LoudTurns.Share[] loudShare = {new LoudTurns.Share(), new LoudTurns.Share()};
+    // since the last report
+    private long loudTurns;
+    private long loudNanos;
+    private long aloneTurns;
+    private long aloneNanos;
+    private long loudWaits;
+    private long loudWaitNanos;
+    private long loudListeners;
+    private long wideListeners;
+    private int listened;
+    private long stops;
+    private long stopNanos;
+    private long stoppedNanos;
+    private long stoppedAt;
+    private long contactsBefore;
 
     private Team() {
+    }
+
+    /** Whether several threads run the turns of these right now. */
+    static boolean isRunning(final Cards cards) {
+        return running && TEAM.cards == cards;
     }
 
     static int passes() {
@@ -183,6 +310,11 @@ public final class Team implements Watcher {
     /** Whether several threads run the turns of a level right now. */
     public static boolean isRunning() {
         return ENABLED && running;
+    }
+
+    /** Whether the {@link Crew} is there for the parts of a tick. */
+    public static boolean isUsed() {
+        return ENABLED && SWITCH.on() && !ALONE && !running;
     }
 
     /** Whether the server has to start the {@link Crew}. */
@@ -202,7 +334,11 @@ public final class Team implements Watcher {
             return (long)passes * 2L + 2L << 32;
         }
         final Entity turn = Here.now().turn.entity;
-        return (long)passes * 2L + 1L << 32 | (turn == null ? Integer.MAX_VALUE : turn.weft$turnPlace);
+        return (long)passes * 2L + 1L << 32 | placeOfTurn(turn);
+    }
+
+    private static int placeOfTurn(@Nullable final Entity turn) {
+        return turn == null ? Integer.MAX_VALUE : TEAM.cards != null ? turn.weft$cardPlace : turn.weft$turnPlace;
     }
 
     /** The id for an entity that is made in a turn, or 0 if it gets the next one. */
@@ -260,7 +396,7 @@ public final class Team implements Watcher {
     public static void pathsChange(final BlockPos pos) {
         final Entity turn = Here.now().turn.entity;
         synchronized (TEAM.pathChanges) {
-            TEAM.pathChanges.add(new PathChange(turn == null ? Integer.MAX_VALUE : turn.weft$turnPlace, pos.immutable()));
+            TEAM.pathChanges.add(new PathChange(placeOfTurn(turn), pos.immutable()));
         }
     }
 
@@ -272,43 +408,114 @@ public final class Team implements Watcher {
      * @return false if nobody ran, and the caller has to
      */
     public static boolean run(final Here here, final Area area) {
-        if (!isWorthwhile()) {
-            return false;
+        if (isWorthwhile()) {
+            final IteratorSafeOrderedReferenceSet<Entity> list = area.entities().weft$entities();
+            final int threads = threadsFor(area);
+            if (list.weft$end() >= LEAST && threads > 1 || ALONE || ONE) {
+                if (run(here, area, new Round.Entities(area, list), threads)) {
+                    return true;
+                }
+            } else {
+                ++passes;
+            }
         }
-        final IteratorSafeOrderedReferenceSet<Entity> list = area.entities().weft$entities();
-        if (list.weft$end() < LEAST && !ALONE) {
-            ++passes;
-            return false;
+        TEAM.ahead.drop();
+        if (area.entities().weft$cards != null) {
+            area.entities().weft$cards.forget();
         }
-        return run(here, area, new Round.Entities(area, list));
+        if (woken) { // somebody has left since, and now they are too few
+            woken = false;
+            TEAM.warming.end();
+            Crew.release();
+        }
+        return false;
     }
 
     /** Whether there is enough in the area for a team, if it is dear enough. */
     public static boolean isFor(final Area area) {
-        return isWorthwhile() && area.teamRestsUntil - passes <= 0 && (ALONE || area.entities().weft$entities().weft$end() >= LEAST || area.connections.size() >= PlayerTurns.LEAST);
+        return isWorthwhile() && area.teamRestsUntil - passes <= 0 && (ALONE || area.entities().weft$entities().weft$end() >= LEAST || area.players().size() >= PlayerTurns.LEAST);
     }
 
-    /** The entities have their turns soon: wakes the threads, which takes longer than a thread needs for its first turns. */
-    public static void soon(final Area area) {
-        if (isWorthwhile() && !ALONE && area.entities().weft$entities().weft$end() >= LEAST && area.teamRestsUntil - passes <= 0) {
-            Crew.hold();
+    /**
+     * The same, but also where its turns have to run on one thread: the others still do what is around the turns, the tracker and the chunks for players.
+     */
+    public static boolean isLarge(final Area area) {
+        return isWorthwhile() && (ALONE || area.entities().weft$entities().weft$end() >= LEAST || area.players().size() >= PlayerTurns.LEAST);
+    }
+
+    /**
+     * Before the chunks have their tick: from here on hardly anybody moves until the turns begin. So one thread makes the plan, and when the others are done with the tracker they read the entities
+     * that they are going to have.
+     */
+    public static void planAhead(final Area area) {
+        if (AHEAD && isWorthwhile() && !ALONE && !isTried('p') && !area.level.players().isEmpty() && area.entities().weft$entities().weft$end() >= LEAST && area.teamRestsUntil - passes <= 0) {
+            final int threads = threadsFor(area);
+            if (threads > 1) {
+                TEAM.learnKnown();
+                TEAM.ahead.begin(Cards.of(area.entities()), threads, TEAM.loudShare[0].part(threads));
+                wake(area, threads);
+            }
         }
     }
 
-    static boolean run(final Here here, final Area area, final Round round) {
-        if (area.teamRestsUntil - passes > 0) {
+    /** Before an entity with a card is written outside of a pass. */
+    static void beforeWrite() {
+        if (!running) {
+            TEAM.ahead.beforeWrite();
+        }
+    }
+
+    /** Threads are held for a pass that is about to begin. */
+    private static boolean woken;
+
+    /** The entities have their turns soon: wakes the threads, which takes longer than a thread needs for its first turns. */
+    public static void soon(final Area area) {
+        if (isWorthwhile() && !ALONE && area.entities().weft$entities().weft$end() >= LEAST && area.teamRestsUntil - passes <= 0 && !(woken && Crew.isHolding())) {
+            final int threads = threadsFor(area);
+            if (threads > 1) {
+                wake(area, threads);
+            }
+        }
+    }
+
+    private static void wake(final Area area, final int threads) {
+        woken = true;
+        if (WARM && !isTried('w') && area.entities().weft$cards != null) {
+            TEAM.warming.begin(area.entities().weft$cards, threads);
+            Crew.hold(threads - 1, TEAM.warming);
+        } else {
+            Crew.hold(threads - 1);
+        }
+    }
+
+    /** One if the turns of this level are over sooner without a team. */
+    private static int threadsFor(final Area area) {
+        return ROTATE != null ? rotated() : ALL_THREADS ? Crew.teamSize() : area.entities().weft$worth.threads(Crew.teamSize(), area.crowded && !area.comparesEach());
+    }
+
+    static boolean run(final Here here, final Area area, final Round round, final int threads) {
+        if ((round.isOfPlayers() ? area.playersRestUntil : area.teamRestsUntil) - passes > 0) {
             ++passes;
             return false;
         }
         if (round.size() == 0) {
             return true;
         }
-        TEAM.pass(here, area, round);
+        TEAM.pass(here, area, round, ALONE ? 1 : threads);
         return true;
     }
 
     public static boolean isWorthwhile() {
-        return ENABLED && SWITCH.on() && (ALONE || Crew.parallelism() != 1) && !running;
+        return ENABLED && SWITCH.on() && (ALONE || Crew.parallelism() != 1 || ONE && (net.minecraft.server.MinecraftServer.currentTick & 8) == 0) && !running;
+    }
+
+    /**
+     * Whether the team has turns for one more thread at this moment: whoever wants to give the threads something else asks before, so that the turns do not wait for it. Main thread.
+     *
+     * <p>Prepared: always false, because the team takes all threads that it can use for the whole pass.</p>
+     */
+    public static boolean wantsHelpers() {
+        return false;
     }
 
     static boolean isRunningPlayers() {
@@ -328,23 +535,30 @@ public final class Team implements Watcher {
         if (here.ofAreaThread) {
             Lane.call(here, task);
         } else {
-            TEAM.beforeListeners(here);
+            TEAM.rest(here);
             task.run();
         }
     }
 
-    private void pass(final Here here, final Area area, final Round round) {
-        final IteratorSafeOrderedReferenceSet<Entity> list = area.entities().weft$entities();
-        final int listEnd = list.weft$end();
-        final long start = System.nanoTime();
+    /** Before the first plan, also one that is made ahead: a kind that comes first never gets what is known about it, and a thread that plans meanwhile meets interests without a list. Main thread. */
+    private void learnKnown() {
         if (!this.begun) {
             this.begun = true;
             Kind.learnKnown();
         }
+    }
+
+    private void pass(final Here here, final Area area, final Round round, final int threads) {
+        final IteratorSafeOrderedReferenceSet<Entity> list = area.entities().weft$entities();
+        final int listEnd = list.weft$end();
+        final long start = System.nanoTime();
+        final long prepares = Picture.start();
+        this.step(-1);
+        this.learnKnown();
         this.area = area;
         this.level = area.level;
         this.round = round;
-        this.count = ALONE ? 1 : Crew.parallelism();
+        this.count = threads;
         this.size = round.size();
         this.prepare();
         final boolean alone = !Shared.isShared();
@@ -366,30 +580,42 @@ public final class Team implements Watcher {
         this.seed = area.ownsLists() ? round.seed(area) : area.level.random.nextLong();
         final boolean ownRandom = Turns.haveOwnRandom();
         Turns.useOwnRandom(true);
+        this.sendsLater = SENDS_LATER.on() && TapeStrips.open(area.level, this.count, this.size);
         running = true;
         try {
+            Picture.end(Picture.Piece.PREPARE, round.isOfPlayers() ? 1 : 0, prepares);
             if (this.count > 1) {
                 Crew.publish(work, this.count - 1);
             }
+            this.step(0);
             ((Pass)work).take();
         } finally {
+            this.step(5);
             ((Pass)work).closed = true;
+            final long last = Picture.start();
             while (((Pass)work).inside.get() != 0) {
                 Lane.between(here); // after a failure somebody can still wait for a call
                 Thread.onSpinWait();
             }
+            final long finishes = Picture.next(Picture.Piece.LAST, 3, last);
+            this.step(6);
             if (this.count > 1) {
                 Crew.withdraw();
-                if (!area.ownsLists()) { // else they stay awake until the last area is done
+                if (!area.ownsLists() || !weft.area.AreaRun.isShared()) { // else they stay awake until the last area is done
                     Crew.release();
                 }
             }
+            this.warming.end();
+            woken = false;
             this.go();
             running = false;
             Turns.useOwnRandom(ownRandom);
             Areas.askInPass(false);
             area.team = null;
             area.watch = watch;
+            if (this.cards != null) {
+                this.cards.endPass(); // before the list closes its gaps
+            }
             // new ones are behind the last place, in the order in which they came. The order of the list is that of the turns that made them
             list.weft$sortFrom(listEnd, (first, second) -> Long.compare(first.weft$order, second.weft$order));
             area.numberFrom(listEnd);
@@ -399,20 +625,60 @@ public final class Team implements Watcher {
                 Shared.end();
             }
             this.tellCaches();
+            if (this.sendsLater) {
+                TapeStrips.close(); // code of plugins that looks at packets runs in here, so the team is over and its lists are in order
+            }
             PluginChannels.sendAll();
             this.end(System.nanoTime() - start);
+            this.step(7);
+            Picture.end(Picture.Piece.FINISH, round.isOfPlayers() ? 1 : 0, finishes);
         }
         final Throwable failure = this.failure;
         if (failure != null) {
             this.failure = null;
             this.plan.forget();
+            if (this.cards != null) {
+                this.cards.forget();
+            }
             this.ring = new int[0];
+        }
+        // the level can be gone before the next pass
+        this.area = null;
+        this.level = null;
+        this.areaState = null;
+        this.round = null;
+        this.cards = null;
+        if (failure != null) {
             throw Team.<RuntimeException>unchecked(failure);
         }
     }
 
     private void prepare() {
-        this.plan.prepare(this.size, this.count, this.round.isOfPlayers());
+        if (this.members.length < this.count) {
+            final Member[] more = Arrays.copyOf(this.members, this.count);
+            for (int i = this.members.length; i < this.count; ++i) {
+                more[i] = new Member(i);
+            }
+            this.members = more;
+        }
+        if (this.round.isOfPlayers()) {
+            this.plan = this.playerPlan;
+            this.cards = null;
+            this.planned = false;
+            this.playerPlan.prepare(this.round, this.size, this.count, this.loudShare[1].part(this.count));
+        } else {
+            final long start = System.nanoTime();
+            this.plan = this.entityPlan;
+            this.cards = Cards.of(this.area.entities());
+            this.planned = this.ahead.take(this.cards, this.count);
+            if (!this.planned) {
+                this.entityPlan.prepare(this.cards, this.size, this.count, this.loudShare[0].part(this.count));
+            }
+            if (CHECK || Weft.VERIFY) {
+                this.checkCards();
+            }
+            this.cardNanos += System.nanoTime() - start;
+        }
         final int numbers = LEADERS + this.count * LINE;
         if (this.shared.length < numbers) {
             this.shared = new int[numbers];
@@ -422,19 +688,107 @@ public final class Team implements Watcher {
             }
         }
         if (this.ring.length < this.size) {
-            this.ring = new int[this.plan.entities.length];
+            this.ring = new int[this.plan.waits.length];
             Arrays.fill(this.ring, -1);
         }
+        if (this.planned) {
+            this.divide();
+        }
+        if (PASSES) {
+            System.arraycopy(new long[] {this.loudTurns, this.loudListeners, this.wideListeners, this.stops, this.stopNanos, this.stoppedNanos, this.aloneNanos, this.served, this.servedBeside}, 0, this.passBefore, 0, 9);
+        }
         this.segment = 0;
-        this.stopped = false;
+        this.stopped = this.untilEnd = this.stays = false;
+        this.listening = null;
+        this.loudNow = this.servedNow = 0L;
         this.changed = 0;
-        for (final Member member : this.plan.members) {
+        for (final Member member : this.members) {
+            member.reset();
             member.seenChanges = 0;
         }
         if (IDS) {
             this.firstId = Entity.weft$ids(0);
         }
         this.firstScheduled = this.area.subTicks(0L);
+        if (TIME_TURNS) {
+            this.turnNanos = new int[this.size];
+            this.turnStart = new long[this.size];
+            this.turnMember = new byte[this.size];
+        }
+    }
+
+    private long cardNanos;
+    /** What the main thread does in a pass of entities, one after the other: up to the publication, first step, second step, waits for the others there, third step, turns with idle time, waits
+     * for the others, everything after. Per number of threads. */
+    private static final int STEPS = 8;
+    private static final String[] STEP_NAMES = {"start", "enter", "use", "wait", "link", "turns", "wait", "end"};
+    private final long[][] stepsOf = new long[MOST_COUNTED + 1][STEPS];
+    private long stepAt;
+
+    /** Main thread. This step is over. */
+    private void step(final int step) {
+        if (LOG != 0) {
+            final long now = System.nanoTime();
+            if (step >= 0 && this.cards != null) {
+                this.stepsOf[counted(this.count)][step] += now - this.stepAt;
+            }
+            this.stepAt = now;
+        }
+    }
+
+    /** The time of all turns of the members so far. */
+    private long workBefore;
+
+    private void checkCards() {
+        for (int i = 0; i < this.size; ++i) {
+            final Entity entity = this.round.at(i);
+            if (entity != this.cards.entities[i]) {
+                throw new IllegalStateException("The cards have " + this.cards.entities[i] + " at " + i + ", the list has " + entity);
+            }
+            final String wrong = entity == null ? null : this.cards.compare(i);
+            if (Weft.VERIFY) {
+                weft.Verify.check("teamcards", wrong == null, () -> wrong + " of " + entity);
+            }
+            if (wrong != null) {
+                synchronized (this.holes) {
+                    this.holes.merge("the card of " + this.cards.kinds[i].name() + " has the wrong " + wrong, 1, Integer::sum);
+                }
+                this.cards.write(entity, i);
+            }
+        }
+    }
+
+    private int dumped;
+
+    private void dump(final long nanos) {
+        if (this.dumped++ > DUMP_TO - DUMP_FROM) {
+            return;
+        }
+        final StringBuilder out = new StringBuilder(this.size * 100);
+        final long start = System.nanoTime() - nanos;
+        out.append("P ").append(net.minecraft.server.MinecraftServer.currentTick).append(' ').append(this.size).append(' ').append(this.count).append(' ').append(nanos).append('\n');
+        for (int i = 0; i < this.size; ++i) {
+            final Entity entity = this.plan.entities[i];
+            if (entity == null) {
+                out.append("0\n");
+                continue;
+            }
+            final AABB box = entity.getBoundingBox();
+            final Vec3 way = entity.getDeltaMovement();
+            out.append(entity.getId()).append(' ').append(this.plan.kinds[i].name()).append(' ').append(this.plan.stateOf(i)).append(' ').append(this.plan.resource[i]).append(' ')
+                .append(this.plan.waitsBefore == null ? 0 : this.plan.waitsBefore[i]).append(' ').append(this.turnNanos[i]).append(' ').append(this.turnMember[i]).append(' ').append(this.turnStart[i] - start).append(' ');
+            for (final double number : new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, way.x, way.y, way.z}) {
+                out.append(Math.round(number * 1000.0) / 1000.0).append(' ');
+            }
+            out.append(entity.activatedTick - net.minecraft.server.MinecraftServer.currentTick).append(' ');
+            this.plan.describeUses(i, out);
+            out.append('\n');
+        }
+        try {
+            java.nio.file.Files.writeString(java.nio.file.Path.of(DUMP[0]), out, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (final java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     private AreaState stateOf(final ServerLevel level) {
@@ -462,6 +816,16 @@ public final class Team implements Watcher {
         }
     }
 
+    private void logPass(final long nanos, final long work) {
+        final long[] now = {this.loudTurns, this.loudListeners, this.wideListeners, this.stops, this.stopNanos, this.stoppedNanos, this.aloneNanos, this.served, this.servedBeside};
+        final StringBuilder line = new StringBuilder("[weft-pass]");
+        for (int i = 0; i < 7; ++i) {
+            line.append(' ').append(now[i] - this.passBefore[i]);
+        }
+        LOGGER.info("{} {} {} {} {} {} {} {} {} {}", line, this.round.isOfPlayers() ? 1 : 0, this.plan.loud.on, this.plan.loud.box, this.size, nanos, this.loudNow, work, now[7] - this.passBefore[7],
+            now[8] - this.passBefore[8]);
+    }
+
     private void end(final long nanos) {
         this.passNanos += nanos;
         this.fencesSeen += this.plan.fenceCount;
@@ -474,9 +838,15 @@ public final class Team implements Watcher {
                 this.simulated[i] += this.plan.simulate(SIMULATED[i], this.turnNanos);
             }
         }
+        if (DUMP_FROM <= passes && !this.round.isOfPlayers()) {
+            this.dump(nanos);
+        }
+        this.round.over(this.plan, this.count, nanos);
         this.plan.release();
+        final int kind = this.round.isOfPlayers() ? 1 : 0;
         long contacts = 0L;
-        for (final Member member : this.plan.members) {
+        long work = 0L;
+        for (final Member member : this.members) {
             for (final Member.Learned learned : member.learned) {
                 if (learned.type() == null) {
                     learned.kind().learnLinks(learned.state());
@@ -486,7 +856,25 @@ public final class Team implements Watcher {
             }
             member.learned.clear();
             contacts += member.contacts;
+            work += member.runNanos;
         }
+        if (!this.round.isOfPlayers()) {
+            final Worth worth = this.area.entities().weft$worth;
+            worth.took(work - this.workBefore);
+            if (!this.area.crowded || this.area.comparesEach()) {
+                worth.compare(nanos, true, Crew.teamSize());
+            }
+        }
+        if (PASSES) {
+            this.logPass(nanos, work - this.workBefore);
+        }
+        this.loudNanos += this.loudNow;
+        final long own = this.loudNow + this.servedNow; // who stands at a call counts it as his work too
+        this.loudShare[kind].took(own, Math.max(0L, work - this.workBefore - own));
+        if (kind == 0 && ++this.listened % WINDOW == 0) { // not after the players: a helper may be making the plan of the entities then
+            Kind.listen();
+        }
+        this.workBefore = work;
         ++this.logged;
         if (LOG != 0 || weft.Weft.TIMINGS) {
             this.countPass(nanos);
@@ -504,6 +892,52 @@ public final class Team implements Watcher {
         }
     }
 
+    /** This area gets no team in this tick. Any thread that runs areas. */
+    public static void alone(final Area area, final java.util.function.Consumer<Entity> turn) {
+        if (area.entities().weft$cards != null) {
+            area.entities().weft$cards.forget(); // nobody writes them now
+        }
+        final long start = System.nanoTime();
+        weft.turn.Turns.forEach(area.level, area.entities(), turn);
+        area.entities().weft$worth.took(System.nanoTime() - start);
+    }
+
+    /** The main thread runs the list without a team, or has done so: only counted. */
+    public static void plain(final Area area, final long start) {
+        if (!ENABLED) {
+            return;
+        }
+        if (start == 0L) {
+            PLAIN.start();
+            return;
+        }
+        final long took = System.nanoTime() - start;
+        area.entities().weft$worth.took(took);
+        if (!area.crowded || area.comparesEach()) {
+            area.entities().weft$worth.compare(took, false, Crew.teamSize());
+        }
+        if (LOG == 0 || area.entities().weft$entities().weft$end() < LEAST) {
+            return;
+        }
+        final long[] into = TEAM.sumsOf[0][counted(0)];
+        final long nanos = System.nanoTime() - start;
+        ++into[0];
+        into[1] += area.entities().weft$entities().weft$end();
+        into[2] += nanos;
+        into[4] += nanos;
+        PLAIN.end(CoreCounts.TURNS);
+        TEAM.countCores(0, counted(0), PLAIN);
+        TEAM.countClock(0, counted(0), nanos);
+    }
+
+    private void countCores(final int kind, final int threads, final CoreCounts counts) {
+        final long[] into = this.countsOf[kind][threads];
+        for (int i = 0; i < into.length; ++i) {
+            into[i] += counts.sums[i];
+            counts.sums[i] = 0L;
+        }
+    }
+
     /** Of all passes since the start: on the clock, and what all threads planned and ran in that time. Main thread, for {@link weft.Timings}. */
     public static long clockNanos;
     public static long workNanos;
@@ -513,14 +947,20 @@ public final class Team implements Watcher {
         sums[0] = 1L;
         sums[1] = this.size;
         sums[2] = nanos;
-        for (final Member member : this.plan.members) {
+        for (final Member member : this.members) {
             sums[3] += member.planNanos;
             sums[4] += member.runNanos;
             sums[5] += member.idleNanos;
         }
-        final long[] into = this.sumsOf[this.round.isOfPlayers() ? 1 : 0][Math.min(this.count, MOST_COUNTED)];
+        final long[] into = this.sumsOf[this.round.isOfPlayers() ? 1 : 0][counted(this.count)];
+        this.countClock(this.round.isOfPlayers() ? 1 : 0, counted(this.count), nanos);
         for (int i = 0; i < SUMS; ++i) {
             into[i] += i < 3 ? sums[i] : sums[i] - this.sumsBefore[i];
+        }
+        if (CoreCounts.ON) {
+            for (final Member member : this.members) {
+                this.countCores(this.round.isOfPlayers() ? 1 : 0, counted(this.count), member.counts);
+            }
         }
         clockNanos += nanos;
         workNanos += sums[3] - this.sumsBefore[3] + sums[4] - this.sumsBefore[4];
@@ -529,23 +969,33 @@ public final class Team implements Watcher {
 
     /** One thread runs a place whose plans are not good, or where hardly anything can run at the same time. */
     private void judge(final long contacts) {
+        final int kind = this.round.isOfPlayers() ? 1 : 0;
         String why = null;
-        if (this.plan.fenceCount > 2 && this.plan.fenceCount * TURNS_FOR_A_FENCE > this.size) {
-            why = this.plan.fenceCount + " of " + this.size + " turns have to run alone";
-        }
-        this.windowTurns += this.size;
-        if (++this.windowPasses == WINDOW) {
-            final long more = contacts - this.windowContacts;
-            if (more * TURNS_FOR_A_CONTACT > this.windowTurns && passes > WINDOW * 2) {
-                why = more + " contacts in " + this.windowTurns + " turns were not planned";
+        if (this.plan.fenceCount > 2 && !LoudTurns.SWITCH.tested()) { // else the side without loud turns would put the other one to rest as well
+            final int stops = this.plan.stops();
+            if (stops > 2 && stops * TURNS_FOR_A_FENCE > this.size) {
+                why = this.plan.fenceCount + " of " + this.size + " turns have to run alone, in " + stops + " places";
             }
-            this.windowContacts = contacts;
-            this.windowTurns = 0L;
-            this.windowPasses = 0;
+        }
+        this.windowTurns[kind] += this.size;
+        this.windowContacts[kind] += contacts - this.contactsBefore;
+        this.contactsBefore = contacts;
+        if (++this.windowPasses[kind] == WINDOW) {
+            final long more = this.windowContacts[kind];
+            if (more * TURNS_FOR_A_CONTACT > this.windowTurns[kind] && passes > WINDOW * 2) {
+                why = more + " contacts in " + this.windowTurns[kind] + " turns were not planned";
+            }
+            this.windowContacts[kind] = 0L;
+            this.windowTurns[kind] = 0L;
+            this.windowPasses[kind] = 0;
         }
         if (why != null) {
-            this.area.teamRestsUntil = passes + PENALTY;
-            LOGGER.info("[weft-team] {} runs on one thread for the next 10 minutes: {}", this.area, why);
+            if (kind == 1) {
+                this.area.playersRestUntil = passes + PENALTY;
+            } else {
+                this.area.teamRestsUntil = passes + PENALTY;
+            }
+            LOGGER.info("[weft-team] {} runs the turns of its {} on one thread for the next 10 minutes: {}", this.area, kind == 1 ? "players" : "entities", why);
         }
     }
 
@@ -580,7 +1030,7 @@ public final class Team implements Watcher {
         private void take() {
             final int slot = Crew.slot();
             if (slot < this.team.count) {
-                this.team.takePart(this.team.plan.members[slot]);
+                this.team.takePart(this.team.members[slot]);
             }
         }
     }
@@ -596,6 +1046,7 @@ public final class Team implements Watcher {
             here.turn.tape = null; // all members write to one, so that who comes after another turn also sends after it
         }
         here.turn.member = member;
+        here.turn.strip = this.sendsLater ? TapeStrips.of(member.slot) : null;
         try {
             this.runAll(member);
         } catch (final Throwable thrown) {
@@ -607,6 +1058,7 @@ public final class Team implements Watcher {
         } finally {
             member.state = Member.REST;
             here.turn.member = null;
+            here.turn.strip = null;
             here.turn.tape = tape;
             if (here.ofAreaThread) {
                 here.area = null;
@@ -615,44 +1067,82 @@ public final class Team implements Watcher {
         }
     }
 
+    /** There is a plan from before the pass. */
+    private boolean planned;
+    private final Ahead ahead = new Ahead(this.entityPlan);
+
+    private void divide() {
+        this.shares = ORDER.isEmpty() && !ALONE && this.plan.fenceCount == 0 && SHARES;
+        if (this.shares) {
+            this.share();
+        }
+    }
+
     private void runAll(final Member member) throws Throwable {
         final long start = System.nanoTime();
-        final int strips = this.size + 2 * STRIP - 1 >> 6;
+        member.counts.start();
         final Plan plan = this.plan;
-        for (int item; (item = this.take(0, strips)) >= 0; ) {
-            plan.enter(this.round, item << 6, Math.min(this.size, item + 1 << 6), member);
-            this.done(0);
+        if (this.planned) {
+            this.runTurns(member, start);
+            return;
         }
-        if (!this.await(0, strips)) return;
-        for (int item; (item = this.take(1, 1)) >= 0; ) {
-            plan.endEntering();
+        if (member.slot == 0) {
+            final long enters = Picture.start();
+            plan.enter(member);
+            Picture.end(Picture.Piece.ENTER, 0, enters);
+            this.done(0);
+            this.step(1);
+        } else if (!this.await(0, 1, member.slot)) {
+            return;
+        }
+        for (int piece; (piece = this.take(1, plan.pieceCount)) >= 0; ) {
+            final long uses = Picture.start();
+            plan.use(piece);
+            Picture.end(Picture.Piece.USE, piece, uses);
             this.done(1);
         }
-        if (!this.await(1, 1)) return;
-        for (int item; (item = this.take(2, strips)) >= 0; ) {
-            plan.use(item << 6, Math.min(this.size, item + 1 << 6), member);
+        if (member.slot == 0) {
+            this.step(2);
+            if (!this.await(1, plan.pieceCount, 0)) return;
+            this.step(3);
+            final long links = Picture.start();
+            plan.link(member, this.count);
+            this.divide();
+            Picture.end(Picture.Piece.LINK, 0, links);
             this.done(2);
+            this.step(4);
+        } else if (!this.await(2, 1, member.slot)) {
+            return;
         }
-        if (!this.await(2, strips)) return;
-        for (int item; (item = this.take(3, this.count)) >= 0; ) {
-            plan.link(plan.members[item], member);
-            this.done(3);
-        }
-        if (!this.await(3, this.count)) return;
-        member.usesMade += member.uses;
+        this.runTurns(member, start);
+    }
+
+    private void runTurns(final Member member, final long start) throws Throwable {
+        final Plan plan = this.plan;
         member.edgesMade += member.follows;
         final long planned = System.nanoTime();
         member.planNanos += planned - start;
+        member.counts.end(CoreCounts.PLAN);
         final long idle = member.idleNanos;
-        if (SIMULATE) {
-            plan.waitsBefore = Arrays.copyOf(plan.waits, this.size);
-            this.turnNanos = new int[this.size];
+        if (TIME_TURNS && member.slot == 0) {
+            plan.waitsBefore = Arrays.copyOf(plan.waits, this.size); // with several threads some of them can be too low by now
         }
 
         for (int segment = 0, from = 0; segment <= plan.fenceCount && this.failure == null; ++segment) {
             final int to = segment < plan.fenceCount ? plan.fences[segment] : this.size;
             if (!ORDER.isEmpty() || ALONE) {
                 this.runAlone(from, to, member);
+                from = to + 1;
+                if (segment < plan.fenceCount) {
+                    this.fence(segment, member);
+                }
+                continue;
+            }
+            if (member.slot == 0) {
+                this.runLoud(to, member);
+            }
+            if (this.shares) {
+                this.runShares(member);
             } else {
                 this.runTogether(to, member);
             }
@@ -662,6 +1152,7 @@ public final class Team implements Watcher {
             }
         }
         member.runNanos += System.nanoTime() - planned - (member.idleNanos - idle);
+        member.counts.end(CoreCounts.TURNS);
     }
 
     /** The next piece of a step of the plan, or -1. */
@@ -677,13 +1168,17 @@ public final class Team implements Watcher {
         INTS.getAndAdd(this.shared, DONE + step * LINE, 1);
     }
 
-    private boolean await(final int step, final int pieces) {
+    private boolean await(final int step, final int pieces, final int slot) {
+        final long start = Picture.start();
         while ((int)INTS.getAcquire(this.shared, DONE + step * LINE) < pieces) {
             if (this.failure != null) {
                 return false;
             }
-            Thread.onSpinWait();
+            if (slot == 0 || this.cards == null || !this.warming.next(slot)) {
+                Thread.onSpinWait();
+            }
         }
+        Picture.end(Picture.Piece.PLAN_WAIT, step, start);
         return true;
     }
 
@@ -707,6 +1202,170 @@ public final class Team implements Watcher {
         }
     }
 
+    // ---- the turns, each thread first its share
+
+    /** For each member the first and the end of what is left of its share: it takes from the front, others from the back. */
+    private long[] left = {};
+
+    private void share() {
+        if (this.left.length < (this.count + 1) * LINE) {
+            this.left = new long[(this.count + 1) * LINE];
+        }
+        final Plan plan = this.plan;
+        for (int i = 0, from = 0; i < this.count; ++i) {
+            this.left[(i + 1) * LINE] = (long)from << 32 | plan.ends[i];
+            from = plan.ends[i];
+        }
+        int nobody = 0;
+        for (int i = 0; i < this.size; ++i) {
+            nobody += plan.entities[i] == null ? 1 : 0;
+        }
+        this.shared[FINISHED] = nobody;
+    }
+
+    /**
+     * All turns that wait for nobody, first those of the own share. Those that wait are run by whoever ends the last turn that they wait for. So no turn can be taken twice, and nobody has to
+     * ask.
+     */
+    private void runShares(final Member member) throws Throwable {
+        final int own = (member.slot + 1) * LINE;
+        final long[] left = this.left;
+        for (;;) {
+            final long part = (long)LONGS.getOpaque(left, own);
+            final int from = (int)(part >>> 32);
+            final int end = (int)part;
+            if (from >= end) {
+                break;
+            }
+            // fewer at the end: nobody can take over what a slow core has already begun
+            final int next = from + (this.cards == null || GUIDED && !isTried('b') && end - from < 4 ? 1 : GUIDED && !isTried('b') ? Math.min(BATCH, end - from >> 2) : Math.min(BATCH, end - from));
+            if (LONGS.compareAndSet(left, own, part, (long)next << 32 | end)) {
+                this.runPart(from, next, end, member);
+            }
+        }
+        for (;;) {
+            final int turn = this.pollRing();
+            if (turn >= 0) {
+                this.chain(turn, member);
+                continue;
+            }
+            if (this.help(member)) {
+                continue;
+            }
+            if (member.finished != 0) {
+                INTS.getAndAdd(this.shared, FINISHED, member.finished);
+                member.finished = 0;
+            }
+            if (!this.idle(this.size, member)) {
+                return;
+            }
+        }
+    }
+
+    /** A few turns of whoever has the most left. */
+    private boolean help(final Member member) throws Throwable {
+        for (;;) {
+            int most = 0;
+            int whose = -1;
+            long part = 0L;
+            for (int i = 0; i < this.count; ++i) {
+                final long other = (long)LONGS.getOpaque(this.left, (i + 1) * LINE);
+                final int turns = (int)other - (int)(other >>> 32);
+                if (turns > most) {
+                    most = turns;
+                    whose = i;
+                    part = other;
+                }
+            }
+            if (whose < 0) {
+                return false;
+            }
+            final int end = (int)part;
+            final int from = end - Math.min(this.cards == null ? 1 : HELP, most + 1 >> 1);
+            if (LONGS.compareAndSet(this.left, (whose + 1) * LINE, part, part & 0xFFFFFFFF00000000L | from)) {
+                member.helped += end - from;
+                this.runPart(from, end, end, member);
+                return true;
+            }
+        }
+    }
+
+    private void runPart(final int from, final int to, final int end, final Member member) throws Throwable {
+        final int[] run = this.plan.run;
+        if (this.cards != null) {
+            weft.entity.EntityAhead.readShare(this.plan.entities, run, from, to, end, from == member.expected);
+            member.expected = to;
+        }
+        for (int i = from; i < to; ++i) {
+            this.chain(run[i], member);
+        }
+    }
+
+    // ---- loud turns
+
+    /** Nanoseconds of the loud turns in this pass. Main thread. */
+    private long loudNow;
+    /** Calls of quiet turns, and those for which nobody was stopped at first. */
+    private long served;
+    private long servedBeside;
+    /** How long the main thread has done things for others in this pass, and since when it does. */
+    private long servedNow;
+    private long servedSince;
+
+    /** Main thread: whether the next loud turn is before this place and waits for nobody any more. */
+    private boolean isLoudReady(final int to) {
+        final LoudTurns loud = this.plan.loud;
+        return loud.next < loud.count && loud.places[loud.next] < to && (int)INTS.getAcquire(this.plan.waits, loud.places[loud.next]) == 0;
+    }
+
+    /**
+     * Main thread: all loud turns before this place, in the order of the list. While the next one has to wait for others it takes quiet ones, one at a time. It never waits for ever: what a loud turn waits
+     * for comes before it in the list, so it is a quiet turn or a loud one that is over.
+     */
+    private void runLoud(final int to, final Member member) throws Throwable {
+        final LoudTurns loud = this.plan.loud;
+        while (loud.next < loud.count && loud.places[loud.next] < to && this.failure == null) {
+            if (this.isLoudReady(to)) {
+                final int turn = loud.places[loud.next++];
+                INTS.setOpaque(this.plan.begun, turn, 1);
+                this.chain(turn, member);
+            } else if (!this.quietTurn(to, member)) {
+                final long start = System.nanoTime();
+                this.idle(to, member);
+                this.loudWaitNanos += System.nanoTime() - start;
+                ++this.loudWaits;
+            }
+        }
+    }
+
+    /** A single quiet turn before this place, if there is one that waits for nobody. */
+    private boolean quietTurn(final int to, final Member member) throws Throwable {
+        final int turn = this.pollRing();
+        if (turn >= 0) {
+            this.chain(turn, member);
+            return true;
+        }
+        if (!this.shares) {
+            final int from = (int)INTS.getOpaque(this.shared, SCAN);
+            if (from >= to) {
+                return false;
+            }
+            if (INTS.compareAndSet(this.shared, SCAN, from, from + 1)) {
+                this.strip(from, from + 1, member);
+            }
+            return true;
+        }
+        final int own = (member.slot + 1) * LINE;
+        for (long part; (int)((part = (long)LONGS.getOpaque(this.left, own)) >>> 32) < (int)part; ) {
+            final int from = (int)(part >>> 32);
+            if (LONGS.compareAndSet(this.left, own, part, (long)(from + 1) << 32 | (int)part)) {
+                this.runPart(from, from + 1, (int)part, member);
+                return true;
+            }
+        }
+        return this.help(member);
+    }
+
     // ---- the turns, on several threads
 
     private void runTogether(final int to, final Member member) throws Throwable {
@@ -718,7 +1377,7 @@ public final class Team implements Watcher {
         for (;;) {
             int turn = this.pollRing();
             while (turn < 0 && left > 0) { // whoever holds up others comes first
-                final Member.Ints leaders = plan.members[leadersOf].leaders;
+                final Member.Ints leaders = this.members[leadersOf].leaders;
                 final int cursor = LEADERS + leadersOf * LINE;
                 final int index = (int)INTS.getOpaque(shared, cursor) < leaders.size ? (int)INTS.getAndAdd(shared, cursor, 1) : leaders.size;
                 if (index >= leaders.size) {
@@ -734,7 +1393,8 @@ public final class Team implements Watcher {
             }
             final int from = (int)INTS.getOpaque(shared, SCAN);
             if (from < to) {
-                final int end = Math.min(to, from + STRIP);
+                // smaller and smaller, so that all threads are done at the same time. 100 players in strips of 32 were work for three threads
+                final int end = from + Mth.clamp((to - from) / (this.count * 3), 1, STRIP);
                 if (INTS.compareAndSet(shared, SCAN, from, end)) {
                     this.strip(from, end, member);
                 }
@@ -753,6 +1413,7 @@ public final class Team implements Watcher {
     /** Nothing to do right now. False if the turns are over. */
     private boolean idle(final int to, final Member member) {
         final long start = System.nanoTime();
+        member.counts.end(CoreCounts.TURNS);
         member.state = Member.REST;
         try {
             for (int tries = 1; ; ++tries) {
@@ -766,18 +1427,23 @@ public final class Team implements Watcher {
                     return true;
                 }
                 if (member.slot == 0) {
+                    if (this.isLoudReady(to)) {
+                        return true;
+                    }
                     Lane.between(member.here);
                 }
                 Thread.onSpinWait();
             }
         } finally {
+            Picture.end(Picture.Piece.IDLE, this.round.isOfPlayers() ? 1 : 0, start);
+            member.counts.end(CoreCounts.IDLE);
             member.idleNanos += System.nanoTime() - start;
         }
     }
 
     private boolean isEverybodyIdle() {
         for (int i = 0; i < this.count; ++i) {
-            if (this.plan.members[i].state != Member.REST) {
+            if (this.members[i].state != Member.REST) {
                 return false;
             }
         }
@@ -788,7 +1454,7 @@ public final class Team implements Watcher {
         final StringBuilder line = new StringBuilder("Turns are missing: ").append(INTS.getAcquire(this.shared, FINISHED)).append(" of ").append(to).append(" are done, segment ").append(this.segment)
             .append(" of ").append(this.plan.fenceCount).append(". Not begun:");
         for (int i = 0, left = 20; i < to && left > 0; ++i) {
-            if (this.plan.begun[i] == 0) {
+            if (!this.plan.hasBegun(i)) {
                 line.append(' ').append(i).append(" (waits for ").append(this.plan.waits[i]).append(')');
                 --left;
             }
@@ -813,10 +1479,10 @@ public final class Team implements Watcher {
         }
     }
 
-    /** Takes a turn that waits for nobody and that nobody has taken. */
+    /** Takes a quiet turn that waits for nobody and that nobody has taken. */
     private boolean isFree(final int turn) {
         final Plan plan = this.plan;
-        return (int)INTS.getAcquire(plan.waits, turn) == 0 && (int)INTS.getOpaque(plan.begun, turn) == 0 && INTS.compareAndSet(plan.begun, turn, 0, 1);
+        return plan.loud.how[turn] == LoudTurns.QUIET && (int)INTS.getAcquire(plan.waits, turn) == 0 && (int)INTS.getOpaque(plan.begun, turn) == 0 && INTS.compareAndSet(plan.begun, turn, 0, 1);
     }
 
     private void strip(final int from, final int end, final Member member) throws Throwable {
@@ -837,13 +1503,14 @@ public final class Team implements Watcher {
         // not what the caller thinks: a member that comes late can get a turn behind the next fence. That fence stays where it is until this turn is over
         final int segment = this.segment;
         final int to = segment < plan.fenceCount ? plan.fences[segment] : this.size;
+        final boolean shares = this.shares;
         for (int turn = first; turn >= 0; ) {
             this.turn(turn, member);
             ++member.finished;
             int follower = -1;
             for (int node = plan.followers[turn]; node != -1; node = plan.nextFollower(node)) {
                 final int other = plan.followerTurn(node);
-                if ((int)INTS.getAndAdd(plan.waits, other, -1) == 1 && other < to && this.isFree(other)) {
+                if ((int)INTS.getAndAdd(plan.waits, other, -1) == 1 && other < to && (shares ? plan.loud.how[other] == LoudTurns.QUIET : this.isFree(other))) { // with shares nobody else can take it
                     if (follower < 0) {
                         follower = other;
                     } else {
@@ -852,6 +1519,10 @@ public final class Team implements Watcher {
                         follower = Math.min(follower, other);
                     }
                 }
+            }
+            if (follower >= 0 && member.slot == 0 && this.isLoudReady(to)) { // that one first, nobody else can take it
+                INTS.setRelease(this.ring, (int)INTS.getAndAdd(this.shared, RING_TAIL, 1), follower);
+                return;
             }
             turn = follower;
         }
@@ -869,22 +1540,28 @@ public final class Team implements Watcher {
             return;
         }
         final Member.Ints ready = new Member.Ints();
+        final LoudTurns loud = plan.loud;
         for (int turn = from; turn < to; ++turn) {
-            if (plan.waits[turn] == 0) {
+            if (plan.waits[turn] == 0 && loud.how[turn] == LoudTurns.QUIET) {
                 ready.add(turn);
             }
         }
         int ran = 0;
-        while (ready.size > 0) {
-            final int index = this.shuffle.nextInt(ready.size);
-            final int turn = ready.values[index];
-            ready.values[index] = ready.values[--ready.size];
+        for (boolean isLoud; (isLoud = this.isLoudReady(to)) || ready.size > 0; ) {
+            final int index = this.shuffle.nextInt(ready.size + (isLoud ? 1 : 0));
+            final int turn;
+            if (index == ready.size) {
+                turn = loud.places[loud.next++];
+            } else {
+                turn = ready.values[index];
+                ready.values[index] = ready.values[--ready.size];
+            }
             this.turn(turn, member);
             plan.begun[turn] = 1;
             ++ran;
             for (int node = plan.followers[turn]; node != -1; node = plan.nextFollower(node)) {
                 final int other = plan.followerTurn(node);
-                if (--plan.waits[other] == 0 && other < to) {
+                if (--plan.waits[other] == 0 && other < to && loud.how[other] == LoudTurns.QUIET) {
                     ready.add(other);
                 }
             }
@@ -899,10 +1576,17 @@ public final class Team implements Watcher {
     private void turn(final int place, final Member member) throws Throwable {
         final Entity entity = this.round.at(place);
         final Here here = member.here;
+        final byte how = this.plan.loud.how[place];
+        final long loud = how == LoudTurns.QUIET ? 0L : System.nanoTime();
         if (member.slot == 0) {
+            final boolean alone = how >= LoudTurns.ALONE;
+            this.stays = alone;
             Lane.between(here);
-            if (this.plan.kinds[place] != null && this.plan.kinds[place].fence) {
-                this.stop(); // nobody else has a turn, but this one may touch everything without asking
+            this.stays = false;
+            this.listen(null);
+            if (alone) {
+                this.stop(); // this one may touch everything without asking
+                this.untilEnd = true;
             }
         } else {
             here.stamp -= Here.STAMPS;
@@ -910,29 +1594,57 @@ public final class Team implements Watcher {
         if (entity == null) {
             return; // it was there when the pass began
         }
-        final long start = SIMULATE ? System.nanoTime() : 0L;
+        final long start = TIME_TURNS ? System.nanoTime() : 0L;
+        final long drawn = Picture.start();
         this.begin(place, entity, member);
         here.turn.begin(entity, this.seed);
+        final TapeStrip strip = here.turn.strip;
+        if (strip != null) {
+            TapeStrips.begin(strip, place);
+        }
         try {
             this.round.turn(entity);
         } finally {
+            if (strip != null) {
+                TapeStrips.end(strip, place);
+            }
             here.turn.end();
             this.end(member);
         }
-        if (SIMULATE) {
+        if (drawn != 0L) {
+            Picture.end(Picture.Piece.TURN, Picture.turn(place, entity), drawn);
+        }
+        if (loud != 0L) {
+            final long nanos = System.nanoTime() - loud;
+            this.loudNow += nanos;
+            ++this.loudTurns;
+            if (how >= LoudTurns.ALONE) {
+                ++this.aloneTurns;
+                this.aloneNanos += nanos;
+            }
+        }
+        if (TIME_TURNS) {
             this.turnNanos[place] = (int)(System.nanoTime() - start);
+            this.turnStart[place] = start;
+            this.turnMember[place] = (byte)member.slot;
         }
     }
 
     private void begin(final int place, final Entity entity, final Member member) {
-        if (member.state != Member.RUN || this.stopped) {
+        if (member.state != Member.RUN || this.stopped || member.heard != this.heard) {
             this.goOn(member);
         }
         ++member.ran;
+        member.counts.turn();
         member.place = place;
+        this.plan.begins(place, member);
+        final Cards cards = this.cards;
+        if (cards != null) {
+            entity.weft$cards = null; // nobody has to report what the turn itself writes
+        }
         member.born = member.scheduled = 0;
         final Kind kind = member.kind = this.plan.kinds[place];
-        member.turnState = this.plan.states[place];
+        member.turnState = this.plan.stateOf(place);
         if (member.seenChanges != this.changed) {
             this.catchUp(member);
         }
@@ -951,13 +1663,27 @@ public final class Team implements Watcher {
         this.hold(member, entity);
         if (entity.isVehicle()) {
             for (final Entity rider : entity.getIndirectPassengers()) {
+                if (cards != null) {
+                    rider.weft$cards = null;
+                }
                 this.hold(member, rider);
             }
         }
     }
 
     private void end(final Member member) {
+        final Cards cards = this.cards;
+        if (cards != null) {
+            final Entity entity = member.entity;
+            this.writeCard(cards, entity);
+            if (entity.isVehicle()) {
+                for (final Entity rider : entity.getIndirectPassengers()) {
+                    this.writeCard(cards, rider);
+                }
+            }
+        }
         for (int i = member.heldCount - 1; i >= 0; --i) {
+            member.held[i].weft$writer = null;
             HOLDER.setRelease(member.held[i], (Object)member.heldBefore[i]);
             member.held[i] = null;
             member.heldBefore[i] = null;
@@ -971,21 +1697,45 @@ public final class Team implements Watcher {
         ++member.turns;
     }
 
+    private void writeCard(final Cards cards, final Entity entity) {
+        final int place = this.plan.placeOf(entity);
+        if (place >= 0 && !entity.isRemoved()) {
+            cards.write(entity, place);
+        }
+    }
+
     /** Between two turns. Whoever stops the others writes that first and looks at the state then, a member the other way round. */
     private void goOn(final Member member) {
         for (;;) {
             member.state = Member.RUN;
-            if (!this.stopped || member.slot == 0) {
+            if (member.slot == 0) {
+                member.heard = this.heard;
+                return;
+            } else if (!this.stopped) {
+                this.hears(member);
                 return;
             }
             member.state = Member.REST;
-            for (int i = 0; this.stopped; ++i) {
-                if (i < 2_000) {
+            final long start = System.nanoTime();
+            for (int i = 1; this.stopped; ++i) {
+                if ((i & 1023) != 0 || System.nanoTime() - start < REST_NANOS) {
                     Thread.onSpinWait();
                 } else {
                     LockSupport.parkNanos(this, 50_000L);
                 }
             }
+            Picture.end(Picture.Piece.REST, 0, Picture.start() == 0L ? 0L : start);
+            final long rested = System.nanoTime() - start;
+            member.restNanos += rested;
+            member.idleNanos += rested;
+        }
+    }
+
+    private void hears(final Member member) {
+        final int heard = this.heard;
+        if (member.heard != heard) {
+            member.heard = heard;
+            TurnState.now().foreignCode();
         }
     }
 
@@ -1006,9 +1756,17 @@ public final class Team implements Watcher {
             return;
         }
         this.stopped = true;
+        final long start = this.stoppedAt = System.nanoTime();
+        ++this.stops;
+        this.awaitAll();
+        Picture.end(Picture.Piece.STOP, 0, Picture.start() == 0L ? 0L : start);
+        this.stopNanos += System.nanoTime() - start;
+    }
+
+    private void awaitAll() {
         for (int i = 1; i < this.count; ++i) {
-            final Member member = this.plan.members[i];
-            for (int tries = 0; member.state == Member.RUN || member.state == Member.WAIT; ++tries) {
+            final Member member = this.members[i];
+            for (int tries = 0; member.state == Member.RUN || member.state == Member.WAIT && !this.stands(member); ++tries) {
                 if ((tries & 1023) == 1023) {
                     Thread.yield();
                 } else {
@@ -1021,13 +1779,16 @@ public final class Team implements Watcher {
     /** The lane turn is over. */
     public void go() {
         if (this.stopped) {
+            ++this.heard;
+            this.untilEnd = false;
             this.stopped = false;
+            this.stoppedNanos += System.nanoTime() - this.stoppedAt;
         }
     }
 
-    /** The main thread is between two turns, or a call is over. */
+    /** The main thread is between two turns. */
     public static void over() {
-        if (isRunning()) {
+        if (isRunning() && !TEAM.stays) {
             TEAM.go();
         }
     }
@@ -1036,9 +1797,58 @@ public final class Team implements Watcher {
         return this.stopped;
     }
 
-    /** The main thread does something for a member that stands at a call, or for itself between two turns. */
-    public void beforeCall() {
-        this.stop();
+    /**
+     * The main thread does something for a member that stands at a call, between two turns of its own. Nobody else runs until {@link #go}, but if it is only listeners the others go on as in
+     * {@link #beforeListeners}.
+     */
+    public void beforeCall(final Here caller, final boolean onlyListeners) {
+        ++this.served;
+        this.servedSince = System.nanoTime();
+        if (onlyListeners && !this.stopped && this.listening == null && this.plan.loud.boxCalls) {
+            ++this.servedBeside;
+            this.listen(caller.turn.member);
+        } else {
+            this.stop();
+        }
+    }
+
+    /** Main thread: whether everybody rests for listeners. Whoever does something else in the middle of them has to leave it like that. */
+    public boolean isWide() {
+        return this.stopped && this.listening != null;
+    }
+
+    /** After {@link #isWide}: the member that stood at a call in the middle of listeners has gone on. Returns when it rests too. */
+    public void restAgain() {
+        this.awaitAll();
+    }
+
+    /** So often listeners may ask for something that is looked up, see {@link weft.lane.Held}. Whoever reads a whole field of blocks has them all stand still. */
+    private static final int MOST_BESIDE = 24;
+    private int asksBeside;
+
+    /** Main thread: whether listeners run beside the others, and may ask once more for something that is no entity of theirs. */
+    public boolean isBeside() {
+        return this.listening != null && !this.stopped && this.asksBeside++ < MOST_BESIDE;
+    }
+
+    /** Main thread, in listeners beside the others: they are about to look at blocks. Whoever writes one needs the right, so nobody does until they are done. */
+    public void looksAtBlocks(final Here here) {
+        final Member member = here.turn.member;
+        this.takeRight(member);
+        member.looked = true;
+    }
+
+    private void listen(@Nullable final Member member) {
+        if (this.listening != member) {
+            if (this.listening != null) {
+                this.listening.looked = false;
+            }
+            this.asksBeside = 0;
+            synchronized (this.standing) {
+                this.listening = member;
+            }
+            this.listenedAt = System.nanoTime();
+        }
     }
 
     /** Main thread: listeners are about to run in its own turn. */
@@ -1048,6 +1858,65 @@ public final class Team implements Watcher {
             return;
         }
         ++member.calls;
+        ++this.loudListeners;
+        if (this.cards != null) {
+            member.kind.calls();
+        }
+        if (this.plan.loud.box) {
+            this.listen(member);
+            return;
+        }
+        this.stopInTurn(member);
+    }
+
+    /**
+     * Main thread: something of this area is asked for. If listeners do that beside the others, and it is nothing that the turn may touch anyway, nobody else runs until they are done.
+     *
+     * @param entity null if it is not an entity
+     */
+    public void reached(final Here here, @Nullable final Entity entity) {
+        if (this.listening != null && !this.stopped && !this.mayTouch(here, entity)) {
+            this.stopInListeners(here.turn.member);
+        }
+    }
+
+    /** What the listeners have seen has to stay as it is. So who waits for this turn does not go on as in {@link #stopInTurn}: he stands still where he is. */
+    private void stopInListeners(final Member member) {
+        ++this.wideListeners;
+        final boolean hadRight = member.hasRight && !member.looked;
+        if (hadRight) {
+            this.giveRight(member); // somebody may stand before it, and what is written with it the listeners have not asked for yet
+        }
+        this.stop();
+        if (hadRight) {
+            this.takeRight(member);
+        }
+    }
+
+    /** For whom this one still waits. Under the lock of {@link #standing}. */
+    @Nullable
+    private static Member awaited(final Member member) {
+        final Member other = member.waitsFor;
+        return other != null && other.turns == member.waitsTurn ? other : null;
+    }
+
+    /** Whether this one waits in its turn for somebody who goes on only when the main thread lets him: at a call, or in whose turn it runs listeners, or for the right that these keep. */
+    private boolean stands(final Member member) {
+        if (!this.plan.loud.box) {
+            return false; // at a call others take what he has, and go on
+        }
+        final boolean isKept = this.listening != null && this.listening.looked && this.right == this.listening;
+        synchronized (this.standing) {
+            for (Member next = member; next != null; next = awaited(next)) {
+                if (isKept && next.waitsRight || next != member && (next == this.listening || next.slot != 0 && next.state == Member.CALL)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void stopInTurn(final Member member) {
         final boolean hadRight = member.hasRight;
         if (hadRight) {
             this.giveRight(member);
@@ -1058,6 +1927,114 @@ public final class Team implements Watcher {
         if (hadRight) {
             this.takeRight(member);
         }
+    }
+
+    /** Main thread: the listeners in its own turn are done, and the rest of the turn is like that of any other member. Whether the others go on. */
+    public boolean afterListeners(final Here here) {
+        this.listened();
+        if (!this.stopped || this.untilEnd || !this.plan.loud.on || !this.isOwnTurn(here)) {
+            return false;
+        }
+        this.go();
+        return true;
+    }
+
+    private void listened() {
+        if (this.listening != null) {
+            this.listen(null);
+            if (!this.stopped) {
+                ++this.heard;
+            }
+        }
+    }
+
+    private boolean isOwnTurn(final Here here) {
+        final Member member = here.turn.member;
+        return member != null && member.here == here && member.entity != null;
+    }
+
+    /** Main thread, in the middle of its own turn: nobody else runs until that is over, whatever it is about to do. In listeners until these are done. */
+    public void rest(final Here here) {
+        if (!this.isOwnTurn(here)) {
+            if (this.listening != null && !this.stopped) {
+                this.stopInListeners(this.listening); // for another member
+            }
+            return;
+        }
+        if (this.stopped) {
+            // they stand already
+        } else if (this.listening != null) {
+            this.stopInListeners(here.turn.member);
+        } else {
+            this.stopInTurn(here.turn.member);
+        }
+        this.untilEnd |= !Lane.isInListeners();
+    }
+
+    /**
+     * Main thread, in listeners: whether this belongs to what the turn may write by the plan, or has touched, so that no other turn does at the same time. If so, it is held until the turn is over.
+     * Not for an entity of a plugin: its methods go around the gates.
+     */
+    public boolean mayTouch(final Here here, @Nullable final Entity entity) {
+        final Member member = here.turn.member;
+        if (entity == null || member == null || member.entity == null) {
+            return false;
+        } else if (entity == member.entity || HOLDER.getOpaque(entity) == member) {
+            return true;
+        }
+        final int place = this.plan.placeOf(entity);
+        if (place < 0 ? Kind.of(entity).ofPlugin || !this.plan.mayWrite(member.place, entity) && !isUnborn(entity) : this.plan.kinds[place].ofPlugin || !this.plan.mayWrite(member.place, place)) {
+            return false;
+        }
+        return this.listening == null || this.stopped || this.holdBeside(member, entity);
+    }
+
+    /** Whether it has never been in a world: then only who makes it knows it. */
+    private static boolean isUnborn(final Entity entity) {
+        return !entity.valid && !entity.isRemoved() && entity.weft$area == null && Held.SWITCH.on();
+    }
+
+    /**
+     * Main thread, in listeners: as {@link #hold}, but it takes nothing from somebody who stands, because he could go on before this turn is over.
+     *
+     * @return false if whoever has it does not go on before these listeners are done
+     */
+    private boolean holdBeside(final Member member, final Entity entity) {
+        for (Member before; (before = (Member)HOLDER.compareAndExchange(entity, (Object)null, (Object)member)) != member; ) {
+            if (before == null) {
+                this.holds(member, entity, null);
+                return true;
+            } else if (!this.awaitBeside(member, before)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean awaitBeside(final Member member, final Member other) {
+        final int turn = other.turns;
+        if (other.entity == null) {
+            return true;
+        }
+        final long start = System.nanoTime();
+        ++member.waits;
+        final boolean hadRight = member.hasRight && !member.looked;
+        if (hadRight) {
+            this.giveRight(member);
+        }
+        boolean ended;
+        for (int tries = 0; !(ended = other.turns != turn); ++tries) {
+            final int state = other.state; // who waits for a right that is kept stands as well, so this can not go on for ever
+            if (state == Member.CALL || state == Member.WAIT && this.stands(other)) {
+                break;
+            }
+            this.pause(tries, start, member);
+        }
+        member.waitNanos += System.nanoTime() - start;
+        if (hadRight) {
+            this.takeRight(member);
+        }
+        return ended;
     }
 
     /** An area thread stands in the middle of its turn, until {@link #afterCall}. */
@@ -1071,14 +2048,22 @@ public final class Team implements Watcher {
         member.state = Member.CALL;
     }
 
-    /** Main thread, while everybody rests: this one goes on, so nobody may touch what it has any more. */
+    /** Main thread, after {@link #beforeCall}: this one goes on, so nobody may touch what it has any more. */
     public void returned(final Here here) {
+        this.servedNow += System.nanoTime() - this.servedSince;
+        if (this.listening == here.turn.member) {
+            this.listened();
+        }
+        if (this.cards != null) {
+            here.turn.member.kind.calls();
+        }
         here.turn.member.state = Member.RUN;
     }
 
     public void afterCall(final Here here) {
         final Member member = here.turn.member;
         member.state = Member.RUN;
+        this.hears(member);
         if (member.hadRight) {
             this.takeRight(member);
         }
@@ -1094,9 +2079,20 @@ public final class Team implements Watcher {
         if (!RIGHT.compareAndSet(this, (Member)null, member)) {
             ++member.rightWaits;
             final long start = System.nanoTime();
-            for (int tries = 0; this.right != null || !RIGHT.compareAndSet(this, (Member)null, member); ++tries) {
-                pause(tries, start, member);
+            final boolean says = member.slot != 0 && member.state == Member.RUN; // not if the main thread takes it for one that stands at a call
+            if (says) {
+                member.waitsRight = true;
+                member.state = Member.WAIT;
             }
+            for (int tries = 0; this.right != null || !RIGHT.compareAndSet(this, (Member)null, member); ++tries) {
+                this.pause(tries, start, member);
+            }
+            if (says) {
+                member.state = Member.RUN;
+                member.waitsRight = false;
+                this.hears(member);
+            }
+            Picture.end(Picture.Piece.RIGHT, 0, Picture.start() == 0L ? 0L : start);
             member.waitNanos += System.nanoTime() - start;
         }
         member.hasRight = true;
@@ -1109,11 +2105,27 @@ public final class Team implements Watcher {
             return;
         }
         Thread.yield();
-        if (System.nanoTime() - start > PATIENCE_NANOS) {
+        final long now = System.nanoTime();
+        if (now - start > PATIENCE_NANOS && this.listening == null && now - this.listenedAt > PATIENCE_NANOS) { // listeners may take as long as they like
             // somebody holds a lock that the one it waits for wants, or an endless turn. Without the server thread nothing would go on
             LOGGER.error("[weft-team] {} waits for {} s, the write right is with {}", member, PATIENCE_NANOS / 1_000_000_000L, this.right);
             throw new IllegalStateException("A turn of a team waits forever: " + member);
         }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger UNASKED = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** For the check: a list of entities changes. While several threads have turns only the one with the right may do that, or the main thread when all others rest. */
+    public static void checkRight(final Entity entity) {
+        if (!CHECK || !running) { // a plan that is made ahead only reads the cards, and hears of whoever leaves
+            return;
+        }
+        final Member member = Here.now().turn.member;
+        if ((member != null && member.hasRight && TEAM.right == member || TEAM.stopped && !Here.now().ofAreaThread) || UNASKED.getAndIncrement() > 20) {
+            return;
+        }
+        LOGGER.error("[weft-team] Nobody has asked for the list, member {}, turn of {}, right {}, stopped {}, count {}: {}", member == null ? -1 : member.slot, member == null ? null : member.entity, TEAM.right,
+            TEAM.stopped, TEAM.count, entity, new Throwable());
     }
 
     private void giveRight(final Member member) {
@@ -1137,11 +2149,19 @@ public final class Team implements Watcher {
                 break; // it stands until this turn is over
             }
         }
+        this.holds(member, entity, before);
+    }
+
+    private void holds(final Member member, final Entity entity, @Nullable final Member before) {
         final int count = member.heldCount;
         if (count == member.held.length) {
             member.held = Arrays.copyOf(member.held, count * 2);
             member.heldBefore = Arrays.copyOf(member.heldBefore, count * 2);
         }
+        if (entity.weft$cards != null) {
+            Cards.stale(entity); // the gate does not ask any more
+        }
+        entity.weft$writer = member.here.thread; // not the main thread if it does something for this member: its own turns go on asking
         member.held[count] = entity;
         member.heldBefore[count] = before;
         ++member.heldCount;
@@ -1153,13 +2173,15 @@ public final class Team implements Watcher {
         if (other.entity == null) {
             return true;
         }
+        final boolean box = this.plan.loud.box;
         synchronized (this.standing) {
-            for (Member next = other; next != null; next = next.waitsFor) {
+            for (Member next = other; next != null && next != this.listening; next = awaited(next)) { // these listeners will find that this one stands
                 if (next == member) {
                     return false;
                 }
             }
             member.waitsFor = other;
+            member.waitsTurn = turn;
         }
         final long start = System.nanoTime();
         ++member.waits;
@@ -1169,13 +2191,21 @@ public final class Team implements Watcher {
         }
         member.state = Member.WAIT;
         boolean ended;
-        for (int tries = 0; !(ended = other.turns != turn) && other.state != Member.CALL; ++tries) {
-            pause(tries, start, member);
+        for (int tries = 0; !(ended = other.turns != turn); ++tries) {
+            final int state = other.state;
+            if (state == Member.CALL && (!box || member.slot == 0 || other.slot == 0) || box && member.slot == 0 && state == Member.WAIT && this.stands(other)) {
+                break; // what it waits for comes from the main thread, and that is in the middle of a turn. With the box rule others wait: at a call it may go on beside them
+            }
+            this.pause(tries, start, member);
         }
         synchronized (this.standing) {
             member.waitsFor = null;
         }
         member.state = Member.RUN;
+        if (member.slot != 0) {
+            this.hears(member); // listeners may have run meanwhile, and have changed anything
+        }
+        Picture.end(Picture.Piece.HOLDER, 0, Picture.start() == 0L ? 0L : start);
         member.waitNanos += System.nanoTime() - start;
         if (hadRight) {
             this.takeRight(member);
@@ -1185,7 +2215,10 @@ public final class Team implements Watcher {
 
     // ---- what the gates say
 
-    /** The member whose turn this is, or null if there is nothing to ask: between two turns, and while nobody else runs. */
+    /**
+     * The member whose turn this is, or null if there is nothing to ask: between two turns, and on the main thread while nobody else runs. The others go on asking after {@link #stop}: the
+     * main thread says first that they shall rest and waits for the ends of their turns then, and until there two of them can still want the same list.
+     */
     @Nullable
     private Member turnOf(final Here here) {
         return here.turn.entity == null || this.stopped && !here.ofAreaThread ? null : here.turn.member;
@@ -1213,7 +2246,12 @@ public final class Team implements Watcher {
         if (member != null) {
             this.takeRight(member);
             if (entity != member.entity && this.plan.placeOf(entity) < 0 && HOLDER.getOpaque(entity) == null) {
-                this.hold(member, entity); // it is new: others find it from now on, but this turn is not done with it
+                // it is new: others find it from now on, but this turn is not done with it
+                if (this.listening == null || here.ofAreaThread) {
+                    this.hold(member, entity);
+                } else if (!this.holdBeside(member, entity)) {
+                    this.stopInListeners(member);
+                }
             }
         }
     }
@@ -1245,6 +2283,10 @@ public final class Team implements Watcher {
         if (member == null || entity == member.entity || HOLDER.getOpaque(entity) == member) {
             return;
         }
+        if (!here.ofAreaThread && this.listening != null) {
+            this.reached(here, entity);
+            return;
+        }
         final int place = this.plan.placeOf(entity);
         if (place < 0) {
             this.newborn(member, entity);
@@ -1266,7 +2308,7 @@ public final class Team implements Watcher {
 
     /** Whether the other turn is on the wrong side of this one. */
     private boolean isSwapped(final Member member, final int place) {
-        final boolean over = (int)INTS.getOpaque(this.plan.begun, place) != 0;
+        final boolean over = this.plan.hasBegun(place);
         return over != place < member.place;
     }
 
@@ -1281,6 +2323,10 @@ public final class Team implements Watcher {
     public void looksAt(final Here here, final Entity entity) {
         final Member member = this.turnOf(here);
         if (member == null || entity == member.entity || entity instanceof Player) {
+            return;
+        }
+        if (!here.ofAreaThread && this.listening != null) {
+            this.reached(here, entity);
             return;
         }
         final int place = this.plan.placeOf(entity);
@@ -1329,6 +2375,10 @@ public final class Team implements Watcher {
     public void searches(final Here here, final Object type, final AABB box) {
         final Member member = this.turnOf(here);
         if (member != null && !member.isNear(box) && !Interests.isForPlayers(type)) {
+            if (!here.ofAreaThread && this.listening != null) {
+                this.reached(here, null);
+                return;
+            }
             this.searchesFar(member, type, box);
         }
     }
@@ -1346,7 +2396,7 @@ public final class Team implements Watcher {
                 this.learn(member, type, range, high);
             }
             for (int i = 0; i < this.count; ++i) {
-                final Member other = this.plan.members[i];
+                final Member other = this.members[i];
                 final Entity running = other.entity;
                 if (other != member && running != null && Interests.covers(type, running) && running.getBoundingBox().intersects(box)) {
                     this.awaitEnd(member, other);
@@ -1390,9 +2440,10 @@ public final class Team implements Watcher {
     /** What was counted since the last report. */
     private List<String> report() {
         final List<String> lines = new ArrayList<>();
+        long again = 0L, helped = 0L, asked = 0L;
         long ran = 0L, plan = 0L, run = 0L, idle = 0L, wait = 0L, uses = 0L, edges = 0L, contacts = 0L, swaps = 0L, looks = 0L, wide = 0L, newborns = 0L, waits = 0L, rights = 0L, rightWaits = 0L,
             calls = 0L;
-        for (final Member member : this.plan.members) {
+        for (final Member member : this.members) {
             ran += member.ran;
             plan += member.planNanos;
             run += member.runNanos;
@@ -1405,11 +2456,16 @@ public final class Team implements Watcher {
             looks += member.looks;
             wide += member.wide;
             newborns += member.newborns;
+            again += member.again;
+            helped += member.helped;
+            asked += member.asked;
+            member.again = member.helped = member.asked = 0L;
             member.newborns = 0L;
             waits += member.waits;
             rights += member.rights;
             rightWaits += member.rightWaits;
             calls += member.calls;
+            this.workBefore = 0L;
             member.ran = member.planNanos = member.runNanos = member.idleNanos = member.waitNanos = member.usesMade = member.edgesMade = member.contacts = member.swaps = member.looks
                 = member.wide = member.waits = member.rights = member.rightWaits = member.calls = 0L;
         }
@@ -1420,13 +2476,40 @@ public final class Team implements Watcher {
         lines.add(String.format(Locale.ROOT, "per 1000 turns: uses %.1f, orders %.1f, not planned: writes %.3f (in another order %.3f), looks %.3f, searches %.3f, new ones %.3f; waited %.3f, write right %.2f"
             + " (waited %.3f), calls %.2f, fences %.2f", uses * 1e3 / turns, edges * 1e3 / turns, contacts * 1e3 / turns, swaps * 1e3 / turns, looks * 1e3 / turns, wide * 1e3 / turns, newborns * 1e3 / turns,
             waits * 1e3 / turns, rights * 1e3 / turns, rightWaits * 1e3 / turns, calls * 1e3 / turns, this.fencesSeen * 1e3 / turns));
+        lines.add(String.format(Locale.ROOT, "%.1f %% of the turns on the same thread as before, %.1f %% taken over, cards up to date in %.1f us, %.1f entities asked for the plan", again * 100.0 / turns, helped * 100.0 / turns,
+            this.cardNanos / passes / 1e3, asked / passes));
+        lines.add(this.ahead.describe());
+        long rested = 0L;
+        for (final Member member : this.members) {
+            rested += member.restNanos;
+            member.restNanos = 0L;
+        }
+        lines.add(String.format(Locale.ROOT, "loud turns %.1f of a pass, %.1f us, of them alone %.1f, %.1f us; listeners in the main thread's turns %.2f, everybody has to rest for %.2f of them; it has waited for the next one %.2f times, %.1f us; stops %.2f, %.1f us until all stand, %.1f us until they go on, the others have rested %.1f us together",
+            this.loudTurns / passes, this.loudNanos / passes / 1e3, this.aloneTurns / passes, this.aloneNanos / passes / 1e3, this.loudListeners / passes, (this.plan.loud.box ? this.wideListeners : this.loudListeners) / passes, this.loudWaits / passes, this.loudWaitNanos / passes / 1e3, this.stops / passes, this.stopNanos / passes / 1e3,
+            this.stoppedNanos / passes / 1e3, rested / passes / 1e3));
+        lines.add(String.format(Locale.ROOT, "calls of quiet turns %.2f of a pass, of them %.2f beside the others", this.served / passes, this.servedBeside / passes));
+        this.served = this.servedBeside = 0L;
+        this.aloneTurns = this.aloneNanos = this.loudTurns = this.loudNanos = this.loudListeners = this.wideListeners = this.loudWaits = this.loudWaitNanos = this.stops = this.stopNanos = this.stoppedNanos = 0L;
+        this.cardNanos = 0L;
         for (int kind = 0; kind < 2; ++kind) {
             for (int threads = 0; threads <= MOST_COUNTED; ++threads) {
                 final long[] sums = this.sumsOf[kind][threads];
                 if (sums[0] != 0L) {
                     final double us = sums[0] * 1e3;
-                    lines.add(String.format(Locale.ROOT, "%s on %d threads: %d passes, %.0f turns each, %.1f us on the clock, all threads: plan %.1f, turns %.1f, idle %.1f us",
-                        kind == 0 ? "entities" : "players", threads, sums[0], sums[1] / (double)sums[0], sums[2] / us, sums[3] / us, sums[4] / us, sums[5] / us));
+                    lines.add(String.format(Locale.ROOT, "%s on %d threads: %d passes, %.0f turns each, %.1f us on the clock, all threads: plan %.1f, turns %.1f, idle %.1f us%s",
+                        (ROTATE != null && threads < ROTATE.length ? ROTATE[threads] + " " : "") + (kind == 0 ? "entities" : "players"), ROTATE != null && threads < ROTATE.length ? Integer.parseInt(ROTATE[threads].replaceAll("[a-z]", "")) : threads, sums[0], sums[1] / (double)sums[0], sums[2] / us, sums[3] / us, sums[4] / us, sums[5] / us, this.medians(kind, threads)));
+                    if (kind == 0 && threads > 0) {
+                        final StringBuilder line = new StringBuilder("  main thread:");
+                        for (int step = 0; step < STEPS; ++step) {
+                            line.append(String.format(Locale.ROOT, " %s %.1f", STEP_NAMES[step], this.stepsOf[threads][step] / sums[0] / 1e3));
+                            this.stepsOf[threads][step] = 0L;
+                        }
+                        lines.add(line.append(" us").toString());
+                    }
+                    if (CoreCounts.ON) {
+                        lines.add("  per turn: " + CoreCounts.describe(this.countsOf[kind][threads], sums[0], sums[1]));
+                        Arrays.fill(this.countsOf[kind][threads], 0L);
+                    }
                     Arrays.fill(sums, 0L);
                 }
             }
@@ -1445,10 +2528,16 @@ public final class Team implements Watcher {
                 .forEach(hole -> lines.add("  " + hole.getValue() + " times: " + hole.getKey()));
             this.holes.clear();
         }
+        lines.add(TrackerPass.report());
+        lines.add(ChunkSends.report());
+        final String callers = PlayerCalls.report();
+        if (callers != null) {
+            lines.add(callers);
+        }
         this.logged = 0;
         this.passNanos = 0L;
         this.fencesSeen = 0L;
-        this.windowContacts = 0L;
+        this.contactsBefore = 0L;
         return lines;
     }
 

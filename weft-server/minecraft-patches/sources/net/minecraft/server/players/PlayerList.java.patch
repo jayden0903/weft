@@ -9,7 +9,7 @@
      private final Map<UUID, ServerPlayer> playersByUUID = Maps.newHashMap();
      private final UserBanList bans = new UserBanList(USERBANLIST_FILE);
      private final IpBanList ipBans = new IpBanList(IPBANLIST_FILE);
-@@ -480,9 +_,27 @@
+@@ -480,9 +_,32 @@
          return optional;
      }
  
@@ -21,6 +21,7 @@
 +                this.save(player);
 +            } else {
 +                player.lastSave = 0; // he is due again at once. If he has left, he was saved then
++                this.weft$saveAt = 0L;
 +            }
 +        })) {
 +            return false;
@@ -28,6 +29,10 @@
 +        player.lastSave = MinecraftServer.currentTick;
 +        return true;
 +    }
++
++    /** Before this tick no player is due to be saved, if the interval is still {@link #weft$saveEvery}: nobody has to be asked. Written by the thread of an area, too. */
++    private volatile long weft$saveAt;
++    private int weft$saveEvery;
 +    // Weft end - areas
 +
      protected void save(ServerPlayer player) {
@@ -122,7 +127,7 @@
          for (int i = 0; i < this.players.size(); i++) {
              ServerPlayer serverPlayer = this.players.get(i);
              // CraftBukkit start - Test if player receiving packet can see the source of the packet
-@@ -1067,6 +_,7 @@
+@@ -1067,22 +_,33 @@
      public void saveAll() {
          // Paper start - Incremental chunk and player saving
          this.saveAll(-1);
@@ -130,14 +135,32 @@
      }
  
      public void saveAll(final int interval) {
-@@ -1076,6 +_,7 @@
++        if (interval != -1 && interval == this.weft$saveEvery && MinecraftServer.currentTick < this.weft$saveAt && weft.area.Areas.divides()) return; // Weft - areas
+         io.papermc.paper.util.MCUtil.ensureMain("Save Players" , () -> { // Paper - Ensure main
+         int numSaved = 0;
+         final long now = MinecraftServer.currentTick;
++        // Weft start - areas
++        long weftFirst = now;
++        this.weft$saveEvery = interval;
++        this.weft$saveAt = interval == -1 ? 0L : Long.MAX_VALUE;
++        // Weft end - areas
          for (int i = 0; i < this.players.size(); i++) {
              final ServerPlayer player = this.players.get(i);
              if (interval == -1 || now - player.lastSave >= interval) {
 +                if (interval == -1 || !this.weft$saveLater(player)) // Weft - areas
                  this.save(player);
                  if (interval != -1 && ++numSaved >= io.papermc.paper.configuration.GlobalConfiguration.get().playerAutoSave.maxPerTick()) {
++                    this.weft$saveAt = 0L; // Weft - areas - the others in the next tick
                      break;
+                 }
+             }
+             // Paper end - Incremental chunk and player saving
++            weftFirst = Math.min(weftFirst, player.lastSave); // Weft - areas
+         }
++        if (interval != -1 && this.weft$saveAt != 0L) this.weft$saveAt = weftFirst + interval; // Weft - areas
+         return null; }); // Paper - ensure main
+     }
+ 
 @@ -1216,6 +_,24 @@
          // Paper end - Configurable player collision
      }

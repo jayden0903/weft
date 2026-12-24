@@ -69,6 +69,8 @@ locked	RadiusAwarePrioritisedExecutor$DependencyTree	weft$*	under the lock of th
 replaced	RadiusAwarePrioritisedExecutor	weft$order	volatile, set when the world is made
 safe	RegionizedPlayerChunkLoader	weft$progress	volatile. Workers set it, the server thread takes it back before it looks at the loaders
 main	RegionizedPlayerChunkLoader	weft$last	at the front and between two ticks
+turn	AreaRun	ENDED	each thread counts at its own place, the server thread adds it up when they are at rest
+locked	AreaRun	NOT_ENDED	during the turns under a lock, read by the server thread when they are over
 
 # ---- what the base and the areas of the tick give to each area; until then one thread uses it
 area	ServerLevel	entityTickList|blockEvents|blockEventsToReschedule|simpleRandom	each area has its own (weft.area.Area), the one of the level is for a level that is one area
@@ -244,12 +246,16 @@ safe	weft/net/LoopQueue	*	a queue for many writers and one reader; consumer is f
 safe	weft/net/MainWaker	state	read and written with fences, first announced and then looked again
 main	weft/net/MainWaker	handledMoves|watch	between ticks
 main	weft/world/Warmup	*	between ticks, only with weft.awake
+locked	weft/net/ProtocolChange	changes	of one protocol change, under its own lock: written by the event loop, read by the server thread
+safe	weft/net/NetLoops	foreign	volatile, only ever set to true, by event loops
 locked	weft/net/NetLoops	*	replaced under the lock of the class, volatile
+safe	weft/net/LoopLoad	server|thread|busy|before|given|asked|waited	volatile or atomic. The server thread looks once a second, the event loop answers with its id and the time that a task waited, and the thread that takes connections reads numbers: an old one gives a player another thread, no more
+main	weft/net/LoopLoad|weft/net/LoopLoad$Group	*	at the end of a tick
 main	weft/net/News	*	between ticks, when packets of players are handled
 safe	weft/net/PacketPromise	*	of one packet, on its event loop
 locked	weft/net/PlayerNumbers	connections|players|version|roster|left|taken	changed under its own lock. The arrays are replaced and volatile, a number that was given back is free after the next front
 replaced	weft/net/Tape	all	under the lock of the class, before the thread of the new one starts to run areas
-main	weft/net/Tape	ticks	at the end of a tick
+main	weft/net/Tape	ticks|ticking	at the beginning and the end of a tick, while no area runs
 locked	weft/net/Tape	known|usable|compressed|IDS	found once under the lock of the class, known is volatile and comes last
 turn	weft/net/Tape|weft/net/Tape$Segment	*	each thread that runs areas writes its own, and in a team all members that of the main thread under its lock. Event loops read what is before the head, which is written with a fence
 locked	weft/net/TapeConnection	place	under the lock of Roster; the bits it stands for are changed under the lock of the door of the connection
@@ -260,8 +266,25 @@ safe	weft/net/TapeReader|weft/net/TapeReader$Cursor	*	only its event loop. noted
 locked	weft/save/PlayerFiles	*	under its lock, the writer takes what others give. given and done are also read without it: they only grow, and who reads an older done only takes the lock
 locked	weft/save/FileReaders	kinds	bits that are only ever set, under the lock of the class; read without it by whoever saves
 tool	weft/save/SaveCount	*	numbers for who measures with -Dweft.saves.log
+main	weft/net/ChunkSends	WAITING|current|before|held|passes|chunks|alone|single|few|lastPass|crowd|crowds|notes|early|changed	before the threads begin and when they are done
+main	weft/net/ChunkSends$Crowd	pass|sent	the others read the pass from their piece
+safe	weft/net/ChunkSends$Crowd$Note	packet	written by whoever has the piece before its volatile state says so
+main	weft/net/ChangedBlocks	*	the server thread puts the pieces down and sends what they have made
+safe	weft/net/ChunkSends	closed|failure	volatile
+main	weft/net/TapeStrip	open|waits|numbers|roster	before the threads begin and when they are done
+turn	weft/net/TapeStrip	*	of the thread that writes it; the main thread reads it when all are done
+main	weft/net/TapeStrips	strips|places|started	before the threads begin
+turn	weft/net/TapeStrips	sent	each piece of the loop has a place of its own, the main thread reads them when all are done
+main	weft/net/TrackerPass	running|eyes|passes|entitiesSeen|later|besides|finished|lastFinish|beside|added|done|watch|asked|spent	before the threads begin and when they are done, or read by nobody else meanwhile
+safe	weft/net/TrackerPass	closed|failure|woken	volatile, or atomic
+turn	weft/net/TrackerPass$Eye	*	of its thread
+locked	weft/net/ChunkShare|weft/net/ChunkShare$*	*	entry() is synchronized. What is known of a chunk is written by the one thread that has claimed it in this pass, and read after ready, which is volatile
 main	weft/net/JoinQueue|weft/net/JoinQueue$*|weft/net/TrackerBatch|weft/net/ViewTracker|weft/net/ViewerState|weft/net/IdleScan|weft/net/ChunkShare|weft/net/ChunkShare$*|weft/net/RegistryCache	*	joins, tracker and chunk sending: the server thread alone
 area	weft/net/IdleTracking|weft/net/TrackedViewers	weft$*	belongs to the entity. weft$foreign is only ever set to true; weft$broadcasts counts in the verify mode
+main	weft/net/JoinWarmup	running	the server thread starts and ends it
+safe	weft/net/JoinWarmup	stopped|steps|practice	stopped is volatile and only becomes true. The others go from one thread to the other through a latch
+safe	weft/net/Scratch	*	one buffer for each thread
+safe	weft/world/LentSection	*	written before the thread that saves gets it, through the queue of the executor
 safe	weft/net/LazySend|weft/net/SharedFrame|weft/net/SharedPacket	*	of one connection or packet; what several threads read is written before they get it
 main	net/minecraft/network/Connection	joinAttemptsThisTick|currTick	the server thread handles connections between two ticks
 
@@ -318,7 +341,8 @@ locked	weft/state/SharedMap|weft/state/RecordSet	*	one writer at a time under a 
 main	weft/engine/HopperPrecheck	*	one loop at a time, off while several areas tick
 safe	weft/engine/*	*	the thread pool: the owner writes, workers read what is volatile. Only the server thread may start a loop, for others parallelFor says no
 safe	weft/area/Area	state|wanted|runner|sleeps	volatile. Whoever runs the area writes state and runner, the main thread wanted, and each looks at the other's after its own write
-main	weft/area/Area	successor|cost|team|watch|teamRestsUntil|crowded	written at the front and at the end of a step, before the area is given to a thread or after it came back
+main	weft/area/Area	successor|cost|team|watch|teamRestsUntil|playersRestUntil|crowded|onItsOwn	written at the front and at the end of a step, before the area is given to a thread or after it came back
+main	weft/team/PlayerCalls	*	before the pass begins
 main	weft/area/Area	cells|players|place|landChanged|mayHaveParts|partsSince|seed|connections	at the front. The list of the players is replaced, also when one leaves in a lane turn
 area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server thread at the front or while it is at rest
 main	weft/area/AreaMap	cells	a map for one writer and many readers. The server thread adds and removes land when the chunk system runs, while no area runs or all of the level rest
@@ -326,31 +350,66 @@ main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|
 locked	weft/area/AreaMap	strays	under its own monitor while areas run
 main	weft/area/AreaRun	trial	at the front and after the barrier
 main	weft/area/TeamGain	*	at the front and after the barrier
+main	weft/area/HelperGain	*	between two ticks
+main	weft/area/BlockTrial	*	a trial of whole ticks
+main	weft/area/AreaRun	inTrial	at the front of the areas
+main	weft/area/AreaRun	shared	at the front of the areas
+area	weft/area/Loud	*	whoever runs the area; the server thread reads it at the front
 main	weft/area/AreaMap$Cell	*	at the front. The area of a cell does not change while areas run
 main	weft/world/SlowRound	made	areas and their tables are made by the server thread
 area	weft/world/SlowRound	credit	of the table of one area
-main	weft/area/AreaRun	ARRIVALS|AGAIN|leftId|left|hadTurn|beside	written by the server thread, which does everything that takes an entity to another area or level; beside only while no area runs
-main	weft/area/AreaRun$AreaWork	asked	only the server thread looks for areas whose turns wait for it
-locked	weft/area/AreaRun$AreaWork	thrown|where	under the monitor of the work, read after the barrier
+main	weft/area/AreaRun	ARRIVALS|AGAIN|leftId|left|hadTurn|beside|inRound	written by the server thread, which does everything that takes an entity to another area or level; beside and inRound only while no area runs
+safe	weft/area/AreaWork	next|done|open|states|looking	atomic
+locked	weft/area/AreaWork	thrown|where	under the monitor of the work, read after the barrier
 area	weft/area/Budgets	*	the part of one area, given at the front
 area	weft/area/Tickers	*	the block entities of one area
 safe	weft/lane/Lane	mainSleeps	volatile, first announced and then looked again
-main	weft/lane/Lane	main|floor|inLane|streak|lastAnswer|serving	only the server thread
+main	weft/lane/Lane	serving|heardInAll	of the calls that the server thread serves, and of the listeners that it calls
+main	weft/lane/Lane	main|floor|inLane|streak|lastAnswer	only the server thread
 safe	weft/lane/Lane$Loan	*	handed over through a volatile field: one thread waits while the other has it
 safe	weft/area/Areas	REPORTED	a set for several threads
 main	weft/area/Areas	running|reported|asking	while the main thread is alone. Whoever gets an area sees it
 safe	weft/area/AreaThread	parked	volatile, first announced and then looked again
-safe	weft/area/Crew	held|current|started|threads	volatile, written by the main thread only
-main	weft/area/Crew	owner|lastId	before any work is published
+main	ServerCommonPacketListenerImpl	weft$suspendedAt|weft$suspensions	around the send loop at the end of the levels
+main	weft/area/AreaMap	subTicks|time|disordered|lastFront|newCells	at the front or at the end of the level; the time packets are only read by areas
+safe	weft/area/AreaMap	eventsWait	areas only ever set it, the front takes it back
+safe	weft/area/AreaMap	tablesWait	volatile. Areas only ever set it, the server thread takes it back at the end, when none runs
+main	weft/area/Slate	*	made at the front. While areas run each area has its own row in every table, and only its thread writes there
+main	weft/area/AreaRun	ticked|tickedAt|endsInTurns	before and after the areas
+safe	weft/area/Crew	heldUntil	volatile, written by the main thread only
+main	weft/area/ChunkWork	*	only the server thread runs tasks of the chunk system, and only it asks for these
+main	weft/area/PacketRound	*	the server thread takes the packets from the queue and gives them to the areas before their threads begin
+tool	weft/area/PacketRound$Counted	*	for weft.areas.packets.count, the server thread
+safe	weft/area/PacketRound$Round	*	a LongAdder and a volatile field, read after the barrier
+safe	weft/area/PacketRound$Queued	*	by the server thread, or while areas run by whoever has the area of the player; the barrier is between them
+main	weft/area/Trace	*	measuring, on the server thread
+safe	weft/area/Crew	held|current|beside|started|threads	volatile, written by the main thread only
+main	weft/area/Crew	owner|lastId|kept	before any work is published
+safe	weft/area/Beside	pieces|size|closed|failure	volatile. The server thread writes the size after the piece
+main	weft/area/Beside	finished|busy	the server thread, which puts the pieces down
+safe	weft/area/Beside$Piece	state	volatile, taken with a compare and set
+turn	weft/area/AreaThread	seenBeside	of that thread
+safe	weft/area/Crew	waiting|aside	volatile; whoever takes the task aside does it under the lock or with a compare and set, a thread that finds an old value waits as before
+tool	weft/area/Crew	publishedAt|publishedKind	for weft.picture, the server thread
+tool	weft/Picture|weft/Picture$*	*	only with weft.picture: a pen for each thread
 safe	weft/area/Work	id	written before the work is published in a volatile field
 area	weft/area/Counter	*	counts for one area
 main	weft/lane/PluginBlocks	any	written while plugins make their blocks, fluids and items, before the first tick or on the server thread between two ticks
 main	weft/lane/Lane	everything|heard	only the server thread
+main	weft/lane/Lane	opened|openedAt|listenerNanos|othersNanos	only the server thread
+tool	weft/lane/LaneTrace|weft/lane/LaneTrace$*	*	only with weft.lane.trace: sums in maps for several threads, each sum under its own monitor
+main	weft/lane/TaskSpread	*	tasks begin on the server thread
 main	weft/lane/Api	turn|last|caller	only the server thread writes them
 tool	weft/lane/LaneStats	*	counters for /weft lane
 area	weft/lane/Phase	*	of one part of the tick of one area
+safe	weft/compat/quiet/QuietMoves	known	volatile, and always replaced as a whole
+tool	weft/compat/quiet/QuietMoves|weft/compat/quiet/QuietPackets$Slot	left|called	only to be shown, an update that is lost does not matter
+safe	weft/compat/quiet/QuietPackets|weft/compat/quiet/QuietPackets$Slot	latest|slots|known	volatile, or a ConcurrentHashMap; what is known is replaced as a whole and everybody finds the same
+main	weft/compat/quiet/QuietReport|weft/compat/quiet/QuietReport$Calls	*	listeners run on the server thread
+safe	weft/compat/protocollib/ProtocolLib	quiet	volatile, and always replaced as a whole
 safe	weft/lane/PluginChannels	stock	whoever finds an old value looks closer
 main	weft/lane/PluginChannels	sending	only the server thread
+main	weft/lane/PluginChannels	asked	only the server thread
 locked	weft/lane/PluginTurns	epoch	volatile, changed under the lock of the class
 turn	weft/area/Here	*	of its own thread. The main thread reads it while that thread stands at a call
 turn	weft/net/TrackerBatch$Open	*	of its own thread
@@ -359,9 +418,25 @@ main	weft/turn/Turns	own	while the main thread is alone
 safe	weft/team/Team	stopped|segment|failure|right|changed	volatile. The main thread writes stopped and segment, right goes from one member to another with a compare and set
 safe	weft/team/Team	changes|pathChanges|holes	under a lock, read by others after the volatile count
 main	weft/team/Team	*	written by the main thread before a pass is published and after its last member has left
+safe	weft/team/Ahead	*	state is atomic and hands the plan over: the server thread offers it, one other thread takes it, and nobody touches the rest while that one has it
+main	weft/team/CardPlan	*	as in Plan: by the server thread, or the one thread of Ahead, before a pass, and in it by the member that took the piece
+main	weft/team/PlayerPlan	*	as in Plan
+turn	weft/team/Cards	cards	the card of an entity is written by whoever runs its turn, and by the server thread between two passes
+locked	weft/team/Cards	stale|staleCount	under the lock of the cards
+main	weft/team/Cards	*	between two passes
+main	weft/team/Warming	cards|threads	before the threads are woken
+turn	weft/team/Warming	done	each thread has a line of its own
+area	weft/team/Worth	*	whoever runs the area
+tool	weft/team/CoreCounts	*	only to look at the counters of the processor
+main	weft/team/LoudTurns	next	only the server thread takes loud turns
+main	weft/team/LoudTurns	*	as in Plan: made with it before the first turn, how by the member that took the piece. Nobody writes it while turns run
+main	weft/team/LoudTurns$Share	*	between two passes
 safe	weft/team/Plan	*	by main before a pass. During it every place, tile and queue is written with atomic operations or by the member that took the piece, and read after the step is counted as done
 turn	weft/team/Member	*	of its thread. Others read the volatile fields, and its part of the plan after that step
 safe	weft/team/Kind	seen|member|thinks	written under a lock with the same values by everybody
+main	weft/team/PlayerTurns	dumped|rested	after a pass and before the loop over the connections
+turn	weft/team/PlayerTurns$Players	rested|times	each turn writes its own place
+locked	weft/world/TicketClock$Page	*	like the clock itself under the ticket lock of its region
 main	weft/team/Kind	*	between two passes
 main	weft/team/Interests	types	between two passes
 safe	weft/team/Team$Pass	closed|inside	volatile
@@ -376,8 +451,11 @@ safe	weft/compat/protocollib/Door	*	volatile, of one connection. Two threads tha
 safe	weft/compat/protocollib/Injection	processed	a ThreadLocal of ProtocolLib
 turn	weft/compat/protocollib/Move	*	of one round
 main	weft/compat/protocollib/Round	*	listeners are called on the server thread. Others ask for the thread before they look
+main	weft/compat/protocollib/PairingRound	given|marker	the same
+turn	weft/compat/protocollib/Values	copy	of one round
 tool	weft/lane/PluginCount|weft/lane/PluginCount$*|weft/lane/PluginSampler|weft/lane/PluginWeave	*	only with weft.plugins.count: calls on the server thread are counted, the sampler has a lock
 start	weft/api/TickThreads	check	before any plugin is loaded
+tool	weft/Counts|weft/Counts$*	*	only with weft.counts: each thread writes its own, the server thread reads them between two ticks
 tool	weft/AbTest|weft/ScaleTest|weft/Timings|weft/Verify|weft/Weft|weft/*Test*	*	measuring and checking on the server thread; counters of the verify mode are for several threads
 
 # ---- one object for the whole process
@@ -417,9 +495,23 @@ start	io/papermc/paper/*	*	filled while the server starts, or made by a call for
 
 # ---- faster methods for a known Skript: weft.compat, weft.skript. Scripts run on the server thread, also those that hear an event of an area thread (weft.lane.Lane), so areas add no thread here.
 # The other threads are Skript's own: asynchronous events and tasks, and the thread that saves variables
-locked	weft/compat/ClassPatches	plan	made once per plugin object under the lock of the class, volatile, and never changed afterwards
+locked	weft/compat/ClassPatches	PLANS	a ConcurrentHashMap; a plan is made once per plugin object under the lock of the class and never changed afterwards
+locked	weft/compat/grim/Loops$Tasks|weft/compat/grim/Loops$Tasks$Piece	*	only used under the lock of GrimAC's LatencyUtils that it belongs to
+turn	weft/compat/grim/loops/*	*	of an entity as one player sees it; GrimAC changes and asks these on the event loop of his connection
+safe	weft/compat/grim/PassPart	REPORTED	a set for several threads
+safe	weft/compat/grim/LateList	maker|made	made once under the lock of the list; made is volatile and comes last
+safe	weft/compat/grim/Reads	CONTENTS|listeners	whoever fills a place writes a whole entry, whose fields are final; of two that write at once one has to read again. listeners is volatile and always replaced as a whole
+turn	weft/compat/grim/Reads	kept|sweeping|channel|buffer|id|behindId|start|length|slot	each event loop has its own
+safe	weft/compat/grim/Reads$Content	age	only decides when an entry goes; a lost change lets it go a little earlier or later
+turn	weft/compat/grim/passcode/ac/grim/grimac/manager/CheckManager	weft$known	of one player, on the event loop of his connection
+safe	weft/compat/grim/passcode/*	weft$known	volatile, always replaced as a whole, and asked whether it belongs to the list that is there
+turn	weft/compat/grim/readcode/*	*	of one wrapper, which the thread that reads the packet has just made
+turn	weft/net/Pass	past	of one connection, on its event loop
+safe	weft/net/ItemBytes	ENTRIES|turn	records that say of which text they were made. Whoever fills a place writes a whole one; an update of turn that is lost only takes another place
+tool	weft/net/NetCost	ids	for the comparison inside one server
 start	weft/skript/Names	keepEmptyEnd	before the first class of Skript is defined
-locked	weft/skript/Changes	*	counted under Skript's lock for global variables, read under the same lock
+safe	weft/skript/Changes	waiting	volatile, written together with the queue of changes under the lock of weft$lastChange
+locked	weft/skript/Changes	*	counted under Skript's lock for global variables. Whoever reads a value without the lock looks at the count again afterwards
 safe	weft/skript/Name	*	only used under Skript's lock for global variables. Several readers may write these at the same time, each writes what is right; a Place has only final fields
 safe	weft/skript/Names	names	a ConcurrentHashMap
 locked	weft/skript/PerClass	USED|slots	under the lock of USED
@@ -431,9 +523,45 @@ safe	weft/skript/code/*Variables	localVariables|changeQueue|saveQueue	of Skript:
 locked	weft/skript/code/*VariablesMap	*	the global one under Skript's lock for global variables; the one of an event belongs to the thread that runs its triggers
 safe	weft/skript/code/*Yggdrasil	weft$serializable	see PerClass
 safe	weft/skript/code/*Arithmetics|weft/skript/code/*Comparators|weft/skript/code/*Converters	*	PerTypes: arrays that are replaced under a lock and written with a release; weft$byLeft is volatile
+safe	weft/skript/code/*ArithmeticChain|weft/skript/code/*EventValueExpression|weft/skript/code/*PropertyBaseExpression|weft/skript/code/*PropCondContains	weft$last|weft$types	the last answer in an object with final fields, which also says for what it was given: a thread that finds another one asks again
+safe	weft/skript/code/*VariableString	weft$sent	the same, see Letters$Filled
+safe	weft/skript/code/*Trigger	weft$code	written with a release by the thread that compiles. Code has only final fields
+safe	weft/skript/code/*Trigger	weft$runs|weft$nanos	only the server thread counts (Code.isMain). weft$again may lose a run or two, then the trigger is compiled a little later
+safe	weft/skript/code/*Trigger	weft$numbers|weft$texts|weft$looked	found once in what Skript has registered. Whoever still sees null does it in Skript's way
+safe	weft/skript/code/*Classes	weft$usual|weft$ownText|weft$ownIds	an answer about types that Skript registers before it reads its scripts. Whoever still sees false asks once more
+start	weft/skript/code/*ChatMessages	weft$codes	addons register their codes while they start
+main	weft/skript/code/*SecLoop|weft/skript/code/*LoopSection	current|iteratorMap|previous|nextValue|currentLoopCounter|weft$run	only compiled code comes here, and that runs on the server thread alone. The maps are Skript's own
+main	weft/skript/compile/LoopRun	*	of one run of a loop, on the server thread
+locked	weft/skript/compile/Compiler	USED|made|kept|bytes|nanos|hands|handsOf	under the lock of the class
+locked	weft/skript/compile/Compiler	thread	under the monitor of WAITING
+locked	weft/skript/compile/Writer|weft/skript/compile/Writer$Body|weft/skript/compile/Elements|weft/skript/compile/Elements$Uses|weft/skript/compile/Parts|weft/skript/compile/Part$*|weft/skript/compile/Lines|weft/skript/compile/Lines$*|weft/skript/compile/Live|weft/skript/compile/Answers$Look	*	made for one trigger by the thread that compiles it, under the lock of Compiler
+safe	weft/skript/effect/Letter	chat|bar|display	what is made of the parts, which do not change. Two who make it at the same time make equal ones; Repeated and components have only final fields
+safe	weft/skript/effect/Letters	ENTRIES	records: whoever fills a place writes a whole one, and a reader compares what it is for
+safe	weft/skript/effect/Strings	SEARCHES|SMALL	the same
+safe	weft/skript/Everybody	last	volatile, of an object with only final fields
+main	weft/skript/PlayersNear	*	Near asks for it on the server thread alone, and not while areas or a team run
+turn	weft/skript/Near	*	of one run of a loop
+safe	weft/skript/Names	last	a wrong guess only costs a look into the map, which is asked by the same key
+safe	weft/skript/code/*Trigger	weft$still	written with a release before weft$code
+safe	weft/skript/code/*Variables	weft$datesLater	two who ask at the same time work out the same
+safe	weft/skript/code/*Variables	weft$storages|weft$files	worked out once, when Skript has opened its files. Whoever still sees the old number counts again, and whoever still sees false writes the line as Skript does
+main	weft/skript/compile/Answers	*	of one function, for its compiled code alone
+safe	weft/skript/compile/Code	answers	written before the code is published with a release
+main	weft/skript/compile/Note|weft/skript/compile/Carried|weft/skript/compile/Sight|weft/skript/compile/Together	*	asked before a trigger or a turn of a loop runs, on the server thread
+locked	weft/skript/compile/Seat	*	under the lock of the class
+safe	weft/skript/compile/Still	epoch|made	volatile. epoch goes up under the lock of the class, also on the threads that load scripts, made under the lock of BY_TRIGGER
+locked	weft/skript/compile/Still	ALL|BY_TRIGGER	under a lock of its own each
+main	weft/skript/compile/Still	*	of one trigger, asked before it runs, on the server thread
+safe	weft/text/ItemText	NAMES|LINES	records that say of which text they were made. Whoever fills a place writes a whole one
+safe	weft/text/PluginText	STYLES	as in BungeeText
+safe	weft/text/LegacyText	BY_INPUT|BY_TEXT	whoever fills a place writes a whole Known, whose text cannot change, and a reader compares the input
+safe	weft/text/LegacyText$Known	section|ampersand	texts: two who ask at the same time work out the same
 
 # ---- texts, items and copies of blocks without JSON, NBT and streams: weft.text. Every area thread and plugin code may call these; they remember only styles, which never change
 safe	weft/text/BungeeText|weft/text/LegacyText	STYLES	styles have only final fields; two who fill the same place at the same time make equal ones
+safe	weft/text/WrittenText	LAST	a wording has only final fields and its copy never changes. Threads may overwrite each other's places, that only costs the bytes
+safe	weft/text/WrittenText$Said	bytes	volatile, made from the copy that nobody can change: the same bytes whoever makes them
+turn	weft/text/WrittenText	changed	as the text itself: who changes it after sending it gets the same race with the event loop as in Paper, for this one text only
 turn	weft/text/LegacyText$Writer	*	of one call
 
 # ---- the way of a chunk to its file: weft.save.SaveFlow
@@ -443,6 +571,5 @@ main	weft/save/SaveFlow	nanosPerChunk|lastBytes|lastMove	only the unloads of the
 turn	weft/save/SaveFlow$Load	before	set under the lock of the table with the tasks of the file, read by the one who ends the task, after he took it out of the table
 turn	weft/save/SaveFlow$Load	packer|pack	of the thread that makes the NBT. Others compare packer with themselves and never find themselves
 turn	weft/save/SaveFlow$Pack	*	filled by who schedules the save, handed over by the queue of the executor, emptied by the one thread that runs it
-turn	weft/world/LentSection	*	filled by the thread that ticks the chunk, then given to the one that saves it through the queue of the executor
 area	weft/world/SectionMasks	*	as PalettedContainer$Data, which has it: written under the monitor of the container. until is volatile, written last and read first
 locked	weft/world/OneValue	shared	replaced as a whole under the lock of the class, never written into; volatile

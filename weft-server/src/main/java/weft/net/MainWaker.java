@@ -75,9 +75,11 @@ public final class MainWaker {
         return packet instanceof ServerboundMovePlayerPacket || packet instanceof ServerboundClientTickEndPacket;
     }
 
-    /** Main thread: a packet has been handled that did not wake it up. */
+    /** A packet has been handled that did not wake the main thread up. By that thread, or by one that runs an area. */
     public static void handledMove() {
-        handledMoves = true;
+        if (!handledMoves) {
+            handledMoves = true;
+        }
     }
 
     /** After a task was added to a queue of the main thread. */

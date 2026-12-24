@@ -1,0 +1,14 @@
+--- a/net/minecraft/world/entity/vehicle/AbstractBoat.java
++++ b/net/minecraft/world/entity/vehicle/AbstractBoat.java
+@@ -371,9 +_,9 @@
+                         && !(entity instanceof WaterAnimal)
+                         && !(entity instanceof Player)
+                         && !(entity instanceof Creaking)) {
+-                        entity.startRiding(this);
++                        weft.lane.PluginTurns.on(entity, () -> entity.startRiding(this));
+                     } else {
+-                        this.push(entity);
++                        weft.lane.PluginTurns.on(entity, () -> this.push(entity));
+                     }
+                 }
+             }

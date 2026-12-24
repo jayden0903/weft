@@ -30,6 +30,8 @@ public final class ScaleTest {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int SKIPPED = 2;
     private static final int TICKS = 20;
+    /** {@code -Dweft.scale.align=50}: every tick begins when the clock of the machine has a multiple of so many milliseconds, so that several servers tick at the same time. */
+    private static final int ALIGN = Integer.getInteger("weft.scale.align", 0);
 
     private static final int[] WORKERS = Arrays.stream(System.getProperty("weft.scale", "0").split(",")).mapToInt(text -> Integer.parseInt(text.trim())).distinct().toArray();
     /** So many workers have to be started. */
@@ -61,6 +63,9 @@ public final class ScaleTest {
     }
 
     static void startTick() {
+        while (ALIGN != 0 && System.currentTimeMillis() % ALIGN > 1L) {
+            java.util.concurrent.locks.LockSupport.parkNanos(200_000L);
+        }
         if (tick == SKIPPED + TICKS) {
             report();
             tick = 0;
@@ -80,6 +85,7 @@ public final class ScaleTest {
             cpuWorkers = Crew.cpuNanos(THREADS);
             cpuAll = SYSTEM.getProcessCpuTime();
             SYSTEM.getCpuLoad(); // the next call gives the load since this one
+            Counts.clear();
             wall = System.nanoTime();
         }
     }
@@ -92,6 +98,9 @@ public final class ScaleTest {
     }
 
     private static void nextRound() {
+        if (Boolean.getBoolean("weft.lane.callers") && rounds % 10 == 0) {
+            weft.lane.LaneStats.describe().forEach(LOGGER::info);
+        }
         final int[] last = round.clone();
         for (int i = round.length - 1; i >= 0; --i) {
             if ((rounds & 1) == 1) {
@@ -111,11 +120,15 @@ public final class ScaleTest {
         final double load = SYSTEM.getCpuLoad();
         final long workers = Crew.cpuNanos(THREADS) - cpuWorkers;
         final long main = THREADS.getCurrentThreadCpuTime() - cpuMain;
-        final StringBuilder out = new StringBuilder(4096).append("{\"round\":").append(rounds).append(",\"place\":").append(place).append(",\"workers\":").append(round[place])
+        final StringBuilder out = new StringBuilder(4096).append("{\"time\":").append(System.currentTimeMillis()).append(",\"round\":").append(rounds).append(",\"place\":").append(place).append(",\"workers\":").append(round[place])
             .append(",\"players\":").append(MinecraftServer.getServer().getPlayerCount())
             .append(",\"wall\":").append(perTick(time)).append(",\"cpu_main\":").append(perTick(main)).append(",\"cpu_workers\":").append(perTick(workers))
             .append(",\"cpu_process\":").append(perTick(all)).append(",\"cpu_machine\":").append(perTick((long)(Math.max(0.0, load) * SYSTEM.getAvailableProcessors() * time)))
-            .append(",\"gc_ms\":").append(collectedMillis() - collected).append(",\"us\":{");
+            .append(",\"gc_ms\":").append(collectedMillis() - collected);
+        if (Counts.ON) {
+            Counts.write(out);
+        }
+        out.append(",\"us\":{");
         boolean first = true;
         for (final Timings.Phase phase : Timings.PHASES) {
             final int index = phase.ordinal();

@@ -66,3 +66,21 @@
          int floor = Mth.floor(x);
          int floor1 = Mth.floor(y);
          int floor2 = Mth.floor(z);
+@@ -420,7 +_,7 @@
+                         );
+                         if (!collisionEvent.callEvent()) continue;
+                         // CraftBukkit end
+-                        entity.startRiding(this.minecart);
++                        weft.lane.PluginTurns.on(entity, () -> entity.startRiding(this.minecart));
+                     } else {
+                         // CraftBukkit start
+                         if (!this.minecart.isPassengerOfSameVehicle(entity)) {
+@@ -430,7 +_,7 @@
+                             if (!collisionEvent.callEvent()) continue;
+                         }
+                         // CraftBukkit end
+-                        entity.push(this.minecart);
++                        weft.lane.PluginTurns.on(entity, () -> entity.push(this.minecart));
+                     }
+                 }
+             }

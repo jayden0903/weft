@@ -1,18 +1,22 @@
 package weft.net;
 
-import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
-import java.util.ArrayList;
-import java.util.List;
+import io.netty.util.Attribute;
+import io.papermc.paper.adventure.PaperAdventure;
+import java.util.Arrays;
+import java.util.Locale;
 import javax.annotation.Nullable;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import org.slf4j.LoggerFactory;
+import weft.Switch;
 import weft.Weft;
 
 /** What the {@link Tape} has to know about one connection. */
 public final class TapeConnection {
+
+    private static final Switch GROUPS = Switch.of("tapegroups", true);
 
     final Connection connection;
     final Channel channel;
@@ -21,6 +25,7 @@ public final class TapeConnection {
     @Nullable
     final weft.compat.protocollib.Injection injection; // Weft - heavy: of ProtocolLib, if that is there
     final TapeReader reader; // of the event loop
+    private final Attribute<Locale> language; // of the player
 
     /** Where the server finds this connection by a number. Written by the thread of the level. */
     volatile Place place;
@@ -44,17 +49,25 @@ public final class TapeConnection {
     private long drain; // the one that the next two belong to
     private int takes;
     private StockPipeline pipeline;
+    private Pass pass; // null if every packet has to go through all handlers
+    private boolean passIsOpen; // nobody has been called since that was looked at
     private Channel out; // where packet objects go
     private Tape.Segment segment; // a piece of it that is still to be written
     private int from;
     private int to;
     private int count;
     /**
-     * Packets that go through the pipeline one by one and to the socket one by one: written after the others have theirs,
-     * so that what the socket gets for one player lies together in memory.
+     * Packets that go through the pipeline one by one because a plugin looks at them: written after everybody has been told what he gets,
+     * player by player. What the plugin and the server keep for a player is then read once and not for every packet, and what the
+     * socket gets for one player lies together in memory.
+     *
+     * <p>A {@link Packet}, or bytes as the encoder makes them: a whole byte array, or a part of a piece of the tape.</p>
      */
-    private final List<Packet<?>> later = new ArrayList<>();
-    private boolean collects;
+    private Object[] later = new Object[16];
+    private long[] laterParts = new long[16];
+    private int laterCount;
+    private boolean groups;
+    private boolean waits; // the pipeline knows that something of this drain is still to be written
     boolean dirty; // written, but not flushed
 
     private TapeConnection(final Connection connection, final Channel seen, @Nullable final weft.compat.protocollib.Injection injection, final TapeReader reader) {
@@ -63,6 +76,7 @@ public final class TapeConnection {
         this.seen = seen;
         this.injection = injection;
         this.reader = reader;
+        this.language = channel.attr(PaperAdventure.LOCALE_ATTRIBUTE);
     }
 
     /** On the thread of the level. Null if every packet for this connection has to be sent on its own. */
@@ -90,13 +104,15 @@ public final class TapeConnection {
         return found;
     }
 
-    /**
-     * Whether the packets of this connection have been seen by nobody but the server so far. Never so if ProtocolLib watches it:
-     * its listeners may write something else into the object for each player, so each one needs his own, as on Paper.
-     */
+    /** Whether something was queued earlier, see {@link #unblock}. */
+    public boolean isWaiting() {
+        return this.waiting;
+    }
+
+    /** Whether the packets of this connection have been seen by nobody but the server so far. */
     public static boolean takesBytes(final Connection connection) {
         final TapeConnection found = connection.weft$tape;
-        return found != null && found.injection == null && found.seen == connection.channel && found.takesBytes;
+        return found != null && found.seen == connection.channel && found.takesBytes;
     }
 
     /** Whether the tape may be used for this connection. If not, packets have to be sent on their own. */
@@ -171,23 +187,26 @@ public final class TapeConnection {
 
     private void begin() {
         this.drain = this.reader.drain;
+        this.setWaits(false); // it is not, unless reading was broken off
         if (!this.connection.isConnected()) {
             this.takes = NOTHING;
             return;
         }
         if (this.injection != null) this.injection.beforePacket(); // Weft - heavy
         this.dirty = true;
-        // Weft - heavy: if somebody has put another channel there since, he gets the packets one by one, as with any task that was added before
+        // Weft - heavy: if somebody has put another channel there since, he gets the packets one by one and at once, as with any task that was added before
         this.out = this.connection.channel == this.seen ? this.channel : this.connection.channel;
         final StockPipeline pipeline = this.pipeline = this.out == this.channel ? StockPipeline.of(this.connection, this.channel) : null;
         if (pipeline == null || !pipeline.takesBodies()) {
             this.takes = PACKETS;
-            this.collects = pipeline != null && pipeline.collector() != null && pipeline.collector().begin(pipeline.prepender());
         } else if (pipeline.takesFrames() && pipeline.collector().begin(pipeline.prepender()) && Tape.isUsualFormat(pipeline.threshold())) {
             this.takes = FRAMES;
         } else {
             this.takes = BODIES;
         }
+        this.pass = this.takes == BODIES && Pass.SWITCH.on() && Tape.isUsualFormat(pipeline.threshold()) ? pipeline.pass() : null;
+        this.passIsOpen = false;
+        this.groups = pipeline != null && (GROUPS.on() || !pipeline.collector().begin(pipeline.prepender()));
         final boolean wantsPackets = this.takes == PACKETS;
         if (this.takesBytes == wantsPackets) {
             this.takesBytes = !wantsPackets;
@@ -218,10 +237,11 @@ public final class TapeConnection {
                 this.from = from;
                 this.to = to;
                 this.count = 1;
+                this.setWaits(true);
             }
         } else if (this.takes == BODIES) {
             final int start = from + Tape.headerLength();
-            this.writeBody(this.channel.alloc().directBuffer(to - start).writeBytes(segment.bytes, start, to - start));
+            this.writeBody(segment, segment.bytes, start, to);
         } else if (this.takes == PACKETS) {
             this.writeObject(Tape.decode(this.connection, segment, from, to));
         }
@@ -249,18 +269,19 @@ public final class TapeConnection {
         }
     }
 
-    private void deliverOne(final SharedPacket packet) {
+    private void deliverOne(final SharedPacket original) {
         final StockPipeline pipeline = this.pipeline;
-        final byte[] body = packet.shareable ? packet.body(this.channel, pipeline.encoder()) : null;
+        final SharedPacket packet = original.shareable ? original : original.in(this.language);
+        final byte[] body = packet == null ? null : packet.body(this.channel, pipeline.encoder());
         if (body == null) {
-            this.write(packet.packet);
+            this.writeObject(original.packet);
             return;
         }
         if (Weft.VERIFY) {
             packet.verify(this.channel, pipeline.encoder());
         }
         if (this.takes == BODIES) {
-            this.writeBody(this.channel.alloc().directBuffer(body.length).writeBytes(body));
+            this.writeBody(body, body, 0, body.length);
         } else if (body.length < (pipeline.threshold() < 0 ? Integer.MAX_VALUE : pipeline.threshold()) && WriteCollector.isSmall(body.length)) {
             pipeline.collector().writeBody(pipeline.prepender(), body, pipeline.threshold());
         } else {
@@ -280,40 +301,139 @@ public final class TapeConnection {
     }
 
     private void writeObject(final Packet<?> packet) {
-        if (this.collects) {
-            this.write(packet);
+        if (this.groups && this.takes != FRAMES) {
+            this.later(packet, 0, 0);
         } else {
-            this.later.add(packet);
+            this.write(packet);
         }
+    }
+
+    /** @param source what has these bytes and is not reused */
+    private void writeBody(final Object source, final byte[] bytes, final int from, final int to) {
+        if (this.groups) {
+            this.later(source, from, to);
+            return;
+        }
+        this.passIsOpen = false; // others have got packets since the last one, and a handler of theirs may have changed this pipeline
+        if (!this.passes(source, bytes, from, to)) {
+            this.writeBody(bytes, from, to);
+        }
+    }
+
+    private void later(final Object what, final int from, final int to) {
+        final int count = this.laterCount;
+        if (count == 0) {
+            this.setWaits(true);
+        }
+        if (count == this.later.length) {
+            this.later = Arrays.copyOf(this.later, count << 1);
+            this.laterParts = Arrays.copyOf(this.laterParts, count << 1);
+        }
+        this.later[count] = what;
+        this.laterParts[count] = (long) from << 32 | to;
+        this.laterCount = count + 1;
     }
 
     /** Everybody has got his packets of this drain. */
     void end() {
         this.finish();
-        if (!this.later.isEmpty()) {
-            for (int i = 0; i < this.later.size(); ++i) {
-                this.write(this.later.get(i));
-            }
-            this.later.clear();
+        final int count = this.laterCount;
+        if (count == 0) {
+            return;
         }
+        this.setWaits(false);
+        final Object[] later = this.later;
+        for (int i = 0; i < count && this.takes != NOTHING; ++i) {
+            final Object what = later[i];
+            if (what instanceof final Packet<?> packet) {
+                this.write(packet);
+                continue;
+            }
+            final byte[] bytes = what instanceof final Tape.Segment segment ? segment.bytes : (byte[]) what;
+            final int from = (int) (this.laterParts[i] >>> 32);
+            final int to = (int) this.laterParts[i];
+            if (!this.passes(what, bytes, from, to)) {
+                this.writeBody(bytes, from, to);
+            }
+        }
+        this.forget();
+    }
+
+    /** Writes the packet past all handlers if none of them would do anything with it. */
+    private boolean passes(final Object source, final byte[] bytes, final int from, final int to) {
+        final Pass pass = this.pass;
+        if (pass == null) {
+            return false;
+        }
+        if (!this.passIsOpen) {
+            if (!pass.isOpen()) {
+                this.pass = null; // for the rest of this drain
+                return false;
+            }
+            this.passIsOpen = true;
+        }
+        final boolean onTape = source instanceof Tape.Segment;
+        final int threshold = this.pipeline.threshold();
+        if (!onTape && !(WriteCollector.isSmall(bytes.length) && (threshold < 0 || bytes.length < threshold)) || !pass.takes(bytes, from, to)) {
+            return false;
+        }
+        if (onTape) {
+            pass.collector().writeFrames(pass.prepender(), bytes, from - Tape.headerLength(), to, 1); // its length is in front of it
+        } else {
+            pass.collector().writeBody(pass.prepender(), bytes, threshold);
+        }
+        return true;
+    }
+
+    private void setWaits(final boolean waits) {
+        if (this.waits != waits) {
+            this.waits = waits;
+            this.pipeline.encoder().weft$waiting = waits ? this : null;
+            this.pipeline.collector().waiting = waits ? this : null;
+        }
+    }
+
+    /**
+     * Somebody writes to this player past the tape, while it is read: a plugin that has seen a packet for another player. As in
+     * Paper, what was sent to this player before comes first.
+     */
+    public void writeNow() {
+        try {
+            this.end();
+        } catch (final Throwable e) {
+            this.fail(e);
+        }
+    }
+
+    private void forget() {
+        if (this.later.length > 4096) { // after a burst
+            this.later = new Object[16];
+            this.laterParts = new long[16];
+        } else {
+            Arrays.fill(this.later, 0, this.laterCount, null);
+        }
+        this.laterCount = 0;
     }
 
     /** Something went wrong with a packet for this player. The same as in {@code Connection.doSendPacket}. */
     void fail(final Throwable cause) {
         this.takes = NOTHING; // for the rest of this drain
         this.segment = null;
-        this.later.clear();
+        this.setWaits(false);
+        this.forget();
         LoggerFactory.getLogger(TapeConnection.class).error("NetworkException: {}", this.connection.getPlayer(), cause);
         this.connection.disconnect(Component.translatable("disconnect.genericReason", "Internal Exception: " + cause.getMessage()));
     }
 
     private void write(final Packet<?> packet) {
+        this.passIsOpen = false;
         this.connection.weft$write(this.out, packet); // Weft - heavy: not into the proxy, which would ask again
     }
 
-    private void writeBody(final ByteBuf body) {
+    private void writeBody(final byte[] bytes, final int from, final int to) {
+        this.passIsOpen = false;
         final PacketPromise promise = new PacketPromise(this.channel);
-        this.pipeline.encoderContext().write(body, promise);
+        this.pipeline.encoderContext().write(this.channel.alloc().directBuffer(Math.max(to - from, 256)).writeBytes(bytes, from, to - from), promise);
         promise.fireExceptionOnFailure();
     }
 
@@ -322,6 +442,7 @@ public final class TapeConnection {
         final Tape.Segment segment = this.segment;
         if (segment != null) {
             this.segment = null;
+            this.setWaits(false);
             this.pipeline.collector().writeFrames(this.pipeline.prepender(), segment.bytes, this.from, this.to, this.count);
         }
     }

@@ -1,5 +1,19 @@
 --- a/net/minecraft/server/network/PlayerChunkSender.java
 +++ b/net/minecraft/server/network/PlayerChunkSender.java
+@@ -52,6 +_,13 @@
+         }
+     }
+ 
++    // Weft start - areas
++    /** Whether {@link #sendNextChunks} sends nothing. */
++    public boolean weft$isIdle() {
++        return this.pendingChunks.isEmpty();
++    }
++    // Weft end - areas
++
+     public void sendNextChunks(ServerPlayer player) {
+         if (this.unacknowledgedBatches < this.maxUnacknowledgedBatches) {
+             float max = Math.max(1.0F, this.desiredChunksPerTick);
 @@ -81,6 +_,10 @@
      // Paper start - Anti-Xray
      public static void sendChunk(ServerGamePacketListenerImpl packetListener, ServerLevel level, LevelChunk chunk) {

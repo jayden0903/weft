@@ -26,10 +26,22 @@
          this.state = ServerLoginPacketListenerImpl.State.VERIFYING;
      }
  
-@@ -441,6 +_,10 @@
+@@ -441,6 +_,22 @@
      public void handleLoginAcknowledgement(ServerboundLoginAcknowledgedPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.server); // CraftBukkit
          Validate.validState(this.state == ServerLoginPacketListenerImpl.State.PROTOCOL_SWITCHING, "Unexpected login acknowledgement packet");
++        // Weft start - no wait for the network thread at a protocol change
++        if (weft.net.ProtocolChange.NO_WAIT.on()) {
++            final ServerConfigurationPacketListenerImpl next = new ServerConfigurationPacketListenerImpl(
++                this.server, this.connection, CommonListenerCookie.createInitial(Objects.requireNonNull(this.authenticatedProfile), this.transferred), this.player
++            );
++            final weft.net.ProtocolChange change = new weft.net.ProtocolChange(this.server, next, packet, next::startConfiguration, true);
++            this.connection.weft$setupOutboundProtocolLater(ConfigurationProtocols.CLIENTBOUND, this.connection.channel.newPromise().addListener(change));
++            this.connection.weft$setupInboundProtocolLater(ConfigurationProtocols.SERVERBOUND, next, this.connection.channel.newPromise().addListener(change));
++            this.state = ServerLoginPacketListenerImpl.State.ACCEPTED;
++            return;
++        }
++        // Weft end - no wait for the network thread at a protocol change
 +        // Weft start - one wait per protocol change
 +        final io.netty.channel.ChannelFuture weftOutbound = Connection.weft$ONE_WAIT.on() ? this.connection.weft$setupOutboundProtocolLater(ConfigurationProtocols.CLIENTBOUND) : null;
 +        if (weftOutbound == null)

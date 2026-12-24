@@ -40,6 +40,7 @@ public final class PluginChannels {
     /** Main thread only: the turn in which it sends what lies here, null if it does not. A listener can reach for an area then, and until that rests the turns of others go on inside. */
     @Nullable
     private static Turn sending;
+    private static long asked;
 
     private PluginChannels() {
     }
@@ -88,13 +89,26 @@ public final class PluginChannels {
             // The check of the order: listeners may drop the packet or send another one, but it must not come later than one that was sent after it.
             final int number = Weft.VERIFY && packet != null && !Team.isRunning() && Here.owns(connection.getPlayer()) ? connection.weft$lazySend.numberFor(true) : 0;
             QUEUE.add(new Sent(connection, packet, listener, flush, number));
+            ++here.put;
+            if (LaneTrace.ON) LaneTrace.packet(past ? "put down behind others" : "put down", packet);
             Lane.wakeMain();
             return true;
         }
         if (sending == null) {
+            ++asked;
             send(Integer.MAX_VALUE);
         }
         return false;
+    }
+
+    /** Main thread: the plugin is asked for so many players at once. */
+    public static void asks(final int players) {
+        asked += players;
+    }
+
+    /** Main thread: how many packets it has sent itself through the channels of plugins, while areas run. */
+    public static long asked() {
+        return asked;
     }
 
     /**
@@ -133,6 +147,7 @@ public final class PluginChannels {
             return 0;
         }
         final int[] count = new int[1];
+        final long trace = LaneTrace.ON ? System.nanoTime() : 0L;
         final Turn outer = sending; // null, but for the end of the areas or a team inside of a turn
         sending = Here.now().turn;
         try {
@@ -140,7 +155,7 @@ public final class PluginChannels {
                 for (Sent sent; count[0] < most && (sent = QUEUE.poll()) != null; ++count[0]) {
                     try {
                         sent.connection.weft$sendKept(sent.packet, sent.listener, sent.flush, sent.number);
-                    } catch (final Exception thrown) { // the turn that has sent it is over
+                    } catch (final Throwable thrown) { // the turn that has sent it is over, and an error (a plugin made for another version) must not end the tick of the world
                         LOGGER.error("The channel of a plugin has thrown at a packet for {}", sent.connection.getLoggableAddress(MinecraftServer.getServer().logIPs()), thrown);
                     } finally {
                         TapeConnection.given(sent.connection);
@@ -151,6 +166,7 @@ public final class PluginChannels {
             sending = outer;
         }
         LaneStats.packets(count[0]);
+        if (LaneTrace.ON) LaneTrace.time("send packets put down", System.nanoTime() - trace);
         return count[0];
     }
 }

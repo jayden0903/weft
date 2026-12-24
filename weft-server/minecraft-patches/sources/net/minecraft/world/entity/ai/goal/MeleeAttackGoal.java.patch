@@ -28,3 +28,12 @@
      @Override
      public boolean canUse() {
          long gameTime = this.mob.level().getGameTime();
+@@ -127,7 +_,7 @@
+         if (this.canPerformAttack(target)) {
+             this.resetAttackCooldown();
+             this.mob.swing(InteractionHand.MAIN_HAND);
+-            this.mob.doHurtTarget(getServerLevel(this.mob), target);
++            this.mob.weft$attack(getServerLevel(this.mob), target);
+         }
+     }
+ 

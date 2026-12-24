@@ -15,6 +15,8 @@ final class TeamGain {
     /** Ticks with this number of threads until the next trial. */
     private static final int AGAIN = Integer.getInteger("weft.team.again", 600);
     private static final int SELDOM = 16 * AGAIN;
+    /** The same after the first trial: code was still being compiled in it. It doubles from trial to trial. */
+    private static final int SOON = Math.max(CYCLE, AGAIN / 4);
     /** For tests: not measured. */
     private static final double FIXED = Double.parseDouble(System.getProperty("weft.team.gain", "0"));
     /** So much is thought possible before the first trial, and to find out whether one is worth it. */
@@ -34,7 +36,7 @@ final class TeamGain {
     /** The last costs. Only a whole cycle is compared with a trial: its ticks differ by more than {@link #OTHER} among themselves. */
     private final long[] recent = new long[CYCLE];
     private int seen;
-    private int pause = AGAIN;
+    private int pause = SOON;
 
     /** Once per tick, before {@link #expected}. */
     void next(final long costNow) {
@@ -71,6 +73,11 @@ final class TeamGain {
         return this.trial;
     }
 
+    /** All kinds of work together are hardly faster with a team. Some of them can be all the same. */
+    boolean isLow() {
+        return FIXED == 0.0 && !this.trial && this.gain < 1.1;
+    }
+
     /** In a trial: whether this tick is one for the team. */
     boolean wantsTeam() {
         final int place = MinecraftServer.currentTick % CYCLE;
@@ -101,8 +108,8 @@ final class TeamGain {
         this.gain = (quotients[CYCLE / 2 - 1] + quotients[CYCLE / 2]) / 2.0;
         this.cost = middle(this.alone);
         this.trial = false;
-        this.pause = this.gain < 1.05 ? Math.min(SELDOM, this.pause * 2) : AGAIN;
         this.left = this.pause;
+        this.pause = Math.min(this.gain < 1.05 ? SELDOM : AGAIN, this.pause * 2);
     }
 
     private static long middle(final long[] costs) {

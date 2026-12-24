@@ -22,6 +22,10 @@ public final class Turn {
     @Nullable
     public weft.team.Member member;
 
+    /** Where what is sent in this turn waits until all are over, or null if it goes out at once. Belongs to the thread like this object. */
+    @Nullable
+    public weft.net.TapeStrip strip;
+
     /** Its own random numbers, which depend only on the tick and the id of the entity. Only used if {@link #ownRandom}. */
     public final ThreadUnsafeRandom random = new ThreadUnsafeRandom(0L);
 
@@ -31,6 +35,10 @@ public final class Turn {
     /** What the turn sends to several players at once. Null: {@link weft.net.Tape#MAIN}. A listener goes on with the same one, so everybody gets everything in the right order. */
     @Nullable
     public weft.net.Tape tape;
+
+    /** Whose packet it handles. A listener goes on with it: what this player gets now is an answer. Null for everything else. */
+    @Nullable
+    public net.minecraft.network.PacketListener sender;
 
     /** The turn of an entity begins, with the numbers of the level. */
     public void begin(final Entity entity) {

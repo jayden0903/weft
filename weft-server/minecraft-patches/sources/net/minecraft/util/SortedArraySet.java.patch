@@ -1,0 +1,21 @@
+--- a/net/minecraft/util/SortedArraySet.java
++++ b/net/minecraft/util/SortedArraySet.java
+@@ -75,6 +_,18 @@
+         }
+     }
+ 
++    // Weft start - ticket clock
++    /** Removes this very object, not one that equals it. */
++    public final boolean weft$removeSame(final T object) {
++        final int index = this.findIndex(object);
++        if (index < 0 || this.contents[index] != object) {
++            return false;
++        }
++        this.removeInternal(index);
++        return true;
++    }
++    // Weft end - ticket clock
++
+     @Override
+     public final SortedArraySet<T> moonrise$copy() {
+         final SortedArraySet<T> ret = SortedArraySet.create(this.comparator, 0);

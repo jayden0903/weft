@@ -13,6 +13,16 @@ public final class Audience {
 
     public static final Audience NOBODY = new Audience(new long[0]);
 
+    private static final Audience[] SINGLE = new Audience[512];
+
+    static {
+        for (int i = 0; i < SINGLE.length; ++i) {
+            final long[] bits = new long[(i >> 6) + 1];
+            bits[i >> 6] = 1L << i;
+            SINGLE[i] = new Audience(bits);
+        }
+    }
+
     /** Bit {@code number & 63} of word {@code number >> 6}. No word at the end is 0, so equal sets have equal arrays. */
     final long[] bits;
 
@@ -27,6 +37,16 @@ public final class Audience {
             --words;
         }
         return words == 0 ? NOBODY : new Audience(Arrays.copyOf(bits, words));
+    }
+
+    /** One player. */
+    static Audience only(final int number) {
+        if (number >= SINGLE.length) {
+            final long[] bits = new long[(number >> 6) + 1];
+            bits[number >> 6] = 1L << number;
+            return new Audience(bits);
+        }
+        return SINGLE[number];
     }
 
     /** The same set, as the other object if that is equal. */

@@ -98,6 +98,8 @@ public final class ViewTracker {
     private boolean anyOwnSee; // then about everybody
     private int hiddenAt = -1; // conditions
 
+    /** Several threads look at entities now. Nothing here changes until they are done, only the audiences of the chunks are still brought up to date. */
+    boolean shared;
     static final int CELL_SHIFT = Integer.getInteger("weft.audience.cell", 2);
     static final int CELL = 1 << CELL_SHIFT;
 
@@ -134,6 +136,25 @@ public final class ViewTracker {
         this.scan();
     }
 
+    /** Main thread. Before several threads look at entities, and when they are done. */
+    void setShared(final boolean shared) {
+        if (shared) {
+            this.refresh();
+        }
+        this.shared = shared;
+    }
+
+    /** Whether surely no player has a {@code canSee} of a plugin. An area with few players does not know. */
+    boolean isServerOnly() {
+        this.refresh();
+        return this.wasServerOnly();
+    }
+
+    /** The same as it was when somebody last looked, for an area whose players may be others now. */
+    boolean wasServerOnly() {
+        return this.hasPlaces && !this.anyOwnSee;
+    }
+
     /** Code of a plugin may have run that is not an event listener ({@link MainEpoch} notices those). */
     public void foreignCode() {
         this.foreignCode = true;
@@ -141,7 +162,7 @@ public final class ViewTracker {
 
     /** Listeners run within the tracker's work and may move players: notice it before the next entity, as Paper does. */
     void refresh() {
-        if (this.mainEpoch != MainEpoch.now() || this.foreignCode) {
+        if (!this.shared && (this.mainEpoch != MainEpoch.now() || this.foreignCode)) {
             this.scan();
         }
     }

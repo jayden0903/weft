@@ -1,0 +1,10 @@
+--- a/net/minecraft/server/network/ServerHandshakePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerHandshakePacketListenerImpl.java
+@@ -75,6 +_,7 @@
+     }
+ 
+     private void beginLogin(ClientIntentionPacket packet, boolean transferred) {
++        weft.net.JoinWarmup.stop(); // Weft - join warm-up
+         this.connection.setupOutboundProtocol(LoginProtocols.CLIENTBOUND);
+         // CraftBukkit start - Connection throttle
+         try {

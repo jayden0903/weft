@@ -8,13 +8,21 @@
              if (predicate.test(livingEntity) && this.lineOfSightTest.test(livingEntity)) {
                  return Optional.of(livingEntity);
              }
-@@ -42,19 +_,20 @@
+@@ -42,19 +_,27 @@
      }
  
      public Iterable<LivingEntity> findAll(Predicate<LivingEntity> predicate) {
 -        return Iterables.filter(this.nearbyEntities, target -> predicate.test(target) && this.lineOfSightTest.test(target));
+-    }
 +        return Iterables.filter(this.nearbyEntities, target -> weft.area.Gate.looksAt(target) && predicate.test(target) && this.lineOfSightTest.test(target));
-     }
++    }
++
++    // Weft start - areas
++    /** The same for a class, which says nothing about where somebody is. */
++    public Iterable<LivingEntity> weft$findAll(Class<?> type) {
++        return Iterables.filter(this.nearbyEntities, target -> type.isInstance(target) && weft.area.Gate.looksAt(target) && this.lineOfSightTest.test(target));
++    }
++    // Weft end - areas
  
      public Stream<LivingEntity> find(Predicate<LivingEntity> predicate) {
 -        return this.nearbyEntities.stream().filter(target -> predicate.test(target) && this.lineOfSightTest.test(target));

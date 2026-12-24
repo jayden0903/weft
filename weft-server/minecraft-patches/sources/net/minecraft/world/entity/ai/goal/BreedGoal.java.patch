@@ -1,0 +1,12 @@
+--- a/net/minecraft/world/entity/ai/goal/BreedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/BreedGoal.java
+@@ -41,7 +_,8 @@
+ 
+     @Override
+     public boolean canContinueToUse() {
+-        return this.partner.isAlive() && this.partner.isInLove() && this.loveTime < 60 && !this.partner.isPanicking();
++        return weft.area.Gate.looksAt(this.partner) // Weft - areas - found in an earlier turn, and what the mob is up to can have changed since
++            && this.partner.isAlive() && this.partner.isInLove() && this.loveTime < 60 && !this.partner.isPanicking();
+     }
+ 
+     @Override

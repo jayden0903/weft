@@ -10,6 +10,18 @@
          Set<Raider> set = Sets.newHashSet();
  
          for (Set<Raider> set1 : this.groupRaiderMap.values()) {
+@@ -384,9 +_,9 @@
+                             if (entity instanceof LivingEntity) {
+                                 LivingEntity livingEntity = (LivingEntity)entity;
+                                 if (!entity.isSpectator()) {
+-                                    livingEntity.addEffect(
++                                    weft.lane.PluginTurns.on(livingEntity, () -> livingEntity.addEffect( // Weft - lane
+                                         new MobEffectInstance(MobEffects.HERO_OF_THE_VILLAGE, 48000, this.raidOmenLevel - 1, false, false, true)
+-                                    );
++                                    )); // Weft - lane
+                                     if (livingEntity instanceof ServerPlayer serverPlayer) {
+                                         serverPlayer.awardStat(Stats.RAID_WIN);
+                                         CriteriaTriggers.RAID_WIN.trigger(serverPlayer);
 @@ -581,10 +_,12 @@
      }
  

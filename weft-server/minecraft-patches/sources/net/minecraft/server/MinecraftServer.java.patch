@@ -53,6 +53,14 @@
                  return;
              }
          }
+@@ -986,6 +_,7 @@
+     // CraftBukkit end
+ 
+     public void stopServer() {
++        weft.net.JoinWarmup.stop(); // Weft - join warm-up
+         // CraftBukkit start - prevent double stopping on multiple threads
+         synchronized(this.stopLock) {
+             if (this.hasStopped) return;
 @@ -1000,6 +_,7 @@
          }
  
@@ -69,26 +77,26 @@
              try { Thread.sleep(100); } catch (InterruptedException ex) {} // CraftBukkit - SPIGOT-625 - give server at least a chance to send packets
          }
  
-@@ -1163,6 +_,9 @@
+@@ -1163,6 +_,8 @@
              if (!this.initServer()) {
                  throw new IllegalStateException("Failed to initialize server");
              }
 +            weft.engine.HugePages.start(); // Weft - large memory pages
-+            weft.net.JoinWarmup.run(this); // Weft - join warm-up
 +            if (weft.engine.WeftEngine.SWITCH.enabled() || weft.area.Areas.ENABLED) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
  
              this.nextTickTimeNanos = Util.getNanos();
              this.statusIcon = this.loadStatusIcon().orElse(null);
-@@ -1179,6 +_,8 @@
+@@ -1179,6 +_,9 @@
              // tasks are default scheduled at -1 + delay, and first tick will tick at 1
              final long actualDoneTimeMs = System.currentTimeMillis() - org.bukkit.craftbukkit.Main.BOOT_TIME.toEpochMilli(); // Paper - Improve startup message
              LOGGER.info("Done ({})! For help, type \"help\"", String.format(java.util.Locale.ROOT, "%.3fs", actualDoneTimeMs / 1000.00D)); // Paper - Improve startup message
 +            weft.warm.StartArchive.up(); // Weft - archive of loaded classes
++            weft.net.JoinWarmup.start(this); // Weft - join warm-up
 +            weft.warm.GenerationClasses.start(); // Weft - classes of the first village
              org.spigotmc.WatchdogThread.tick();
              // Paper end
              org.spigotmc.WatchdogThread.hasStarted = true; // Paper
-@@ -1379,8 +_,17 @@
+@@ -1379,8 +_,18 @@
          super.managedBlock(() -> throwIfFatalException() && isDone.getAsBoolean());
      }
  
@@ -99,9 +107,11 @@
 +    // Weft end - join queue
 +
      protected void waitUntilNextTick() {
+-        this.runAllTasks();
 +        weft.net.JoinQueue.drain(this); // Weft - join queue
-         this.runAllTasks();
++        weft.area.PacketRound.betweenTicks(this); // Weft - areas
 +        weft.world.Pause.use(this); // Weft - work between ticks
++        weft.net.JoinWarmup.step(this); // Weft - join warm-up
 +        weft.net.MainWaker.tickEnded(this, lastTick); // Weft - stay awake, warm up
          this.waitingForNextTick = true;
  
@@ -242,7 +252,7 @@
          this.ticksUntilAutosave--;
          // Paper start - Incremental chunk and player saving
          final ProfilerFiller profiler = Profiler.get();
-@@ -1556,6 +_,8 @@
+@@ -1556,15 +_,24 @@
          }
          profiler.pop();
          // Paper end - Incremental chunk and player saving
@@ -250,8 +260,10 @@
 +        weftT = weft.Timings.start(); // Weft - timings
  
          ProfilerFiller profilerFiller = Profiler.get();
-         this.runAllTasks(); // Paper - move runAllTasks() into full server tick (previously for timings)
-@@ -1563,8 +_,14 @@
+-        this.runAllTasks(); // Paper - move runAllTasks() into full server tick (previously for timings)
++        weft.area.PacketRound.endTick(this); // Paper - move runAllTasks() into full server tick (previously for timings) // Weft - areas
++        weft.area.HelperGain.end(); // Weft - areas - with the packets: when others help they handle most of them inside the tick
+         this.server.spark.executeMainThreadTasks(); // Paper - spark
          // Paper start - Server Tick Events
          long endTime = System.nanoTime();
          long remaining = (TICK_TIME - (endTime - lastTick)) - catchupTime;
@@ -266,14 +278,17 @@
          this.server.spark.tickEnd(((double)(endTime - lastTick) / 1000000D)); // Paper - spark
          profilerFiller.push("tallying");
          long l = Util.getNanos() - nanos;
-@@ -1655,10 +_,18 @@
+@@ -1655,10 +_,21 @@
  
      protected void tickChildren(BooleanSupplier hasTimeLeft) {
          ProfilerFiller profilerFiller = Profiler.get();
 +        weft.net.News.beforeTick(this); // Weft - flush rule between ticks
++        if (weft.area.Areas.divides()) net.minecraft.server.network.ServerCommonPacketListenerImpl.weft$suspendAll(); else // Weft - areas
          this.getPlayerList().getPlayers().forEach(serverPlayer1 -> serverPlayer1.connection.suspendFlushing());
 +        weft.Timings.end(weft.Timings.Phase.TICK_START, this.weft$tickStart); // Weft - timings
-+        weft.net.Tape.MAIN.beginTick(); // Weft - tape
++        weft.net.Tape.beginTick(); // Weft - tape
++        weft.area.HelperGain.begin(); // Weft - areas
++        if (weft.area.Areas.divides() && weft.area.AreaRun.isShared()) weft.area.Crew.expectWork(weft.area.AreaRun.AWAKE_NANOS); // Weft - areas - it takes some time to wake them
 +        final long weftScheduler = weft.Timings.start(); // Weft - timings
          this.server.getScheduler().mainThreadHeartbeat(); // CraftBukkit
          // Paper start - Folia scheduler API
@@ -305,6 +320,14 @@
          io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.CALLBACK_MANAGER.handleQueue(this.tickCount); // Paper
          profilerFiller.push("commandFunctions");
          this.getFunctions().tick();
+@@ -1689,6 +_,7 @@
+             final long dayTime = level.getDayTime();
+             long worldTime = level.getGameTime();
+             final ClientboundSetTimePacket worldPacket = new ClientboundSetTimePacket(worldTime, dayTime, doDaylight);
++            if (weft.area.Areas.divides(level) && level.weft$areas.isDivided()) { level.weft$areas.time = new weft.area.TimePackets(this.tickCount, worldPacket, dayTime, worldTime, doDaylight); continue; } // Weft - areas - with their area
+             for (Player entityhuman : level.players()) {
+                 if (!(entityhuman instanceof ServerPlayer) || (tickCount + entityhuman.getId()) % 20 != 0) {
+                     continue;
 @@ -1703,12 +_,14 @@
              }
          }
@@ -357,11 +380,12 @@
          if (SharedConstants.IS_RUNNING_IN_IDE && this.tickRateManager.runsNormally()) {
              GameTestTicker.SINGLETON.tick();
          }
-@@ -1750,13 +_,31 @@
+@@ -1750,13 +_,33 @@
  
          profilerFiller.popPush("send chunks");
  
 +        final long weftSend = weft.Timings.start(); // Weft - timings
++        if (!weft.area.AreaRun.haveTicked(this.playerList.getPlayers().size())) // Weft - areas - their areas have done it for all of them
          for (ServerPlayer serverPlayer : this.playerList.getPlayers()) {
 +            if (serverPlayer.connection.connection.weft$tickedAt == currentTick) continue; // Weft - areas - his area has done it
              serverPlayer.connection.chunkSender.sendNextChunks(serverPlayer);
@@ -370,6 +394,7 @@
          }
 +        weft.net.Tape.endTick(); // Weft - tape
 +        weft.net.News.afterTick(); // Weft - flush rule between ticks
++        net.minecraft.server.network.ServerCommonPacketListenerImpl.weft$endSuspension(); // Weft - areas
 +        weft.Timings.end(weft.Timings.Phase.SEND_CHUNKS, weftSend); // Weft - timings
 +        weft.Timings.end(weft.Timings.Phase.CONNECTIONS, weftConnections); // Weft - timings
  

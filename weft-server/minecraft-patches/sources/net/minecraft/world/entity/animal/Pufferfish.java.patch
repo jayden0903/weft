@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/entity/animal/Pufferfish.java
++++ b/net/minecraft/world/entity/animal/Pufferfish.java
+@@ -147,8 +_,8 @@
+ 
+     private void touch(ServerLevel level, Mob mob) {
+         int puffState = this.getPuffState();
+-        if (mob.hurtServer(level, this.damageSources().mobAttack(this), 1 + puffState)) {
+-            mob.addEffect(new MobEffectInstance(MobEffects.POISON, 60 * puffState, 0), this, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.ATTACK); // CraftBukkit
++        if (mob.weft$hurt(level, this.damageSources().mobAttack(this), 1 + puffState)) {
++            weft.lane.PluginTurns.on(mob, () -> mob.addEffect(new MobEffectInstance(MobEffects.POISON, 60 * puffState, 0), this, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.ATTACK)); // CraftBukkit // Weft - lane
+             this.playSound(SoundEvents.PUFFER_FISH_STING, 1.0F, 1.0F);
+         }
+     }
+@@ -158,7 +_,7 @@
+         int puffState = this.getPuffState();
+         if (entity instanceof ServerPlayer serverPlayer
+             && puffState > 0
+-            && entity.hurtServer(serverPlayer.serverLevel(), this.damageSources().mobAttack(this), 1 + puffState)) {
++            && entity.weft$hurt(serverPlayer.serverLevel(), this.damageSources().mobAttack(this), 1 + puffState)) {
+             if (!this.isSilent()) {
+                 serverPlayer.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.PUFFER_FISH_STING, 0.0F));
+             }

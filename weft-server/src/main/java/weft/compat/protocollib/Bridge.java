@@ -12,6 +12,25 @@ abstract class Bridge {
     /** What {@code NettyChannelInjector.processOutbound} does for a packet without a marker once it knows that somebody listens. Returns the event. */
     abstract Object callListeners(Object injector, Object manager, Object type, Object packet);
 
+    /**
+     * What ProtocolLib does for one packet of a bundle to whose type somebody listens. Returns the event.
+     *
+     * @param marker the one of the bundle
+     */
+    abstract Object callPart(Object injector, Object manager, Object type, Object packet, Object marker);
+
+    /** The event of a packet without calling anybody. */
+    abstract Object event(Object injector, Object type, Object packet, Object marker);
+
+    /** {@code PacketEvent.getNetworkMarker} of an event that has none yet. */
+    abstract Object newMarker(Object type);
+
+    /** Whether something has to happen after the packet was sent. */
+    abstract boolean isMarked(Object marker);
+
+    /** {@code AsyncFilterManager.hasAsynchronousListeners} */
+    abstract boolean hasAsyncListener(Object manager, Object type, Object packet);
+
     /** Null if the packet is not to be sent. */
     abstract Object packetOf(Object event);
 

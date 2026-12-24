@@ -32,20 +32,19 @@ public final class RegionCounts {
     private static final int ROW_LENGTH = 32;
     private static final int[] NOWHERE = new int[ROW_LENGTH];
 
-    /** What is known about one class. */
-    private static final class Count {
+    /** What is known about one class. Alone in its cache lines: the regions of several areas are changed all the time by several threads, and every goal looks at {@link #arrivals}. */
+    static final class Count extends weft.state.Padded {
         final Class<?> type;
-        /** Of the level. */
-        final Arrivals.Counter arrivals;
+        /** How often an entity of the class came into a chunk of the region that had none before. As long as it is the same, chunks without one still have none. Sometimes counts too much. */
+        long arrivals;
         /** Per chunk, null without {@link #CHUNKS}. */
         final int[] inChunk;
         /** For every row of chunks the bits of those that have an entity of the class, null without {@link #CHUNKS}. */
         final int[] rows;
         int all;
 
-        Count(final Class<?> type, final Arrivals.Counter arrivals, final int chunks) {
+        Count(final Class<?> type, final int chunks) {
             this.type = type;
-            this.arrivals = arrivals;
             this.inChunk = CHUNKS.enabled() ? new int[chunks] : null;
             this.rows = CHUNKS.enabled() ? new int[ROW_LENGTH] : null;
         }
@@ -58,7 +57,7 @@ public final class RegionCounts {
             final int count = this.inChunk[chunk] += by;
             final int bit = 1 << chunk; // the lowest 5 bits
             if (count == by && by > 0) {
-                ++this.arrivals.value;
+                ++this.arrivals;
             }
             final int row = chunk / ROW_LENGTH;
             this.rows[row] = count == 0 ? this.rows[row] & ~bit : this.rows[row] | bit;
@@ -68,12 +67,10 @@ public final class RegionCounts {
     private final SharedMap<Class<?>, Count> counts = new SharedMap<>();
     /** The same, for those who change them. */
     private final ArrayList<Count> all = new ArrayList<>();
-    private final Arrivals level;
     private final Object lock;
 
     /** @param lock what everybody holds who calls {@link #changed} */
-    public RegionCounts(final Arrivals level, final Object lock) {
-        this.level = level;
+    public RegionCounts(final Object lock) {
         this.lock = lock;
     }
 
@@ -92,6 +89,13 @@ public final class RegionCounts {
         final Entity[] raw = entities.getRawData();
         for (int i = 0, size = entities.size(); i < size; ++i) {
             this.changed(raw[i], by, chunk);
+        }
+    }
+
+    /** The region goes, so it counts no more arrivals: whoever remembers one of its numbers has to look again. With the lock. */
+    public void over() {
+        for (int i = 0, size = this.all.size(); i < size; ++i) {
+            ++this.all.get(i).arrivals;
         }
     }
 
@@ -119,7 +123,7 @@ public final class RegionCounts {
         return rows == NOWHERE;
     }
 
-    private Count of(final Class<?> type, final ChunkEntitySlices[] region) {
+    Count of(final Class<?> type, final ChunkEntitySlices[] region) {
         final Count known = this.counts.get(type);
         return known != null ? known : this.startCounting(type, region);
     }
@@ -131,7 +135,7 @@ public final class RegionCounts {
             if (known != null) {
                 return known; // another turn was faster
             }
-            final Count count = new Count(type, this.level.of(type), region.length);
+            final Count count = new Count(type, region.length);
             for (int chunk = 0; chunk < region.length; ++chunk) {
                 if (region[chunk] != null) {
                     final EntityList entities = region[chunk].weft$entities();

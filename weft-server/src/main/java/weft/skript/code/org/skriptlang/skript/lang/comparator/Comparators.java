@@ -13,6 +13,10 @@ public final class Comparators {
 
     private static native <A, B> ComparatorInfo<A, B> weft$getComparatorInfo(Class<A> first, Class<B> second);
 
+    public static native <T1, T2> Comparator<T1, T2> getComparator(Class<T1> first, Class<T2> second);
+
+    public static native <T1, T2> Relation compare(T1 first, T2 second);
+
     @Replace
     @SuppressWarnings("unchecked")
     public static <A, B> ComparatorInfo<A, B> getComparatorInfo(final Class<A> first, final Class<B> second) {

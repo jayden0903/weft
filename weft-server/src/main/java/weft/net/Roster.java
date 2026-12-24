@@ -31,6 +31,15 @@ public final class Roster {
             }
         }
 
+        boolean isAny() {
+            for (int i = 0; i < this.words.length(); ++i) {
+                if (this.words.get(i) != 0L) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         boolean any(final Audience audience) {
             for (int i = 0, words = audience.words(); i < words; ++i) {
                 if ((audience.word(i) & this.word(i)) != 0L) {

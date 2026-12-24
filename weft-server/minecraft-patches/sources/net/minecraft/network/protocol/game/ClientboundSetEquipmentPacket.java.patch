@@ -1,0 +1,16 @@
+--- a/net/minecraft/network/protocol/game/ClientboundSetEquipmentPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundSetEquipmentPacket.java
+@@ -30,6 +_,13 @@
+         this.slots = slots;
+     }
+ 
++    // Weft start - heavy
++    /** The same packet with other items. */
++    public ClientboundSetEquipmentPacket weft$with(List<Pair<EquipmentSlot, ItemStack>> slots) {
++        return new ClientboundSetEquipmentPacket(this.entity, slots, this.sanitize);
++    }
++    // Weft end - heavy
++
+     private ClientboundSetEquipmentPacket(RegistryFriendlyByteBuf buffer) {
+         this.entity = buffer.readVarInt();
+         this.slots = Lists.newArrayList();

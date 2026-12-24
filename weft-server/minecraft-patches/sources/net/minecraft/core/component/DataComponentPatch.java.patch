@@ -1,0 +1,11 @@
+--- a/net/minecraft/core/component/DataComponentPatch.java
++++ b/net/minecraft/core/component/DataComponentPatch.java
+@@ -133,7 +_,7 @@
+         private static <T> void encodeComponent(RegistryFriendlyByteBuf buffer, DataComponentType<T> component, Object value) {
+             // Paper start - codec errors of random anonymous classes are useless
+             try {
+-                component.streamCodec().encode(buffer, (T)value);
++                weft.net.ItemBytes.encode(buffer, component, (T)value); // Weft - names and lore are written once
+             } catch (final Exception e) {
+                 throw new RuntimeException("Error encoding component " + component, e);
+             }

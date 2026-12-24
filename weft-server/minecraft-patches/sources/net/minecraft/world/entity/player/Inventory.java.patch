@@ -34,3 +34,13 @@
          for (NonNullList<ItemStack> list : this.compartments) {
              for (int i = 0; i < list.size(); i++) {
                  if (!list.get(i).isEmpty()) {
+@@ -520,7 +_,8 @@
+     public ItemStack getItem(int index) {
+         List<ItemStack> list = null;
+ 
+-        for (NonNullList<ItemStack> list1 : this.compartments) {
++        for (int i = 0; i < this.compartments.size(); ++i) { // Weft - no iterator, menus ask for every slot in every tick
++            NonNullList<ItemStack> list1 = this.compartments.get(i); // Weft
+             if (index < list1.size()) {
+                 list = list1;
+                 break;

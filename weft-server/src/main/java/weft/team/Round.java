@@ -26,8 +26,17 @@ abstract class Round {
     void readAhead(final int from, final int to) {
     }
 
+    /** All turns are over and nobody runs, but the plan is still there. Main thread. */
+    void over(final Plan plan, final int threads, final long nanos) {
+    }
+
     /** Whether two players that can touch the same thing are the only ones who have to keep their order. */
     boolean isOfPlayers() {
+        return false;
+    }
+
+    /** Whether the player at this place is about to call a plugin. */
+    boolean isLoud(final int place) {
         return false;
     }
 

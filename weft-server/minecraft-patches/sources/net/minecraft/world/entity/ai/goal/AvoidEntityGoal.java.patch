@@ -67,3 +67,11 @@
          if (this.toAvoid == null) {
              return false;
          } else {
+@@ -108,6 +_,7 @@
+ 
+     @Override
+     public void tick() {
++        weft.area.Gate.looksAt(this.toAvoid); // Weft - areas - found in an earlier turn, and what the mob is up to can have changed since
+         if (this.mob.distanceToSqr(this.toAvoid) < 49.0) {
+             this.mob.getNavigation().setSpeedModifier(this.sprintSpeedModifier);
+         } else {

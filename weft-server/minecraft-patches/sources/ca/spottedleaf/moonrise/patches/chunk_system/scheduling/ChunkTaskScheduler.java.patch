@@ -156,11 +156,18 @@
          }
  
          for (int i = 0, len = tasks.size(); i < len; ++i) {
-@@ -835,6 +_,14 @@
+@@ -829,16 +_,24 @@
+      */
+     @Deprecated
+     public PrioritisedExecutor.PrioritisedTask scheduleChunkTask(final Runnable run, final Priority priority) {
+-        return this.mainThreadExecutor.queueTask(run, priority);
++        return this.mainThreadExecutor.queueTask(weft.area.ChunkWork.task(this.world, 0, 0, run), priority); // Weft - areas
+     }
+ 
      public PrioritisedExecutor.PrioritisedTask createChunkTask(final int chunkX, final int chunkZ, final Runnable run) {
          return this.createChunkTask(chunkX, chunkZ, run, Priority.NORMAL);
      }
-+
+ 
 +    // Weft start - the main thread sleeps until the next tick unless somebody wakes it
 +    public void weft$wakeMain() {
 +        if (weft.worldgen.GenPipe.WAKE.on()) {
@@ -168,6 +175,20 @@
 +        }
 +    }
 +    // Weft end
- 
++
      public PrioritisedExecutor.PrioritisedTask createChunkTask(final int chunkX, final int chunkZ, final Runnable run,
                                                                 final Priority priority) {
+-        return this.mainThreadExecutor.createTask(run, priority);
++        return this.mainThreadExecutor.createTask(weft.area.ChunkWork.task(this.world, chunkX, chunkZ, run), priority); // Weft - areas
+     }
+ 
+     public PrioritisedExecutor.PrioritisedTask scheduleChunkTask(final int chunkX, final int chunkZ, final Runnable run) {
+@@ -847,7 +_,7 @@
+ 
+     public PrioritisedExecutor.PrioritisedTask scheduleChunkTask(final int chunkX, final int chunkZ, final Runnable run,
+                                                                  final Priority priority) {
+-        return this.mainThreadExecutor.queueTask(run, priority);
++        return this.mainThreadExecutor.queueTask(weft.area.ChunkWork.task(this.world, chunkX, chunkZ, run), priority); // Weft - areas
+     }
+ 
+     public boolean halt(final boolean sync, final long maxWaitNS) {

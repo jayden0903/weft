@@ -12,7 +12,7 @@ import net.minecraft.world.phys.Vec3;
 import weft.net.Tape;
 
 /** What the encoder writes of one of the six packets for entities that move, as it was at one moment. */
-public final class Move {
+public final class Move implements Seen {
 
     private static final VarHandle ENTITY = field(ClientboundMoveEntityPacket.class, "entityId", int.class);
     private static final VarHandle Y_ROT = field(ClientboundMoveEntityPacket.class, "yRot", byte.class);
@@ -66,7 +66,20 @@ public final class Move {
         return -1;
     }
 
-    void read(final Packet<?> packet) {
+    // Weft start - quiet
+    /** The number of the entity in one of these packets. */
+    static int entityId(final int kind, final Packet<?> packet) {
+        return switch (kind) {
+            case Tape.HEAD_ROT -> (int) HEAD_ENTITY.get((ClientboundRotateHeadPacket) packet);
+            case Tape.MOTION -> (int) MOTION_ENTITY.get((ClientboundSetEntityMotionPacket) packet);
+            case Tape.SYNC -> ((ClientboundEntityPositionSyncPacket) packet).id();
+            default -> (int) ENTITY.get((ClientboundMoveEntityPacket) packet);
+        };
+    }
+    // Weft end - quiet
+
+    @Override
+    public void read(final Packet<?> packet) {
         switch (this.kind) {
             case Tape.POS, Tape.ROT, Tape.POS_ROT -> {
                 final ClientboundMoveEntityPacket move = (ClientboundMoveEntityPacket) packet;
@@ -107,8 +120,14 @@ public final class Move {
         return new Vec3(vector.x, vector.y, vector.z);
     }
 
+    @Override
+    public void write(final Tape tape, final weft.net.Roster roster, final weft.net.Audience audience) {
+        tape.writeSeen(roster, audience, this);
+    }
+
     /** Whether the encoder would write the same. */
-    boolean sameAs(final Packet<?> packet) {
+    @Override
+    public boolean sameAs(final Packet<?> packet) {
         switch (this.kind) {
             case Tape.HEAD_ROT -> {
                 final ClientboundRotateHeadPacket head = (ClientboundRotateHeadPacket) packet;

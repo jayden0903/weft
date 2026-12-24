@@ -35,10 +35,11 @@
      public final ContainerSynchronizer containerSynchronizer = new ContainerSynchronizer() {
          @Override
          public void sendInitialData(AbstractContainerMenu container, NonNullList<ItemStack> items, ItemStack carriedItem, int[] initialData) {
-@@ -359,6 +_,7 @@
+@@ -359,6 +_,8 @@
          }
          // CraftBukkit end
      };
++    public weft.skript.compile.Note[] weft$notes; // Weft - Skript - what scripts would do for this player
 +    public int weft$listIndex; // Weft - only ask those who see the board: where the player was in PlayerList.players
      private int containerCounter;
      public boolean wonGame;
@@ -155,13 +156,16 @@
          AttributeInstance attribute = this.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
          if (attribute != null) {
              if (this.isCreative()) {
-@@ -859,13 +_,38 @@
+@@ -859,13 +_,41 @@
          }
      }
  
 +    // Weft start - team
 +    /** The tick in which a team has run the second half of its turn, and what was thrown there. */
 +    public int weft$secondHalf = -1;
++    /** Verify mode, while a team runs: where he is for all others. */
++    @Nullable
++    public volatile net.minecraft.world.phys.Vec3 weft$stands;
 +    @Nullable
 +    public Throwable weft$secondHalfFailure;
 +    // Weft end - team
@@ -256,7 +260,7 @@
          this.stats.setValue(this, stat, 0);
          this.level().getCraftServer().getScoreboardManager().forAllObjectives(stat, this, ScoreAccess::reset); // CraftBukkit - Get our scores instead
      }
-@@ -2863,13 +_,25 @@
+@@ -2863,13 +_,31 @@
  
      @Override
      public Vec3 getKnownMovement() {
@@ -274,7 +278,13 @@
 +
 +    // Weft start - count client ticks
 +    private void weft$catchUpWithClient() {
-+        if (this.connection != null && weft.area.Here.owns(this)) this.connection.weft$clientTicks(this.connection.weft$clientTicks.untilNow());
++        if (this.connection == null || !weft.area.Here.owns(this)) return;
++        if (weft.team.Team.isRunning()) { // several turns can ask for the same player at once
++            synchronized (this.connection.weft$clientTicks) {
++                this.connection.weft$clientTicks(this.connection.weft$clientTicks.untilNow());
++            }
++        } else
++        this.connection.weft$clientTicks(this.connection.weft$clientTicks.untilNow());
 +    }
 +
 +    public void weft$setKnownMovement(Vec3 knownMovement) {

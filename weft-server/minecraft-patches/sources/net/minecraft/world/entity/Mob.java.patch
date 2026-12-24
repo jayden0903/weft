@@ -425,3 +425,17 @@
      }
  
      public void setBaby(boolean baby) {
+@@ -1594,6 +_,13 @@
+ 
+         return aabb.inflate(DEFAULT_ATTACK_REACH, 0.0, DEFAULT_ATTACK_REACH);
+     }
++
++    // Weft start - lane - the attack on an entity of a plugin's class is the server thread's, with all that follows from it
++    public final boolean weft$attack(ServerLevel level, Entity target) {
++        if (weft.lane.PluginTurns.isGuest(target)) return weft.lane.Lane.ask(() -> this.doHurtTarget(level, target));
++        return this.doHurtTarget(level, target);
++    }
++    // Weft end
+ 
+     @Override
+     public boolean doHurtTarget(ServerLevel level, Entity source) {

@@ -78,6 +78,7 @@ public final class WeftEngine {
             job.work();
             workDone = System.nanoTime();
             awaitWorkers(job, workDone);
+            weft.Picture.end(weft.Picture.Piece.LAST, 6, weft.Picture.start() == 0L ? 0L : workDone);
         } finally {
             Crew.withdraw();
             looping = false;

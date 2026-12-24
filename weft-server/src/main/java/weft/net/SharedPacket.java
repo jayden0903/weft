@@ -5,12 +5,16 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.util.Attribute;
+import io.papermc.paper.adventure.PaperAdventure;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import javax.annotation.Nullable;
@@ -20,6 +24,7 @@ import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketEncoder;
 import net.minecraft.network.ProtocolInfo;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
@@ -29,6 +34,7 @@ import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBundleDelimiterPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
@@ -39,18 +45,27 @@ import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveMinecartPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundProjectilePowerPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetDefaultSpawnPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityLinkPacket;
-import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.network.protocol.game.ClientboundSetObjectivePacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
-import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket;
+import net.minecraft.network.protocol.game.ClientboundSetScorePacket;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.syncher.EntityDataSerializer;
@@ -58,6 +73,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
+import weft.Switch;
 import weft.Verify;
 
 /** A packet that several players get, encoded by the event loop that needs it first. */
@@ -73,7 +89,7 @@ final class SharedPacket {
         ClientboundUpdateAttributesPacket.class,
         ClientboundSoundPacket.class, ClientboundSoundEntityPacket.class, ClientboundLevelEventPacket.class, ClientboundBlockEventPacket.class,
         ClientboundBlockDestructionPacket.class, ClientboundBlockUpdatePacket.class, ClientboundSectionBlocksUpdatePacket.class,
-        ClientboundLightUpdatePacket.class, ClientboundAddEntityPacket.class, ClientboundBundleDelimiterPacket.class
+        ClientboundLightUpdatePacket.class, ClientboundAddEntityPacket.class, ClientboundBundleDelimiterPacket.class, ClientboundSetTitlesAnimationPacket.class
     ));
     /** The same for the values in {@link ClientboundSetEntityDataPacket}. */
     private static final Set<EntityDataSerializer<?>> VALUES = new ReferenceOpenHashSet<>(List.of(
@@ -86,6 +102,18 @@ final class SharedPacket {
         DataComponents.DAMAGE, DataComponents.ENCHANTMENTS, DataComponents.UNBREAKABLE, DataComponents.DYED_COLOR, DataComponents.REPAIR_COST,
         DataComponents.CUSTOM_MODEL_DATA, DataComponents.MAX_DAMAGE, DataComponents.HIDE_TOOLTIP
     ));
+    private static final Switch LANGUAGES = Switch.of("tapetexts", true);
+    /**
+     * Packets whose bytes depend on their content and on the language of the player, because the server translates text for him.
+     * Many players have the same one.
+     */
+    private static final Set<Class<?>> TEXTS = new ReferenceOpenHashSet<>(List.of(
+        ClientboundSetEquipmentPacket.class, ClientboundSetEntityDataPacket.class, ClientboundLevelParticlesPacket.class,
+        ClientboundSystemChatPacket.class, ClientboundSetActionBarTextPacket.class, ClientboundSetTitleTextPacket.class, ClientboundSetSubtitleTextPacket.class,
+        ClientboundBossEventPacket.class, ClientboundPlayerInfoUpdatePacket.class,
+        ClientboundSetPlayerTeamPacket.class, ClientboundSetObjectivePacket.class, ClientboundSetScorePacket.class
+    ));
+    private static final int MAX_BYTES = (1 << 21) - 1; // the encoder refuses more, or sends something else instead
     private static final byte[] FAILED = new byte[0];
 
     final Packet<?> packet;
@@ -96,6 +124,13 @@ final class SharedPacket {
     private volatile SharedPacket[] parts; // of a bundle
     private SharedFrame frame; // of a packet that is compressed, or too long to be copied; two event loops may both make one
     private volatile byte[] body; // two event loops may encode it at once, with the same result
+    // the same packet in different languages
+    private volatile SharedPacket translated; // the first one
+    private final boolean text; // this is one of them
+    @Nullable
+    private final Locale locale;
+    @Nullable
+    private final SharedPacket other; // the next one
 
     SharedPacket(final Packet<?> packet) {
         this(packet, false);
@@ -105,6 +140,46 @@ final class SharedPacket {
         this.packet = packet;
         this.ownObjects = ownObjects;
         this.shareable = isShareable(packet);
+        this.text = false;
+        this.locale = null;
+        this.other = null;
+    }
+
+    private SharedPacket(final Packet<?> packet, @Nullable final Locale locale, @Nullable final SharedPacket other) {
+        this.packet = packet;
+        this.ownObjects = false;
+        this.shareable = true;
+        this.text = true;
+        this.locale = locale;
+        this.other = other;
+    }
+
+    /** What players with this language get. Null if every player needs his own bytes. */
+    @Nullable
+    SharedPacket in(final Attribute<Locale> language) {
+        if (!TEXTS.contains(this.packet.getClass()) || !LANGUAGES.on()) {
+            return null;
+        }
+        final Locale locale = language.get();
+        final SharedPacket found = find(this.translated, locale);
+        if (found != null) {
+            return found;
+        }
+        synchronized (this) {
+            final SharedPacket first = this.translated;
+            final SharedPacket now = find(first, locale);
+            return now != null ? now : (this.translated = new SharedPacket(this.packet, locale, first));
+        }
+    }
+
+    @Nullable
+    private static SharedPacket find(@Nullable final SharedPacket first, @Nullable final Locale locale) {
+        for (SharedPacket packet = first; packet != null; packet = packet.other) {
+            if (Objects.equals(packet.locale, locale)) {
+                return packet;
+            }
+        }
+        return null;
     }
 
     /** For a connection where somebody looks at the objects. */
@@ -113,6 +188,7 @@ final class SharedPacket {
             return this.packet;
         }
         try {
+            PacketEncoder.weft$setLanguage(null); // it is translated after the plugins have seen it, as always
             return copy(this.packet, connection.weft$playProtocol);
         } catch (final Exception e) {
             return this.packet; // it cannot be encoded, and the pipeline knows what to do then
@@ -147,7 +223,7 @@ final class SharedPacket {
 
     SharedFrame frame() {
         final SharedFrame frame = this.frame;
-        return frame != null ? frame : (this.frame = new SharedFrame(this.packet));
+        return frame != null ? frame : (this.frame = new SharedFrame(this.packet, this.text, this.locale));
     }
 
     /** Whether {@code Connection.send} does nothing with the packet but to give it to the channel. */
@@ -196,15 +272,28 @@ final class SharedPacket {
         if (packet.getClass() == ClientboundLevelParticlesPacket.class) { // Weft - heavy
             return !(((ClientboundLevelParticlesPacket) packet).getParticle() instanceof ItemParticleOption);
         }
+        if (packet.getClass() == ClientboundSystemChatPacket.class) {
+            return TextBytes.isFixed(((ClientboundSystemChatPacket) packet).content());
+        }
+        if (packet.getClass() == ClientboundSetTitleTextPacket.class) {
+            return TextBytes.isFixed(((ClientboundSetTitleTextPacket) packet).text());
+        }
+        if (packet.getClass() == ClientboundSetSubtitleTextPacket.class) {
+            return TextBytes.isFixed(((ClientboundSetSubtitleTextPacket) packet).text());
+        }
         if (packet.getClass() != ClientboundSetEntityDataPacket.class) {
             return TYPES.contains(packet.getClass());
         }
         for (final SynchedEntityData.DataValue<?> value : ((ClientboundSetEntityDataPacket) packet).packedItems()) {
-            if (!VALUES.contains(value.serializer())) {
+            if (!VALUES.contains(value.serializer()) && !isFixedText(value.value())) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean isFixedText(final Object value) {
+        return value instanceof final Component text ? TextBytes.isFixed(text) : value instanceof final Optional<?> maybe && (maybe.isEmpty() || maybe.get() instanceof final Component text && TextBytes.isFixed(text));
     }
 
     /** The packet's id and content, or null if it cannot be encoded: the normal path then handles the error. */
@@ -212,26 +301,31 @@ final class SharedPacket {
     byte[] body(final Channel channel, final PacketEncoder<?> encoder) {
         byte[] body = this.body;
         if (body == null) {
-            this.body = body = this.encode(channel, encoder);
+            this.body = body = this.encode(channel, encoder, this.locale);
         }
         return body == FAILED ? null : body;
     }
 
-    private byte[] encode(final Channel channel, final PacketEncoder<?> encoder) {
-        final ByteBuf buffer = channel.alloc().heapBuffer(64);
+    private byte[] encode(final Channel channel, final PacketEncoder<?> encoder, @Nullable final Locale locale) {
+        final ByteBuf buffer = Scratch.take(channel.alloc());
         try {
-            encoder.weft$encode(this.packet, buffer);
-            return ByteBufUtil.getBytes(buffer);
+            if (this.text) {
+                encoder.weft$encode(this.packet, buffer, locale);
+            } else {
+                encoder.weft$encode(this.packet, buffer);
+            }
+            return buffer.readableBytes() > MAX_BYTES ? FAILED : ByteBufUtil.getBytes(buffer);
         } catch (final Exception e) {
             return FAILED;
         } finally {
-            buffer.release();
+            Scratch.back(buffer);
         }
     }
 
     /** Verify mode: whether this player's encoder makes the same bytes. */
     void verify(final Channel channel, final PacketEncoder<?> encoder) {
         final byte[] body = this.body;
-        Verify.check("sharedframes.bytes", Arrays.equals(this.encode(channel, encoder), body), () -> this.packet.type().toString());
+        final Locale own = this.text ? channel.attr(PaperAdventure.LOCALE_ATTRIBUTE).get() : null;
+        Verify.check(this.text ? "sharedframes.texts" : "sharedframes.bytes", Arrays.equals(this.encode(channel, encoder, own), body), () -> this.packet.type().toString());
     }
 }

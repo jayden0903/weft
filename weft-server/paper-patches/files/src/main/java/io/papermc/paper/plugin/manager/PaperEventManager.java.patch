@@ -9,18 +9,20 @@
          if (event.isAsynchronous() && this.server.isPrimaryThread()) {
              throw new IllegalStateException(event.getEventName() + " may only be triggered asynchronously.");
          } else if (!event.isAsynchronous() && !this.server.isPrimaryThread() && !this.server.isStopping()) {
-@@ -44,13 +_,24 @@
+@@ -44,13 +_,26 @@
  
          HandlerList handlers = event.getHandlers();
          RegisteredListener[] listeners = handlers.getRegisteredListeners();
 -
 +        if (weft.area.Areas.isRunning() && (listeners.length != 0 || weft.area.Areas.VERIFY)) weft.lane.Lane.beforeListeners(event); // Weft - lane
 +        if (listeners.length == 0) return; // Weft - lane - nobody listens
++        if (weft.area.PacketRound.COUNTS) weft.area.PacketRound.heard(); // Weft - areas - count packets that nobody hears
 +        if (!event.isAsynchronous()) weft.world.ChunkPreview.pauseReaders(); // Weft - chunk preview
 +        if (!event.isAsynchronous()) weft.MainEpoch.changed(); // Weft - main epoch
 +
 +        if (!event.isAsynchronous()) weft.net.TrackerBatch.interrupt(); // Weft - one task per player for tracker packets
 +
++        if (!event.isAsynchronous()) weft.compat.quiet.QuietReport.count(event, handlers); // Weft - quiet
 +        final boolean weftLane = weft.area.Areas.isAsking() && !event.isAsynchronous(); // Weft - lane
 +        final boolean weftOpen = weftLane && weft.lane.Lane.open(); // Weft - lane
 +        try { // Weft - lane

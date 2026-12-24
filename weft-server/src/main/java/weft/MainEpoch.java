@@ -50,6 +50,8 @@ public final class MainEpoch {
 
     /** Code that we do not control is about to run, or has run. */
     public static void changed() {
+        weft.net.TrackerPass.finish("foreign code");
+        weft.net.ChunkSends.beforeForeignCode();
         if (Shared.isShared()) {
             TurnState.now().foreignCode();
         } else {

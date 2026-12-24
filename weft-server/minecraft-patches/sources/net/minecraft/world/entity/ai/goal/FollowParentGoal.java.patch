@@ -29,11 +29,10 @@
              if (animal == null) {
                  return false;
              } else if (d < 9.0) {
-@@ -50,6 +_,17 @@
-             }
+@@ -51,11 +_,22 @@
          }
      }
-+
+ 
 +    // Weft start - goal searches
 +    /** The id of the adult that was so near in the last search that there was nothing to follow, 0 if none. */
 +    private int weft$nearAdult;
@@ -44,6 +43,13 @@
 +            && this.animal.getClass().isInstance(adult) && adult.getAge() >= 0 && this.animal.distanceToSqr(adult) < 9.0 && area.intersects(adult.getBoundingBox());
 +    }
 +    // Weft end - goal searches
- 
++
      @Override
      public boolean canContinueToUse() {
+         if (this.animal.getAge() >= 0) {
+             return false;
+-        } else if (!this.parent.isAlive()) {
++        } else if (weft.area.Gate.looksAt(this.parent) && !this.parent.isAlive()) { // Weft - areas - found in an earlier turn, and what the mob is up to can have changed since
+             return false;
+         } else {
+             double d = this.animal.distanceToSqr(this.parent);

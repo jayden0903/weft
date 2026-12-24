@@ -51,6 +51,13 @@ public final class IdleScan {
         }
     }
 
+    /** The same for a piece of the list, not longer than a block. */
+    void prepare(final int from, final int to) {
+        if (this.touch) {
+            this.touched = this.touch(from, to);
+        }
+    }
+
     /** The same between two ticks, for up to {@value BLOCK} entities. */
     public void warmUp(final Entity[] entities, final int from, final int to) {
         if (IdleTracking.SWITCH.on()) {

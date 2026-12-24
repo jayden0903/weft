@@ -176,6 +176,24 @@
          entity.playerTouch(this);
      }
  
+@@ -1327,7 +_,7 @@
+                                         float f6 = this.getEnchantedDamage(livingEntity2, f5, damageSource) * attackStrengthScale;
+                                         // CraftBukkit start - Only apply knockback if the event is not cancelled
+                                         livingEntity2.lastDamageCancelled = false;
+-                                        livingEntity2.hurtServer((ServerLevel) this.level(), damageSource.knownCause(org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK), f6);
++                                        livingEntity2.weft$hurt((ServerLevel) this.level(), damageSource.knownCause(org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK), f6);
+                                         if (livingEntity2.lastDamageCancelled) {
+                                             continue;
+                                         }
+@@ -1451,7 +_,7 @@
+ 
+     @Override
+     protected void doAutoAttackOnTouch(LivingEntity target) {
+-        this.attack(target);
++        weft.lane.PluginTurns.on(target, () -> this.attack(target)); // Weft - lane
+     }
+ 
+     @io.papermc.paper.annotation.DoNotUse @Deprecated // Paper - Add PlayerShieldDisableEvent
 @@ -1574,6 +_,17 @@
  
      public void displayClientMessage(Component chatComponent, boolean actionBar) {

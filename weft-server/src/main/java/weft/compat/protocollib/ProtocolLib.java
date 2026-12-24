@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nullable;
 import net.minecraft.network.protocol.BundlePacket;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import org.bukkit.entity.Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,7 +56,32 @@ public final class ProtocolLib {
     /** ProtocolLib has to do it itself. */
     static final int OTHER = 2;
 
-    private static final Object UNKNOWN_TYPE = new Object();
+    static final Object UNKNOWN_TYPE = new Object();
+
+    // Weft start - quiet
+    /** @param listeners null if ProtocolLib has to call all of them */
+    private record Quiet(Object manager, @Nullable weft.compat.quiet.QuietPackets listeners) {
+    }
+
+    @Nullable
+    private volatile Quiet quiet; // of the last manager, there is only one unless ProtocolLib is reloaded
+
+    /** Who knows when the listeners of this manager have nothing to do. */
+    @Nullable
+    weft.compat.quiet.QuietPackets quiet(final Object manager) {
+        final Quiet quiet = this.quiet;
+        return quiet != null && quiet.manager == manager ? quiet.listeners : this.newQuiet(manager);
+    }
+
+    @Nullable
+    private synchronized weft.compat.quiet.QuietPackets newQuiet(final Object manager) { // several threads may be the first
+        Quiet quiet = this.quiet;
+        if (quiet == null || quiet.manager != manager) {
+            this.quiet = quiet = new Quiet(manager, weft.compat.quiet.QuietPackets.of(manager));
+        }
+        return quiet.listeners;
+    }
+    // Weft end - quiet
 
     /** By the class of the proxy, so that it goes away with the plugin. Null for everything that is not a proxy of a known ProtocolLib. */
     private static final ClassValue<ProtocolLib> BY_PROXY = new ClassValue<>() {
@@ -78,6 +105,8 @@ public final class ProtocolLib {
     };
 
     final Bridge calls;
+    /** ProtocolLib's name for a bundle, of whatever is in it. */
+    final Object bundleType;
     private final MethodHandle realOf;
     private final MethodHandle injectorOf;
     private final MethodHandle managerOf;
@@ -109,7 +138,13 @@ public final class ProtocolLib {
         final Class<?> event = find(loader, "events.PacketEvent");
         final Class<?> marker = find(loader, "events.NetworkMarker");
         final Class<?> processor = find(loader, "injector.NetworkProcessor");
+        final Class<?> side = find(loader, "events.ConnectionSide");
+        final Class<?> filter = find(loader, "injector.PacketFilterManager");
+        final Class<?> async = find(loader, "async.AsyncFilterManager");
         final MethodHandles.Lookup own = MethodHandles.lookup();
+        final MethodHandles.Lookup inFilter = MethodHandles.privateLookupIn(filter, own);
+        final MethodHandle outboundOf = inFilter.findGetter(filter, "outboundListeners", find(loader, "injector.collection.OutboundPacketListenerSet"));
+        final MethodHandle asyncOf = inFilter.findGetter(filter, "asyncFilterManager", async);
         final MethodHandles.Lookup inProxy = MethodHandles.privateLookupIn(proxy, own);
         final MethodHandles.Lookup in = MethodHandles.privateLookupIn(injector, own);
 
@@ -139,6 +174,14 @@ public final class ProtocolLib {
                 .asType(MethodType.methodType(Object.class, Object.class, Class.class)),
             generic(in.findVirtual(injector, "processOutbound", MethodType.methodType(Object.class, Object.class))),
             generic(MethodHandles.insertArguments(protocolOf, 1, constant(sender, "SERVER"))),
+            generic(in.findConstructor(marker, MethodType.methodType(void.class, side, type))),
+            constant(side, "SERVER_SIDE"),
+            generic(in.findStatic(marker, "hasPostListeners", MethodType.methodType(boolean.class, marker))),
+            generic(in.findStatic(marker, "readScheduledPackets", MethodType.methodType(java.util.Deque.class, marker))),
+            outboundOf.asType(outboundOf.type().erase()),
+            generic(in.findVirtual(find(loader, "injector.collection.PacketListenerSet"), "invoke", MethodType.methodType(void.class, event))),
+            asyncOf.asType(asyncOf.type().erase()),
+            generic(in.findVirtual(async, "hasAsynchronousListeners", MethodType.methodType(boolean.class, event))),
             play
         );
         final byte[] template;
@@ -146,6 +189,7 @@ public final class ProtocolLib {
             template = in2.readAllBytes();
         }
         this.calls = (Bridge) own.defineHiddenClassWithClassData(template, data, true).lookupClass().getDeclaredConstructor().newInstance();
+        this.bundleType = this.calls.typeOf(ClientboundBundlePacket.class);
     }
 
     private static Class<?> find(final ClassLoader loader, final String name) throws ClassNotFoundException {
@@ -218,6 +262,22 @@ public final class ProtocolLib {
     Object type(final Class<?> packet) {
         final Object type = this.types.get(packet).get();
         return type == null ? UNKNOWN_TYPE : type;
+    }
+
+    /** Who listens to a bundle or to something in it. */
+    int whoListens(final Object manager, final ClientboundBundlePacket bundle) {
+        if (this.calls.hasOutboundListener(manager, this.bundleType)) {
+            return OTHER;
+        }
+        boolean any = false;
+        for (final Packet<?> part : bundle.subPackets()) {
+            if (this.whoListens(manager, this.type(part.getClass())) != NOBODY) {
+                return OTHER;
+            }
+            any = true;
+        }
+        // ProtocolLib throws an empty one away
+        return any && !this.calls.hasAsyncListener(manager, this.bundleType, bundle) ? NOBODY : OTHER;
     }
 
     /** Who listens to it at this moment. */

@@ -1,5 +1,7 @@
 package weft.net;
 
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelPipeline;
 import io.netty.channel.DefaultSelectStrategyFactory;
 import io.netty.channel.EventLoop;
 import io.netty.channel.EventLoopTaskQueueFactory;
@@ -14,23 +16,27 @@ import io.netty.util.concurrent.RejectedExecutionHandlers;
 import io.netty.util.concurrent.ThreadPerTaskExecutor;
 import java.nio.channels.spi.SelectorProvider;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nullable;
 import org.slf4j.LoggerFactory;
 import weft.Switch;
 
-/** The network threads of the server: how many there are, who uses which, and that each of them reads the {@link Tape}. */
+/** The network threads of the server: how many there are, and that each of them reads the {@link Tape}. Who uses which: {@link LoopLoad}. */
 public final class NetLoops {
 
     /** More threads than the 4 that Spigot sets if nobody has chosen a number. */
     private static final Switch MORE = Switch.of("nettyloops", true);
     private static final int SPIGOTS_DEFAULT = 4;
-    private static final int PLAYERS = Math.max(1, Integer.getInteger("weft.net.playersPerLoop", 50));
+    private static final int PLAYERS_SET = Math.max(0, Integer.getInteger("weft.net.playersPerLoop", 0));
+    private static final int PLAYERS = PLAYERS_SET == 0 ? 50 : PLAYERS_SET;
+    /** If a plugin looks at every packet, as anti-cheats do, which costs more than sending it. */
+    private static final int PLAYERS_WITH_PLUGINS = 25;
+    private static volatile boolean foreign;
 
     /** Never changed once written. */
     private static volatile Map<EventLoop, TapeReader> readers = Map.of();
@@ -48,38 +54,46 @@ public final class NetLoops {
         if (set != SPIGOTS_DEFAULT || !MORE.enabled()) {
             return 0; // Netty decides, by the same property
         }
-        return Math.max(SPIGOTS_DEFAULT, Math.min(16, Runtime.getRuntime().availableProcessors() / 2));
+        return most();
     }
 
     /**
      * Fills the usual 4 event loops first. Spreading few players over more of them only costs: every one has to be woken up in
-     * every tick, with cold caches. Another one is opened when there are {@link #PLAYERS} connections for each of the others.
+     * every tick, with cold caches. {@link LoopLoad} opens another one when there are many players or much to do.
      */
     private static final EventExecutorChooserFactory CHOOSER = loops -> {
-        if (loops.length <= SPIGOTS_DEFAULT || Integer.getInteger("weft.net.loops", 0) > 0 || !(loops[0] instanceof SingleThreadEventLoop)) {
-            return DefaultEventExecutorChooserFactory.INSTANCE.newChooser(loops);
+        final boolean chosen = Integer.getInteger("weft.net.loops", 0) > 0 || Integer.getInteger("io.netty.eventLoopThreads", 0) != SPIGOTS_DEFAULT;
+        for (final EventExecutor loop : loops) {
+            if (!MORE.enabled() || !(loop instanceof SingleThreadEventLoop)) {
+                return DefaultEventExecutorChooserFactory.INSTANCE.newChooser(loops);
+            }
         }
-        final AtomicInteger turn = new AtomicInteger();
-        return () -> {
-            int connections = 0;
-            for (final EventExecutor loop : loops) {
-                connections += Math.max(0, ((SingleThreadEventLoop) loop).registeredChannels());
-            }
-            final int open = Math.max(SPIGOTS_DEFAULT, Math.min(loops.length, connections / PLAYERS + 1));
-            final int start = Math.floorMod(turn.getAndIncrement(), open); // several may ask before the first one is registered
-            EventExecutor best = null;
-            int fewest = Integer.MAX_VALUE;
-            for (int i = 0; i < open; ++i) {
-                final EventExecutor loop = loops[(start + i) % open];
-                final int channels = ((SingleThreadEventLoop) loop).registeredChannels();
-                if (channels < fewest) {
-                    fewest = channels;
-                    best = loop;
-                }
-            }
-            return best;
-        };
+        return new LoopLoad.Group(Arrays.copyOf(loops, loops.length, SingleThreadEventLoop[].class), chosen)::next;
     };
+
+    /** Half of the processors: the server thread, its helpers and the garbage collector need theirs. */
+    private static int most() {
+        return Math.max(SPIGOTS_DEFAULT, Math.min(16, Runtime.getRuntime().availableProcessors() / 2));
+    }
+
+    /** On an event loop, when a connection is new: whether a plugin has put a handler there that sees every packet. */
+    static void look(final ChannelPipeline pipeline) {
+        if (foreign) {
+            return;
+        }
+        for (final Map.Entry<String, ChannelHandler> entry : pipeline) {
+            final ClassLoader loader = entry.getValue().getClass().getClassLoader();
+            if (loader != NetLoops.class.getClassLoader() && loader != ChannelHandler.class.getClassLoader()
+                && Handlers.seesWrites(entry.getValue()) && !Handlers.isIgnored(entry.getKey())) {
+                foreign = true;
+                return;
+            }
+        }
+    }
+
+    static int playersPerThread() {
+        return foreign && PLAYERS_SET == 0 ? PLAYERS_WITH_PLUGINS : PLAYERS;
+    }
 
     public static NioEventLoopGroup nio(final ThreadFactory threads) {
         if (!Tape.SWITCH.enabled()) {
@@ -140,6 +154,16 @@ public final class NetLoops {
         changed.put(loop, reader);
         readers = Collections.unmodifiableMap(changed);
         all = changed.values().toArray(new TapeReader[0]);
+    }
+
+    /** Server thread, for {@link weft.Timings}: processor time of the network threads in ns since the last call. */
+    public static long cpuSinceLast() {
+        return LoopLoad.cpuSinceLast();
+    }
+
+    /** For {@code /weft net}. */
+    public static List<String> describe() {
+        return LoopLoad.describe();
     }
 
     /** Null if the event loop is not one of the server. */

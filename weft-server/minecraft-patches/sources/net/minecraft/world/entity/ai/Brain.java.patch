@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -55,6 +_,41 @@
+@@ -55,6 +_,43 @@
      private final Set<Activity> activeActivities = Sets.newHashSet();
      private Activity defaultActivity = Activity.IDLE;
      private long lastScheduleUpdate = -9999L;
@@ -25,6 +25,8 @@
 +    }
 +
 +    public boolean weft$ofPlugin; // Weft - lane - see weft.lane.PluginTurns
++    /** Whose it is: others write memories too, a mob in love that of its partner. Null while it is made. */
++    @Nullable public LivingEntity weft$owner;
 +
 +    public Map<MemoryModuleType<?>, Optional<? extends ExpirableValue<?>>> weft$memories() {
 +        return this.memories;
@@ -51,18 +53,21 @@
          for (Brain.MemoryValue<?> memoryValue : memoryValues) {
              memoryValue.setMemoryInternal(this);
          }
-@@ -162,6 +_,7 @@
+@@ -161,7 +_,9 @@
+     }
  
      public void clearMemories() {
++        if (this.weft$owner != null) weft.area.Gate.writes(this.weft$owner, weft.area.Cause.OTHER_ENTITY); // Weft - areas
          this.memories.keySet().forEach(memoryModuleType -> this.memories.put((MemoryModuleType<?>)memoryModuleType, Optional.empty()));
 +        if (this.weft$bits != null) this.weft$bits.clearValues(); // Weft - memory masks
      }
  
      public <U> void eraseMemory(MemoryModuleType<U> type) {
-@@ -185,7 +_,17 @@
+@@ -185,7 +_,18 @@
              if (memory.isPresent() && this.isEmptyCollection(memory.get().getValue())) {
                  this.eraseMemory(memoryType);
              } else {
++                if (this.weft$owner != null) weft.area.Gate.writes(this.weft$owner, weft.area.Cause.OTHER_ENTITY); // Weft - areas
 +                if (memoryType == MemoryModuleType.JOB_SITE) weft.area.Gate.outside(weft.area.Cause.POI); // Weft - areas - others count on weft$jobSites
                  this.memories.put(memoryType, memory);
 +                if (this.weft$bits != null) this.weft$bits.set(memoryType, memory); // Weft - memory masks

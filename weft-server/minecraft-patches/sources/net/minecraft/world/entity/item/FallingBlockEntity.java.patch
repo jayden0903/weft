@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/item/FallingBlockEntity.java
++++ b/net/minecraft/world/entity/item/FallingBlockEntity.java
+@@ -397,6 +_,7 @@
+     @Nullable
+     @Override
+     public Entity teleport(TeleportTransition teleportTransition) {
++        if (weft.lane.Lane.isJourney(this, teleportTransition)) return weft.lane.Lane.travel(this, teleportTransition, () -> this.teleport(teleportTransition)); // Weft - lane - with what follows here, once
+         ResourceKey<Level> resourceKey = teleportTransition.newLevel().dimension();
+         ResourceKey<Level> resourceKey1 = this.level().dimension();
+         boolean flag = (resourceKey1 == Level.END || resourceKey == Level.END) && resourceKey1 != resourceKey;

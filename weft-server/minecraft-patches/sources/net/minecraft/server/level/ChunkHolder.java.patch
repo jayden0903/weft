@@ -1,5 +1,13 @@
 --- a/net/minecraft/server/level/ChunkHolder.java
 +++ b/net/minecraft/server/level/ChunkHolder.java
+@@ -329,6 +_,7 @@
+     }
+ 
+     private void broadcastBlockEntity(List<ServerPlayer> players, Level level, BlockPos pos) {
++        if (weft.net.TapeStrip.isOpen() && weft.net.TapeStrip.take(() -> this.broadcastBlockEntity(players, level, pos))) return; // Weft - several threads - the main thread asks it, at its place in the order
+         BlockEntity blockEntity = level.getBlockEntity(pos);
+         if (blockEntity != null) {
+             Packet<?> updatePacket = blockEntity.getUpdatePacket();
 @@ -339,6 +_,7 @@
      }
  

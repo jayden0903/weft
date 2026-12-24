@@ -57,13 +57,95 @@ public final class LaneStats {
     private static long capacity;
     private static long work;
 
+    /** {@code -Dweft.lane.callers=true}: from where the area threads call, in the lines of {@link #describe}. Costs each call 20 us. */
+    private static final boolean CALLERS = Boolean.getBoolean("weft.lane.callers");
+    private static final Map<String, long[]> CALLER = new java.util.HashMap<>();
+
+    /** What a call of listeners has asked for. */
+    static final int KNOWN = 1; // an entity that the turn may touch by the plan of the team, so nobody else does
+    static final int PLACE = 2;
+    static final int LEVEL = 4;
+    static final int EVERYTHING = 8;
+    // the calls of listeners while a team runs, by what they have asked for: how many, and nanoseconds. Main thread
+    private static final long[] HEARD = new long[16];
+    private static final long[] HEARD_NANOS = new long[16];
+    /** Nanoseconds until they have asked for more than what the turn may touch anyway. */
+    private static final long[] HEARD_ALONE = new long[16];
+    private static long alone;
+    private static int asked;
+    private static long listensSince;
+    /** With {@link #CALLERS}: who has asked for more than the turn may touch in them. */
+    private static final Map<String, Integer> WIDE = new java.util.HashMap<>();
+
     private LaneStats() {
+    }
+
+    /** Main thread: listeners are about to run, the outermost ones. */
+    static void listens(final long now) {
+        asked = 0;
+        listensSince = now;
+    }
+
+    static void asks(final int what) {
+        if (what > KNOWN && asked <= KNOWN) {
+            alone = System.nanoTime() - listensSince;
+        }
+        if (CALLERS && what > KNOWN && (asked & what) == 0 && Lane.isInListeners()) {
+            final String who = WALKER.walk(frames -> frames.filter(frame -> !frame.getClassName().startsWith("weft.")).limit(6)
+                .map(frame -> frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1) + "." + frame.getMethodName()).collect(java.util.stream.Collectors.joining(" < ")));
+            WIDE.merge((what == PLACE ? "place: " : what == LEVEL ? "level: " : "everything: ") + who, 1, Integer::sum);
+        }
+        asked |= what;
+    }
+
+    /** They are done, and it was in a turn of a team. */
+    static void listened() {
+        ++HEARD[asked];
+        final long nanos = System.nanoTime() - listensSince;
+        HEARD_NANOS[asked] += nanos;
+        HEARD_ALONE[asked] += asked <= KNOWN ? nanos : alone;
+    }
+
+    /** What listeners have asked for while a team runs. */
+    private static void describeHeard(final List<String> lines) {
+        final String[] names = {"nothing", "what the turn may touch", "places", "", "a level", "", "", "", "everything"};
+        final StringBuilder line = new StringBuilder("calls of listeners while a team runs, by the most that they have asked for:");
+        for (final int most : new int[] {0, KNOWN, PLACE, LEVEL, EVERYTHING}) {
+            long count = 0L, nanos = 0L, before = 0L;
+            for (int i = 0; i < HEARD.length; ++i) {
+                if (Integer.highestOneBit(i) == most) {
+                    count += HEARD[i];
+                    nanos += HEARD_NANOS[i];
+                    before += HEARD_ALONE[i];
+                }
+            }
+            line.append(String.format(Locale.ROOT, " %s %d (%.1f us each, %.1f before that)", names[most], count, us(nanos, count), us(before, count)));
+        }
+        lines.add(line.toString());
+        java.util.Arrays.fill(HEARD, 0L);
+        java.util.Arrays.fill(HEARD_NANOS, 0L);
+        java.util.Arrays.fill(HEARD_ALONE, 0L);
+        WIDE.entrySet().stream().sorted(Comparator.comparingInt(entry -> -entry.getValue())).limit(25).forEach(entry -> lines.add("  " + entry.getValue() + " times " + entry.getKey()));
+        WIDE.clear();
+    }
+
+    private static void caller(final long nanos) {
+        final String who = WALKER.walk(frames -> frames.filter(frame -> !frame.getClassName().startsWith("weft.lane.")).limit(7)
+            .map(frame -> frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1) + "." + frame.getMethodName() + ":" + frame.getLineNumber()).collect(java.util.stream.Collectors.joining(" < ")));
+        synchronized (CALLER) {
+            final long[] sums = CALLER.computeIfAbsent(who, unused -> new long[2]);
+            ++sums[0];
+            sums[1] += nanos;
+        }
     }
 
     /** An area thread has its answer. */
     static void waited(final long nanos) {
         CALLS.increment();
         WAITED.add(nanos);
+        if (CALLERS) {
+            caller(nanos);
+        }
     }
 
     /** An area was at rest because the main thread wanted it. */
@@ -178,11 +260,17 @@ public final class LaneStats {
         lines.add(String.format(Locale.ROOT, "calls %d, a caller waits %.2f us; areas at rest for others %d times, %.2f us each", calls, us(waited, calls), rests, us(rested, rests)));
         lines.add(String.format(Locale.ROOT, "main reached %d areas, waiting %.2f us each; lent %d, %.2f us each; all at rest for server classes in a plugin %d times, for old mirrors %d", reaches, us(reachNanos, reaches), loans, us(loanNanos, loans), exact, stale));
         lines.add(String.format(Locale.ROOT, "whole turns on main %d, menus of other areas %d, parts of a tick with many events %d, packets for channels of plugins %d", TURNS.sumThenReset(), MENUS.sumThenReset(), phases, packets));
+        describeHeard(lines);
         EXACT.entrySet().stream().sorted(Comparator.comparingInt(entry -> -entry.getValue())).limit(8).forEach(entry -> lines.add("  uses server classes: " + entry.getKey() + " about " + entry.getValue() * 256 + " times"));
         EXACT.clear();
         reaches = reachNanos = loans = loanNanos = exact = stale = phases = packets = served = ticks = windows = capacity = work = 0L;
         PLACES.entrySet().stream().sorted(Comparator.comparingInt(entry -> -entry.getValue().get())).limit(12)
             .forEach(entry -> lines.add("  without foreign: " + entry.getKey() + " " + entry.getValue().get() + " times"));
+        synchronized (CALLER) {
+            CALLER.entrySet().stream().sorted(Comparator.comparingLong(entry -> -entry.getValue()[0])).limit(40)
+                .forEach(entry -> lines.add(String.format(Locale.ROOT, "  %d calls, %.2f us: %s", entry.getValue()[0], us(entry.getValue()[1], entry.getValue()[0]), entry.getKey())));
+            CALLER.clear();
+        }
         return lines;
     }
 

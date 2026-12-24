@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/entity/EntityTickList.java
 +++ b/net/minecraft/world/level/entity/EntityTickList.java
-@@ -11,6 +_,12 @@
+@@ -11,18 +_,31 @@
  public class EntityTickList {
      private final ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<net.minecraft.world.entity.Entity> entities = new ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<>(); // Paper - rewrite chunk system
  
@@ -8,11 +8,30 @@
 +    public ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<net.minecraft.world.entity.Entity> weft$entities() {
 +        return this.entities;
 +    }
++    /** What the plan of a team knows about them, or null if there was none. */
++    @Nullable public weft.team.Cards weft$cards;
++    /** Whether a team runs their turns. */
++    public final weft.team.Worth weft$worth = new weft.team.Worth();
 +    // Weft end - areas
 +
      private void ensureActiveIsNotIterated() {
          // Paper - rewrite chunk system
      }
+ 
+     public void add(Entity entity) {
+         this.ensureActiveIsNotIterated();
++        weft.team.Team.checkRight(entity); // Weft - team
+         this.entities.add(entity); // Paper - rewrite chunk system
+     }
+ 
+     public void remove(Entity entity) {
+         this.ensureActiveIsNotIterated();
++        weft.team.Team.checkRight(entity); // Weft - team
+         this.entities.remove(entity); // Paper - rewrite chunk system
++        if (this.weft$cards != null) this.weft$cards.removed(entity); // Weft - team
+     }
+ 
+     public boolean contains(Entity entity) {
 @@ -30,6 +_,12 @@
      }
  

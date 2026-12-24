@@ -22,6 +22,7 @@ import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.projectile.EvokerFangs;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
@@ -73,13 +74,23 @@ final class Kind {
     /** What another run has learned, only to compare runs: what is not in the plan the first time can come in another order. */
     private static final List<String> KNOWN = readKnown();
 
+    /** What the mobs of the game have been seen to do. Otherwise each server would find it out again, and the order of the first turns of each kind would be another one than Paper's. */
+    private static final String SHIPPED = "/weft/team-known.txt";
+
     private static List<String> readKnown() {
+        final List<String> lines = new ArrayList<>();
         final String file = System.getProperty("weft.team.known");
-        try {
-            return file == null || !java.nio.file.Files.exists(java.nio.file.Path.of(file)) ? List.of() : java.nio.file.Files.readAllLines(java.nio.file.Path.of(file));
+        try (final java.io.InputStream shipped = Boolean.getBoolean("weft.team.forget") ? null : Kind.class.getResourceAsStream(SHIPPED)) {
+            if (shipped != null) {
+                new String(shipped.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().filter(line -> !line.isEmpty() && !line.startsWith("#")).forEach(lines::add);
+            }
+            if (file != null && java.nio.file.Files.exists(java.nio.file.Path.of(file))) {
+                lines.addAll(java.nio.file.Files.readAllLines(java.nio.file.Path.of(file)));
+            }
         } catch (final java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
+        return lines;
     }
 
     private static final List<Kind> ALL = new ArrayList<>();
@@ -94,6 +105,13 @@ final class Kind {
     final int group;
     /** Everybody before it has to be done, and nobody after it begins before it is. */
     final boolean fence;
+    /** A class of a plugin: nobody knows what its turns do. */
+    final boolean ofPlugin;
+    /** Plugins hear so many turns of this kind that they are loud. Changed by the main thread between two passes. */
+    boolean isHeard;
+    /** Its turns and the calls of listeners in them since {@link #isHeard} was looked at. */
+    private int turns;
+    private int calls;
     /** So far around its box it can write others, without its own way. */
     final double reach;
     /** The groups that it can write. */
@@ -117,13 +135,15 @@ final class Kind {
     private Kind(final Class<?> type) {
         this.type = type;
         this.group = groupOf(type);
-        this.fence = !ClassInfo.isVanilla(type) || List.of(EnderDragon.class, WitherBoss.class, Warden.class, PrimedTnt.class, LightningBolt.class, EndCrystal.class)
+        this.ofPlugin = !ClassInfo.isVanilla(type);
+        this.fence = List.of(EnderDragon.class, WitherBoss.class, Warden.class, PrimedTnt.class, LightningBolt.class, EndCrystal.class)
             .stream().anyMatch(dear -> dear.isAssignableFrom(type))
             || Team.IDS && type == ThrownEnderpearl.class; // when it lands its owner is somewhere else, and who looks at a player has no place in the order
         this.reach = type == FireworkRocketEntity.class ? 5.5 : ThrownPotion.class.isAssignableFrom(type) ? 4.5 : this.group == ITEM ? 0.75 : 1.0;
-        this.meets = MEETS[this.group] | (type == MinecartHopper.class ? 1 << ITEM : 0);
+        this.meets = MEETS[this.group] | (type == MinecartHopper.class ? 1 << ITEM : 0) | (this.ofPlugin ? MEETS[LIVING] : 0);
         this.ages = AgeableMob.class.isAssignableFrom(type);
         this.breeds = Animal.class.isAssignableFrom(type);
+        this.links = type == Vex.class ? -1 : 0; // see CardPlan: it takes what its owner has just found
         synchronized (ALL) {
             ALL.add(this);
         }
@@ -205,6 +225,11 @@ final class Kind {
         return OTHER;
     }
 
+    /** Whether {@link #member} is up to date. */
+    boolean isSeen() {
+        return this.seen;
+    }
+
     static Kind of(final Entity entity) {
         final Kind kind = CACHE.get(entity.getClass());
         if (!kind.seen) {
@@ -224,6 +249,32 @@ final class Kind {
         synchronized (ALL) {
             for (final Kind kind : ALL) {
                 kind.seen = false;
+            }
+        }
+    }
+
+    /** One thread, while a plan is made. */
+    void hasTurn() {
+        ++this.turns;
+    }
+
+    /** Main thread, while nobody else runs or before its own listeners. */
+    void calls() {
+        ++this.calls;
+    }
+
+    /** Main thread, now and then between two passes. A turn that calls stands until the main thread has time, and then the others stand: if that is every eighth, it can as well do all of them. */
+    static void listen() {
+        synchronized (ALL) {
+            for (final Kind kind : ALL) {
+                if (kind.turns >= 200) {
+                    final boolean before = kind.isHeard;
+                    kind.isHeard = kind.group != PROJECTILE && kind.calls * (before ? 16L : 8L) > kind.turns;
+                    if (kind.isHeard != before && Team.LOG != 0) {
+                        com.mojang.logging.LogUtils.getLogger().info("[weft-team] Turns of {} are {} from now on: {} calls of plugins in {} turns", kind.name(), kind.isHeard ? "loud" : "quiet", kind.calls, kind.turns);
+                    }
+                    kind.turns = kind.calls = 0;
+                }
             }
         }
     }
@@ -263,13 +314,17 @@ final class Kind {
     void learnLinks(final int state) {
         if (this.linksBefore != Team.passes() && (this.links & 1 << state) != 0) {
             this.sees |= 1 << state;
+            ++linksLearned;
         } else if ((this.links & 1 << state) == 0) {
             this.links |= 1 << state;
             this.linksBefore = Team.passes();
+            ++linksLearned;
         }
     }
 
     private int linksBefore = -1;
+    /** Grows when {@link #links} or {@link #sees} of any kind do. Main thread. */
+    static int linksLearned;
 
     private static float round(final double range) {
         return (float)(range > 8.0 ? Math.ceil(range / 8.0) * 8.0 : Math.ceil(range));

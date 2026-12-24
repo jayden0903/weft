@@ -70,7 +70,8 @@ public final class ItemRest {
             || item.isOnFire() || item.isNoGravity() || !item.getDeltaMovement().equals(expected) || item.frictionState != TriState.NOT_SET
             || (int) observed != Surroundings.changes(item)
             || (Surroundings.facts(item) & (Surroundings.PASSIVE | Surroundings.FLUIDS | Surroundings.DRY)) != (Surroundings.PASSIVE | Surroundings.FLUIDS | Surroundings.DRY)
-            || item.isEyeInFluid(FluidTags.WATER) || item.isEyeInFluid(FluidTags.LAVA) || !Rest.isPlainBelow(item)) {
+            || item.isEyeInFluid(FluidTags.WATER) || item.isEyeInFluid(FluidTags.LAVA) || !Rest.isPlainBelow(item)
+            || !Crowd.hasNoObstacleBelow(item, MAX_PULL)) { // it may lie on a boat, and nobody would tell the item when that is gone
             return;
         }
         Surroundings.remember(item, Surroundings.RESTS);

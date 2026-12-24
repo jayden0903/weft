@@ -14,7 +14,7 @@ import weft.Weft;
  * something else as well. The last one, the line of sight, is not reached for a target out of range in either order.
  *
  * <p>Selectors have to be declared free of side effects, see {@link TargetingConditions#weft$pure}: that of the endermen calls
- * an event for every player of the world. The other checks are methods of the two entities, which plugins can override; those of
+ * an event for every player of the world, so it only counts as one while nobody listens to that event. The other checks are methods of the two entities, which plugins can override; those of
  * the server have no side effects.</p>
  */
 public final class Targeting {

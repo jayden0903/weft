@@ -79,6 +79,19 @@ public final class AreaMap {
     long seed;
     /** Chunks in the tables of all areas, at the last front. */
     int rows;
+    /** Of this tick: where the numbers of scheduled ticks and block events go on. */
+    long subTicks;
+    /** What the front and the end of a tick need of each area. */
+    final Slate slate = new Slate();
+    /** Of this tick, or null. */
+    @Nullable
+    public TimePackets time;
+    /** Some area has got entities out of order, or other land, since the last front. */
+    boolean disordered;
+    /** Some area has block events of chunks that do not tick yet. Any thread may set it while areas run. */
+    boolean eventsWait;
+    /** A chunk has come to the table of an area, or has left it, that another thread ran: it waits until the areas are done. Any thread may set it meanwhile. */
+    public volatile boolean tablesWait;
     /** Of this tick: it is not frozen. */
     boolean runsNormally;
     /** The tick of the last {@link #front}. */
@@ -235,6 +248,7 @@ public final class AreaMap {
                 cell.area = this.areaFor(cell);
                 cell.area.cells.add(cell);
                 cell.area.landChanged = true;
+                this.disordered = true;
                 this.landCame = true;
                 this.newCells.add(cell);
             }
@@ -364,6 +378,20 @@ public final class AreaMap {
     /** The list of the level at the last front: plugins write to it without a word. */
     private final ArrayList<ServerPlayer> playersSeen = new ArrayList<>();
 
+    /** Only compares the references: the players themselves are not looked at. */
+    private boolean areSeen(final List<ServerPlayer> players) {
+        final int size = players.size();
+        if (size != this.playersSeen.size()) {
+            return false;
+        }
+        for (int i = 0; i < size; ++i) {
+            if (players.get(i) != this.playersSeen.get(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** Somebody has come into the level, or has left it. */
     public void playerCame() {
         this.playersChanged = true;
@@ -410,12 +438,14 @@ public final class AreaMap {
             return;
         }
         this.lastFront = MinecraftServer.currentTick;
+        boolean looksAtPlayers = this.landCame || !this.emptied.isEmpty() || !this.contacts.isEmpty();
         for (final Cell cell : this.emptied) {
             if (cell.chunks == 0 && this.cells.get(key(cell.x, cell.z)) == cell) {
                 this.cells.remove(key(cell.x, cell.z));
                 if (this.divided) {
                     cell.area.cells.remove(cell);
                     cell.area.landChanged = true;
+                    this.disordered = true;
                     cell.area.mayHaveParts = true;
                     if (!this.poorer.contains(cell.area)) {
                         this.poorer.add(cell.area);
@@ -446,10 +476,14 @@ public final class AreaMap {
         if (MinecraftServer.currentTick % LOOK_EVERY == 0) {
             this.lookForParts();
         }
-        this.bringBack();
-        for (final Area area : this.areas) {
-            area.sort();
-            this.listChanged |= area.landChanged && area.findPlace();
+        looksAtPlayers |= this.listChanged || this.playersChanged || !this.strays.isEmpty() || !this.areSeen(this.level.players());
+        this.bringBack(looksAtPlayers);
+        if (this.disordered) {
+            this.disordered = false;
+            for (final Area area : this.areas) {
+                area.sort();
+                this.listChanged |= area.landChanged && area.findPlace();
+            }
         }
         this.updatePlayers();
         if (this.listChanged) {
@@ -462,14 +496,19 @@ public final class AreaMap {
             for (final Area area : this.areas) {
                 this.level.weft$areaStates.add(area.caches);
             }
+            this.slate.begin(this.all);
         }
         if (Areas.VERIFY) {
             this.verify();
         }
     }
 
-    /** Entities that have left their area, and players who may have got land under their feet. */
-    private void bringBack() {
+    /**
+     * Entities that have left their area, and players who may have got land under their feet.
+     *
+     * @param looksAtPlayers whether land has come, gone or changed hands, or a player has. Else each of them is where he was: whoever moves is {@link #placed} again
+     */
+    private void bringBack(final boolean looksAtPlayers) {
         if (this.strays.size() > 1) {
             this.strays.sort((a, b) -> Integer.compare(a.getId(), b.getId())); // not in the order in which the areas ran
         }
@@ -493,29 +532,38 @@ public final class AreaMap {
             this.newCells.forEach(this::settle);
             this.newCells.clear();
         }
-        int count = 0;
-        for (final ServerPlayer player : this.level.players()) {
-            final Area area = this.at(player.moonrise$getSectionX(), player.moonrise$getSectionZ());
-            if (area != player.weft$area || area == null) {
-                this.place(player);
+        if (looksAtPlayers || Areas.VERIFY) {
+            int count = 0;
+            for (final ServerPlayer player : this.level.players()) {
+                final Area area = this.at(player.moonrise$getSectionX(), player.moonrise$getSectionZ());
+                if (area != player.weft$area || area == null) {
+                    final Area before = player.weft$area;
+                    this.place(player);
+                    if (!looksAtPlayers && before != player.weft$area) {
+                        Areas.report("nobody has told that " + player + " is in another area");
+                    }
+                }
+                if (count == this.playersSeen.size()) {
+                    this.playersSeen.add(player);
+                    this.playersChanged = true;
+                } else if (this.playersSeen.get(count) != player) {
+                    this.playersSeen.set(count, player);
+                    this.playersChanged = true;
+                }
+                ++count;
             }
-            if (count == this.playersSeen.size()) {
-                this.playersSeen.add(player);
-                this.playersChanged = true;
-            } else if (this.playersSeen.get(count) != player) {
-                this.playersSeen.set(count, player);
+            if (count < this.playersSeen.size()) { // Citizens takes its NPCs out of the list itself
+                this.playersSeen.subList(count, this.playersSeen.size()).clear();
                 this.playersChanged = true;
             }
-            ++count;
         }
-        if (count < this.playersSeen.size()) { // Citizens takes its NPCs out of the list itself
-            this.playersSeen.subList(count, this.playersSeen.size()).clear();
-            this.playersChanged = true;
-        }
-        for (final Area area : this.areas) {
-            if (!area.waitingEvents.isEmpty()) { // the land may have come, and with it another area
-                area.waitingEvents.clear();
-                this.sortOut(area, false);
+        if (this.eventsWait) {
+            this.eventsWait = false;
+            for (final Area area : this.areas) {
+                if (!area.waitingEvents.isEmpty()) { // the land may have come, and with it another area
+                    area.waitingEvents.clear();
+                    this.sortOut(area, false);
+                }
             }
         }
     }
@@ -599,6 +647,7 @@ public final class AreaMap {
         cell.area = to;
         to.cells.add(cell);
         to.landChanged = true;
+        this.disordered = true;
         final EntityLookup lookup = this.level.moonrise$getEntityLookup();
         for (int z = cell.z << 2, i = 0; i < 4; ++i, ++z) {
             for (int x = cell.x << 2, j = 0; j < 4; ++j, ++x) {
@@ -735,6 +784,7 @@ public final class AreaMap {
         area.cells.clear();
         area.cells.addAll(parts.get(0));
         area.landChanged = true;
+        this.disordered = true;
         for (final List<Cell> part : parts.subList(1, parts.size())) {
             final Area other = this.create();
             other.countFrom(area);

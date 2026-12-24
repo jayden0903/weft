@@ -56,6 +56,7 @@ public final class SpawnReach {
     private int unionsLeft;
     private boolean checked; // checkSome has run for the next tick
     private int nextCheck;
+    private int round;
     private SpawnLayers lookedAt;
 
     /** Null for the whole level. Else that of an area, with limits of its own for each tick. Then {@link #update} is called only for the one of the level. */
@@ -95,6 +96,10 @@ public final class SpawnReach {
         for (int i = this.checks == null ? Math.min(CHECKS_PER_TICK, size) : this.checks.take(this.level, CHECKS_PER_TICK, size); i > 0; --i) {
             this.nextCheck = this.nextCheck + 1 < size ? this.nextCheck + 1 : 0;
             final LevelChunk chunk = this.ofArea == null ? chunks.getUnchecked(this.nextCheck).chunk() : this.ofArea.chunk(this.nextCheck);
+            this.round += this.nextCheck == 0 ? 1 : 0;
+            if (!(weft.world.Touched.forSpawns(chunk) | weft.world.Touched.all(this.round, this.nextCheck))) {
+                continue;
+            }
             if (chunk.weft$spawnsVersion == this.tables.version() && chunk.weft$spawnsHere != UNKNOWN
                 && (chunk.weft$spawnsHere != this.look(chunk) || !chunk.weft$layersHere.equals(this.lookedAt))) {
                 this.lookAgain(chunk);

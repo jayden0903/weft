@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/vehicle/NewMinecartBehavior.java
++++ b/net/minecraft/world/entity/vehicle/NewMinecartBehavior.java
+@@ -566,7 +_,7 @@
+                             }
+                         }
+                         // CraftBukkit end
+-                        entity.push(this.minecart);
++                        weft.lane.PluginTurns.on(entity, () -> entity.push(this.minecart));
+                         flag = true;
+                     }
+                 }

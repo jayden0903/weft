@@ -1,11 +1,22 @@
 --- a/net/minecraft/network/chat/MutableComponent.java
 +++ b/net/minecraft/network/chat/MutableComponent.java
-@@ -17,7 +_,7 @@
+@@ -16,8 +_,10 @@
+     private FormattedCharSequence visualOrderText = FormattedCharSequence.EMPTY;
      @Nullable
      private Language decomposedWith;
++    @Nullable
++    public weft.text.WrittenText weft$written; // Weft - texts for many players - the whole text that this is or is a part of, if its bytes are shared
  
 -    MutableComponent(ComponentContents contents, List<Component> siblings, Style style) {
 +    public MutableComponent(ComponentContents contents, List<Component> siblings, Style style) { // Weft - heavy - public
          this.contents = contents;
          this.siblings = siblings;
          this.style = style;
+@@ -38,6 +_,7 @@
+     }
+ 
+     public MutableComponent setStyle(Style style) {
++        if (this.weft$written != null) this.weft$written.change(); // Weft - texts for many players
+         this.style = style;
+         return this;
+     }

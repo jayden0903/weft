@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/behavior/RamTarget.java
++++ b/net/minecraft/world/entity/ai/behavior/RamTarget.java
+@@ -80,7 +_,7 @@
+         if (!nearbyEntities.isEmpty()) {
+             LivingEntity livingEntity = nearbyEntities.get(0);
+             DamageSource damageSource = level.damageSources().noAggroMobAttack(owner);
+-            if (livingEntity.hurtServer(level, damageSource, (float)owner.getAttributeValue(Attributes.ATTACK_DAMAGE))) {
++            if (livingEntity.weft$hurt(level, damageSource, (float)owner.getAttributeValue(Attributes.ATTACK_DAMAGE))) {
+                 EnchantmentHelper.doPostAttackEffects(level, livingEntity, damageSource);
+             }
+ 

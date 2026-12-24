@@ -13,17 +13,31 @@
      );
      final MinecraftServer server;
      public volatile boolean running;
-@@ -237,6 +_,31 @@
+@@ -72,6 +_,7 @@
+         Connection connection;
+         while ((connection = this.pending.poll()) != null) {
+             this.connections.add(connection);
++            connection.weft$place = ++this.weft$places; // Weft - areas
+             connection.isPending = false; // Paper - Optimize network
+         }
+     }
+@@ -208,7 +_,9 @@
+                             connection.setListenerForServerboundHandshake(
+                                 new MemoryServerHandshakePacketListenerImpl(ServerConnectionListener.this.server, connection)
+                             );
++                            synchronized (ServerConnectionListener.this.connections) { connection.weft$place = ++ServerConnectionListener.this.weft$places; // Weft - areas
+                             ServerConnectionListener.this.connections.add(connection);
++                            } // Weft - areas
+                             ChannelPipeline channelPipeline = channel.pipeline();
+                             Connection.configureInMemoryPipeline(channelPipeline, PacketFlow.SERVERBOUND);
+                             connection.configurePacketHandler(channelPipeline);
+@@ -237,6 +_,27 @@
          }
      }
  
 +    // Weft start - areas
-+    /** Main thread, while no area runs. */
-+    public void weft$forEach(final java.util.function.Consumer<Connection> consumer) {
-+        synchronized (this.connections) {
-+            this.connections.forEach(consumer);
-+        }
-+    }
++    /** The last number that a connection has got when it came into the list. */
++    private int weft$places;
 +
 +    /** One connection, with what {@link #tick} does about exceptions. */
 +    public void weft$tick(final Connection connection) {
@@ -45,11 +59,28 @@
      public void tick() {
          synchronized (this.connections) {
              // Spigot start
-@@ -250,6 +_,7 @@
+@@ -244,12 +_,16 @@
+             // This prevents players from 'gaming' the server, and strategically relogging to increase their position in the tick order
+             if (org.spigotmc.SpigotConfig.playerShuffle > 0 && MinecraftServer.currentTick % org.spigotmc.SpigotConfig.playerShuffle == 0) {
+                 Collections.shuffle(this.connections);
++                for (final Connection connection : this.connections) connection.weft$place = ++this.weft$places; // Weft - areas
+             }
+             // Spigot end
++            if (weft.team.PlayerTurns.areAllDone(this.connections.size()) || weft.area.AreaRun.haveTicked(this.connections.size())) return; // Weft - team, areas - nothing is left to do
+             Iterator<Connection> iterator = this.connections.iterator();
  
              while (iterator.hasNext()) {
                  Connection connection = iterator.next();
 +                if (connection.weft$tickedAt == MinecraftServer.currentTick) { connection.weft$afterArea(); continue; } // Weft - areas
++                if (connection.weft$place == 0) connection.weft$place = ++this.weft$places; // Weft - areas - a plugin has put it into the list: from the next tick on it ticks with its area
                  if (!connection.isConnecting()) {
                      if (connection.isConnected()) {
                          try {
+@@ -267,6 +_,7 @@
+                     } else {
+                         if (connection.preparing) continue; // Spigot - Fix a race condition where a NetworkManager could be unregistered just before connection
+                         iterator.remove();
++                        connection.weft$place = 0; // Weft - areas
+                         connection.handleDisconnection();
+                     }
+                 }

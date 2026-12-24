@@ -216,12 +216,20 @@
              AABB boundingBox = this.getBoundingBox();
              AABB aabb = new AABB(boundingBox.minX, boundingBox.minY - 1.0E-6, boundingBox.minZ, boundingBox.maxX, boundingBox.minY, boundingBox.maxZ);
              Optional<BlockPos> optional = this.level.findSupportingBlock(this, aabb);
-@@ -1061,6 +_,8 @@
+@@ -1061,6 +_,16 @@
  
      // Paper start - detailed watchdog information
      public final Object posLock = new Object(); // Paper - log detailed entity tick information
 +    /** The member of a team that may write it until its turn is over, or null. */
 +    @Nullable public volatile Object weft$holder; // Weft - team - behind Paper's: plugins look for the first field of a type
++    // Weft start - team
++    /** Set as long as they know everything about this entity that the plan of a team asks for, see {@code Cards}. */
++    @Nullable public weft.team.Cards weft$cards;
++    /** Who runs its turn or has written it in the turn of another one, as long as that lasts: that thread need not ask again. */
++    @Nullable public Thread weft$writer;
++    /** Its place in the tick list and in the cards. */
++    public int weft$cardPlace = -1;
++    // Weft end - team
  
      private Vec3 moveVector;
      private double moveStartX;
@@ -717,7 +725,7 @@
          return this.level().hasChunkAt(this.getBlockX(), this.getBlockZ())
              ? this.level().getLightLevelDependentMagicValue(BlockPos.containing(this.getX(), this.getEyeY(), this.getZ()))
              : 0.0F;
-@@ -2210,6 +_,7 @@
+@@ -2210,19 +_,27 @@
      }
  
      protected void markHurt() {
@@ -725,6 +733,28 @@
          this.hurtMarked = true;
      }
  
+     @Deprecated
+     public final void hurt(DamageSource damageSource, float amount) {
+         if (this.level instanceof ServerLevel serverLevel) {
+-            this.hurtServer(serverLevel, damageSource, amount);
++            this.weft$hurt(serverLevel, damageSource, amount);
+         }
+     }
++
++    // Weft start - lane - hurtServer for others than the entity itself: that of a plugin's class runs on the server thread
++    public final boolean weft$hurt(ServerLevel level, DamageSource damageSource, float amount) {
++        if (weft.lane.PluginTurns.isGuest(this)) return weft.lane.Lane.ask(() -> this.hurtServer(level, damageSource, amount));
++        return this.hurtServer(level, damageSource, amount);
++    }
++    // Weft end
+ 
+     @Deprecated
+     public final boolean hurtOrSimulate(DamageSource damageSource, float amount) {
+-        return this.level instanceof ServerLevel serverLevel ? this.hurtServer(serverLevel, damageSource, amount) : this.hurtClient(damageSource);
++        return this.level instanceof ServerLevel serverLevel ? this.weft$hurt(serverLevel, damageSource, amount) : this.hurtClient(damageSource); // Weft - lane
+     }
+ 
+     public abstract boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount);
 @@ -2671,6 +_,7 @@
                  freezeLocked = compound.getBoolean("Paper.FreezeLock");
              }
@@ -949,6 +979,14 @@
          // Paper start - rewrite chunk system
          if (!((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this.level).moonrise$getEntityLookup().canRemoveEntity((Entity)(Object)this)) {
              LOGGER.warn("Entity " + this + " is currently prevented from being removed from the world since it is processing section status updates", new Throwable());
+@@ -4910,6 +_,7 @@
+         }
+         // Paper end - rewrite chunk system
+         org.bukkit.craftbukkit.event.CraftEventFactory.callEntityRemoveEvent(this, cause);
++        weft.area.Gate.changes(this, weft.area.Cause.REMOVAL); // Weft - areas - a listener can have taken it to another area
+         // CraftBukkit end
+         final boolean alreadyRemoved = this.removalReason != null; // Paper - Folia schedulers
+         if (this.removalReason == null) {
 @@ -4941,6 +_,7 @@
       */
      public final void retireScheduler() {
@@ -957,7 +995,7 @@
          this.getBukkitEntity().taskScheduler.retire();
      }
      // Paper end - Folia schedulers
-@@ -4971,8 +_,19 @@
+@@ -4971,8 +_,20 @@
      }
  
      public void setLevel(Level level) {
@@ -965,6 +1003,7 @@
          this.level = level;
 -    }
 +        this.weft$surroundings = null; // Weft - surroundings
++        if (this instanceof ServerPlayer noted) noted.weft$notes = null; // Weft - Skript - the notes are about places in the other level
 +        if (this instanceof ServerPlayer player && player.server.getPlayerList() != null && player.server.getPlayerList().players instanceof weft.entity.OnlinePlayers online) online.changed(); // Weft - receivers by place
 +    }
 +
