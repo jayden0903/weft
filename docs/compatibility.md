@@ -1,19 +1,22 @@
-# Paper와 얼마나 같은가
+# How close is Weft to Paper?
 
-최적화는 세 종류입니다.
+There are three kinds of optimizations.
 
-| 종류 | 무엇 | 확인한 방법 |
+| Kind | Which | How it was checked |
 |---|---|---|
-| **결과가 똑같음** | 대부분의 최적화 | 순정 Paper 232와 같은 난수로 작은 장면 10개를 돌려 월드 상태를 910번 비교했고, 모두 같았습니다. |
-| **확률만 같음** | 무작위 틱(작물, 잎, 불, 얼음, 눈)과 자연 스폰 | 난수를 다르게 뽑으므로, 같은 시드라도 나오는 몹과 자라는 순서가 Paper와 다릅니다. 확률은 통계로 비교했습니다(아래). |
-| **순간만 조금 다름** | 예: 청크 작업을 틱 안에서 살펴보는 간격, 한꺼번에 몰린 접속을 여러 틱에 나눠 받기 | 코드를 읽어 확인했고, 따로 시험하지는 않았습니다. |
+| **Identical results** | Most optimizations | 10 small scenes with the same random numbers as stock Paper build 232. The world state was compared 910 times and was always the same. |
+| **Same odds only** | Random ticks (crops, leaves, fire, ice, snow) and natural spawning | They draw random numbers differently, so with the same seed other mobs appear and things grow in another order than on Paper. The odds were compared statistically (see below). |
+| **Slightly different timing** | For example, how often chunk work is looked at within a tick, or spreading many logins over several ticks | Checked by reading the code, not tested separately. |
 
-**910번 비교는 무작위 틱과 스폰 최적화를 끄고, 자연 스폰이 없는 장면에서 한 것입니다.** 기본 설정에서는 둘 다 켜져 있어서 난수가 달라지고, 월드 상태를 하나씩 비교할 수 없습니다. 그래서 통계로 비교했습니다. 장면 10개에 나오지 않는 상황까지 이 비교가 확인해 주지는 않습니다.
+**The 910 comparisons ran with the random tick and spawning optimizations turned off, in scenes without natural spawning.** Both are on by default, so the random numbers differ and the world states cannot be compared one by one. That is why they were compared statistically. The comparison says nothing about situations that do not occur in the 10 scenes.
 
-- **무작위 틱과 몹 수:** 순정 Paper 232와 따로 띄워 비교했습니다. 작물, 불, 얼음 등 37종과 몹 수에서 확인된 차이는 없었습니다.
-- **스폰 시도:** Weft 안에서 Paper의 스폰 코드와 번갈아 돌렸습니다. 약 415만 무리 대 415만 무리로, 차이는 오버월드 +0.05 % (±0.18), 네더 0.00 % (±0.22)였습니다. 엔드는 몹 약 315만 마리씩에서 +0.02 % (±0.28)였습니다.
-- **한계:** 차이가 없다는 증명은 아닙니다. 묘목처럼 드문 것은 몇 %쯤 달라도 이 시험에 보이지 않습니다. 플레이어가 몰린 곳, 낮 시간, 데이터팩 스폰 규칙은 아직 비교하지 않았습니다.
+- **Random ticks and mob counts:** Compared with stock Paper 232 running separately. No difference was found in 37 kinds of blocks (crops, fire, ice and others) or in the number of mobs.
+- **Spawn attempts:** Run inside Weft, alternating with Paper's spawning code. With about 4.15 million groups on each side, the difference was +0.05% (±0.18) in the overworld and 0.00% (±0.22) in the Nether. In the End it was +0.02% (±0.28), with about 3.15 million mobs on each side.
+- **Limits:** This does not prove that there is no difference. Rare events such as growing saplings could be off by a few percent without this test noticing. Places where players crowd together, daytime, and spawn rules from datapacks have not been compared yet.
 
-난수까지 Paper와 같아야 하면 `-Dweft.all=false`로 Paper의 코드를 쓰세요. 이 설정으로도 같은 장면에서 910번 비교해 모두 같았습니다.
+If even the random numbers have to match Paper, use Paper's code with `-Dweft.all=false`. With this setting, 910 comparisons in the same scenes were all identical too.
 
-플러그인이 `Bukkit.getName()`으로 물으면 서버 이름은 `Paper`가 아니라 `Weft`입니다. 청크 데이터를 서버 내부 코드로 직접 고치는 플러그인은 바뀐 블록이 무작위 틱에 늦게(최대 약 13초) 반영될 수 있습니다.
+## What plugins can notice
+
+- `Bukkit.getName()` returns `Weft`, not `Paper`.
+- If a plugin edits chunk data directly through server internals, random ticks may notice the changed blocks late, after up to about 13 seconds.

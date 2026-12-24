@@ -1,22 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="358" viewBox="0 0 860 358" role="img" aria-label="평균 틱 시간, 짧을수록 좋음" font-family="system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif">
-<text x="0" y="24" font-size="20" font-weight="600" fill="#f0f6fc">평균 틱 시간, 짧을수록 좋음</text>
-<text x="0" y="50" font-size="14" fill="#9198a1">4 vCPU EPYC 서버, 서버 스레드 하나, 플러그인 없음, 봇으로 측정</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="358" viewBox="0 0 860 358" role="img" aria-label="Average tick time, shorter is better" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<text x="0" y="24" font-size="20" font-weight="600" fill="#f0f6fc">Average tick time, shorter is better</text>
+<text x="0" y="50" font-size="14" fill="#9198a1">EPYC server with 4 vCPUs, one server thread, no plugins, measured with bots</text>
 <rect x="692" y="12" width="12" height="12" rx="3" fill="#59636e"/><text x="711" y="23" font-size="14" fill="#f0f6fc">Paper</text>
 <rect x="778" y="12" width="12" height="12" rx="3" fill="#ff6b3d"/><text x="797" y="23" font-size="14" fill="#f0f6fc">Weft</text>
-<text x="0" y="112" font-size="16" font-weight="600" fill="#f0f6fc">흩어진 20명</text>
-<text x="0" y="134" font-size="14" fill="#9198a1">2.3배 빠름</text>
+<text x="0" y="112" font-size="16" font-weight="600" fill="#f0f6fc">20 players, spread out</text>
+<text x="0" y="134" font-size="14" fill="#9198a1">2.3x faster</text>
 <path d="M218 92h513.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-513.2z" fill="#59636e"/>
 <text x="745.2" y="109" font-size="15" font-weight="400" fill="#f0f6fc">35.0 ms</text>
 <path d="M218 118h216.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-216.2z" fill="#ff6b3d"/>
 <text x="448.2" y="135" font-size="15" font-weight="600" fill="#f0f6fc">14.9 ms</text>
-<text x="0" y="196" font-size="16" font-weight="600" fill="#f0f6fc">마을에 모인 100명</text>
-<text x="0" y="218" font-size="14" fill="#9198a1">2.3배 빠름</text>
+<text x="0" y="196" font-size="16" font-weight="600" fill="#f0f6fc">100 players in a town</text>
+<text x="0" y="218" font-size="14" fill="#9198a1">2.3x faster</text>
 <path d="M218 176h368.4a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-368.4z" fill="#59636e"/>
 <text x="600.4" y="193" font-size="15" font-weight="400" fill="#f0f6fc">25.2 ms</text>
 <path d="M218 202h155.6a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-155.6z" fill="#ff6b3d"/>
 <text x="387.6" y="219" font-size="15" font-weight="600" fill="#f0f6fc">10.8 ms</text>
-<text x="0" y="280" font-size="16" font-weight="600" fill="#f0f6fc">로비 약 100명</text>
-<text x="0" y="302" font-size="14" fill="#9198a1">2.1배 빠름</text>
+<text x="0" y="280" font-size="16" font-weight="600" fill="#f0f6fc">About 100 in a lobby</text>
+<text x="0" y="302" font-size="14" fill="#9198a1">2.1x faster</text>
 <path d="M218 260h127.5a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-127.5z" fill="#59636e"/>
 <text x="359.5" y="277" font-size="15" font-weight="400" fill="#f0f6fc">8.9 ms</text>
 <path d="M218 286h58.1a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-58.1z" fill="#ff6b3d"/>

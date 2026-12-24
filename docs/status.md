@@ -1,37 +1,37 @@
-# 개발 상태
+# Status
 
-끝난 기능은 먼저 `next`에 모아 합쳐서 검토하고, 검토가 끝나면 `main`에 넣습니다. **`next`에 있는 것은 아직 믿고 쓰면 안 됩니다.**
+Finished features are first collected and reviewed together on `next`, and move to `main` after the review. **Do not rely on anything on `next` yet.**
 
-## `next`에 있는 것
+## What is on `next`
 
-| 기능 | 기본 설정 |
+| Feature | Default |
 |---|---|
-| 한곳에 몰린 플레이어의 계산과 전송 줄이기 | 켜짐 |
-| 새 청크를 여러 스레드로 빠르게 만들기 | 켜짐 |
-| 한꺼번에 나가도 저장이 밀리지 않게 하기, 바뀌지 않은 청크는 다시 저장하지 않기 | 켜짐 |
-| 플레이어 파일을 다른 스레드에서 저장하기 | 켜짐 |
-| 몹 길찾기 줄이기 (결과는 Paper와 같음) | 켜짐 |
-| Skript(2.14.3, 2.16.2)와 ProtocolLib(5.4.0)이 많은 서버에서 느린 부분 줄이기 | 켜짐 |
-| Java 25 클래스 읽기 | 켜짐 |
-| 월드를 구역으로 나눠 여러 스레드가 틱을 돌리기 (플러그인 코드는 서버 스레드에서) | 꺼짐, `-Dweft.areas=true` |
-| 몰린 곳 하나를 여러 스레드가 나눠 돌리기 | 꺼짐, `-Dweft.team=true` |
-| 더 빨리 켜기, 가상 서버에서 클럭이 떨어지지 않게 하기 | 꺼짐, [`next`의 옵션 문서](https://github.com/jayden0903/weft/blob/next/docs/options.md) |
+| Less computing and sending when players crowd into one place | on |
+| Fast generation of new chunks on several threads | on |
+| Saving that keeps up when many players leave at once, and no saving of unchanged chunks | on |
+| Player files saved on another thread | on |
+| Cheaper mob pathfinding (same results as Paper) | on |
+| Fixes for slow spots on servers with a lot of Skript (2.14.3, 2.16.2) and ProtocolLib (5.4.0) | on |
+| Loading of Java 25 classes | on |
+| The world split into areas that tick on several threads (plugin code stays on the server thread) | off, `-Dweft.areas=true` |
+| One crowded place shared by several threads (needs `-Dweft.areas=true`) | off, `-Dweft.team=true` |
+| Faster startup, and keeping the clock up on virtual servers | off, see the [options on `next`](https://github.com/jayden0903/weft/blob/next/docs/options.md) |
 
-- 새 청크는 순정 Paper와 같은 순서로 만들면 같은 월드가 나옵니다. 맥에서 한 번 쟀을 때 오버월드 청크를 스레드 1개로 초당 30 → 311개, 4개로 116 → 897개 만들었습니다.
-- 플러그인이 많은 PvP에서는 여러 스레드를 켜면 아직 오히려 느려집니다. 고치는 중입니다.
+- New chunks are the same as on stock Paper if they are generated in the same order. In a single run on a Mac, overworld generation went from 30 to 311 chunks per second on 1 thread and from 116 to 897 on 4 threads.
+- In PvP with many plugins, turning on several threads still makes the server slower. This is being worked on.
 
-## 검토
+## Reviews
 
-- **여러 스레드 부분:** 검토 두 번(일부러 망가뜨려 보기, 실제 플러그인 18개로 돌려 보기)이 끝났고 찾은 오류를 고쳤습니다. 그중 하나는 ProtocolLib이 있을 때 서버가 영영 멈출 수 있는 오류였습니다.
-- **남은 것:** Skript, 전송, 저장, 청크 생성을 모두 합친 뒤의 검토.
+- **Ticking on several threads:** Two reviews are done (one tried to break it, one ran it with 18 real plugins), and the faults they found are fixed. One of them could freeze the server for good when ProtocolLib was installed.
+- **Still to do:** a review of everything joined together: Skript, sending, saving and chunk generation.
 
-## 만드는 중
+## In progress
 
-- 플러그인과 Skript가 많은 서버
-- 네트워크
-- 몰린 곳을 여러 코어로 더 빠르게
-- 자동 저장 때 튀는 틱
+- Servers with many plugins and a lot of Skript
+- Networking
+- Crowded places on several cores
+- Tick spikes during autosaves
 
-## 다른 브랜치
+## Other branches
 
-`areas`, `team`, `saves`는 `next`에 들어간 기능의 이전 상태입니다.
+`areas`, `team` and `saves` are earlier states of features that are now on `next`.

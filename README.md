@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <b>Paper 플러그인은 그대로, 틱은 절반 이하로.</b><br>
-  Paper 1.21.4를 고쳐 만든 마인크래프트 서버
+  <b>Your Paper plugins, less than half the tick time.</b><br>
+  A Minecraft server forked from Paper 1.21.4
 </p>
 
 <p align="center">
@@ -18,11 +18,11 @@
 </p>
 
 <p align="center">
-  <a href="#시작하기">시작하기</a> ·
-  <a href="docs/benchmarks.md">측정값</a> ·
-  <a href="docs/compatibility.md">호환성</a> ·
-  <a href="docs/options.md">옵션</a> ·
-  <a href="docs/status.md">개발 상태</a>
+  <a href="#getting-started">Getting started</a> ·
+  <a href="docs/benchmarks.md">Benchmarks</a> ·
+  <a href="docs/compatibility.md">Compatibility</a> ·
+  <a href="docs/options.md">Options</a> ·
+  <a href="docs/status.md">Status</a>
 </p>
 
 <br>
@@ -30,29 +30,29 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tick-dark.svg">
-    <img src="docs/assets/tick-light.svg" alt="평균 틱 시간. 흩어진 20명: Paper 35.0 ms, Weft 14.9 ms. 마을에 모인 100명: 25.2 ms, 10.8 ms. 로비 약 100명: 8.9 ms, 4.2 ms." width="760">
+    <img src="docs/assets/tick-light.svg" alt="Average tick time. 20 players spread out: Paper 35.0 ms, Weft 14.9 ms. 100 players in a town: 25.2 ms, 10.8 ms. About 100 players in a lobby: 8.9 ms, 4.2 ms." width="760">
   </picture>
 </p>
 
 <p align="center">
-  <sub>같은 월드, 같은 봇, 같은 Java 옵션으로 2~3번씩 돌린 평균입니다. <a href="docs/benchmarks.md">잰 방법과 모든 수치</a></sub>
+  <sub>Averages of 2 to 3 runs with the same world, the same bots and the same Java options. <a href="docs/benchmarks.md">Method and all numbers</a></sub>
 </p>
 
 > [!WARNING]
-> 아직 개발 중이고 실제 사람이 많은 서버에서는 시험하지 못했습니다. 쓰기 전에 월드를 꼭 백업하세요. Weft는 임시 이름입니다.
+> Weft is still in development and has not been tested on a server with many real players. Back up your worlds before you try it. Weft is a working title.
 
-## 특징
+## Features
 
-- **플러그인을 고칠 필요가 없습니다.** 일반 Paper 플러그인을 그대로 넣으면 됩니다. 플러그인 코드는 Paper처럼 메인 스레드에서만 실행됩니다.
-- **스레드 하나로도 빠릅니다.** Paper가 틱마다 헛하는 일을 없앴습니다. 같은 시험에서 서버 전체 CPU 사용량도 37\~43% 줄었습니다.
-- **Paper와 비교해 확인했습니다.** 같은 장면을 돌려 월드 상태를 910번 비교했고 모두 같았습니다. 무작위 틱과 자연 스폰은 난수를 다르게 뽑아서, 확률이 같은지 통계로 따로 비교했습니다. [자세히](docs/compatibility.md)
-- **하나씩 끌 수 있습니다.** 의심스러운 최적화는 `-Dweft.<이름>=false`로 끄고, `-Dweft.all=false`로 전부 끕니다.
+- **Your plugins stay as they are.** Drop in ordinary Paper plugins. As on Paper, plugin code runs on the main thread only.
+- **Faster on a single thread.** Weft cuts work that Paper repeats every tick for nothing. In the same tests the whole server used 37 to 43% less CPU.
+- **Checked against Paper.** We ran the same scenes on both and compared the world state 910 times, with no differences. Random ticks and natural spawning draw other random numbers, so we compared their odds statistically. [Details](docs/compatibility.md)
+- **Optimizations can be switched off.** Most have a switch of their own. Turn a suspicious one off with `-Dweft.<name>=false`, or all of them with `-Dweft.all=false`.
 
-메인 틱을 여러 코어가 나눠 계산하는 것이 다음 목표입니다. 아직 `main`에는 없고 [`next` 브랜치](docs/status.md)에서 만들고 있습니다.
+The next goal is to spread the main tick across several cores. It is not on `main` yet and is being built on the [`next` branch](docs/status.md).
 
-## 시작하기
+## Getting started
 
-받을 수 있는 jar는 아직 없어서 직접 빌드해야 합니다. Git과 Java 21이 필요합니다.
+There is no jar to download yet, so you have to build it yourself. You need Git and Java 21.
 
 ```sh
 git clone https://github.com/jayden0903/weft.git
@@ -61,31 +61,31 @@ cd weft
 ./gradlew createMojmapPaperclipJar
 ```
 
-`weft-server/build/libs/`에 생긴 jar를 Paper의 jar 대신 쓰면 됩니다.
+Use the jar from `weft-server/build/libs/` in place of your Paper jar.
 
 <details>
-<summary>시험 돌리기</summary>
+<summary>Running the tests</summary>
 
 <br>
 
 ```sh
-./gradlew test                    # Paper의 시험과 Weft의 시험
-./gradlew :weft-server:weftTest   # Weft의 시험만
+./gradlew test                    # Paper's tests and Weft's tests
+./gradlew :weft-server:weftTest   # only Weft's tests
 ```
 
 </details>
 
-## 문서
+## Documentation
 
-| 문서 | 내용 |
+| Page | What it covers |
 |---|---|
-| [측정값](docs/benchmarks.md) | Paper와 비교한 모든 수치, 잰 방법, Weft가 못한 점 |
-| [호환성](docs/compatibility.md) | Paper와 무엇이 똑같고 무엇이 다른지 |
-| [옵션](docs/options.md) | 최적화 끄기, 틱 시간 기록, 비교하기 |
-| [개발 상태](docs/status.md) | 만드는 중인 기능과 브랜치 |
+| [Benchmarks](docs/benchmarks.md) | All numbers against Paper, how they were measured, where Weft does worse |
+| [Compatibility](docs/compatibility.md) | What is identical to Paper and what is not |
+| [Options](docs/options.md) | Turning optimizations off, logging tick times, comparing |
+| [Status](docs/status.md) | What is being built, and the branches |
 
-버그나 안 되는 플러그인을 찾으면 [이슈](https://github.com/jayden0903/weft/issues)로 알려 주세요.
+Found a bug or a plugin that does not work? Please open an [issue](https://github.com/jayden0903/weft/issues).
 
-## 라이선스
+## License
 
-[Paper](https://github.com/PaperMC/Paper)를 바탕으로 만들었고, Paper에서 물려받은 GPL-3.0입니다. [LICENSE.md](LICENSE.md)를 보세요.
+Weft is based on [Paper](https://github.com/PaperMC/Paper) and inherits its GPL-3.0 license. See [LICENSE.md](LICENSE.md).
