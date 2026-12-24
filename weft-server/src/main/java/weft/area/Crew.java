@@ -23,8 +23,11 @@ public final class Crew {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private static final int CORES = Runtime.getRuntime().availableProcessors();
-    /** How many threads the server starts besides the main thread, if it starts any. */
-    public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Math.min(7, CORES - (CORES >= 6 ? 2 : 1)));
+    /**
+     * How many threads the server starts besides the main thread, if it starts any. One processor stays free for the network: measured on 4 virtual processors of an EPYC, a third
+     * thread gave nothing to 60 players far apart (2.02 and 2.08 times as fast) and made a town of 200 slower than no thread at all (1.11 and 0.80).
+     */
+    public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Math.min(7, CORES - (CORES >= 4 ? 2 : 1)));
     /** So long the threads stay awake at most while they are {@link #held}: if a listener hangs, they do not use up the machine. Who publishes work wakes them anyway. */
     private static final long HELD_NANOS = 5_000_000L;
     private static final long SPIN_NANOS = CORES <= THREADS ? 0L : Long.getLong("weft.spinMicros", 30L) * 1_000L;

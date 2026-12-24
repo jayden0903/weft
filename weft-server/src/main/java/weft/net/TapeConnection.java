@@ -90,10 +90,13 @@ public final class TapeConnection {
         return found;
     }
 
-    /** Whether the packets of this connection have been seen by nobody but the server so far. */
+    /**
+     * Whether the packets of this connection have been seen by nobody but the server so far. Never so if ProtocolLib watches it:
+     * its listeners may write something else into the object for each player, so each one needs his own, as on Paper.
+     */
     public static boolean takesBytes(final Connection connection) {
         final TapeConnection found = connection.weft$tape;
-        return found != null && found.seen == connection.channel && found.takesBytes;
+        return found != null && found.injection == null && found.seen == connection.channel && found.takesBytes;
     }
 
     /** Whether the tape may be used for this connection. If not, packets have to be sent on their own. */
