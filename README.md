@@ -139,6 +139,20 @@ Git과 Java 21이 필요합니다.
 | `-Dweft.ab=<이름들>` 또는 `all` | 한 서버 안에서 번갈아 켜고 끄며 비교하기 (`scripts/ab.py`로 읽기) |
 | `-Dweft.verify=true` | 지름길로 얻은 답을 Paper 방식과 매번 비교하기 (느림, 시험용) |
 
+## 더 빨리 켜기 (선택)
+
+시작 명령에 아래 옵션을 넣으면 자바가 서버를 끌 때 읽어 둔 클래스를 `weft.jsa`에 저장하고, 다음에 켤 때 그대로 씁니다. 켜는 시간이 20~30% 줄어듭니다(맥에서 잰 값). 켠 뒤의 틱과 청크 생성 속도는 그대로입니다. 플러그인 동작은 같습니다.
+
+```sh
+java -Xms4G -Xmx4G -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=weft.jsa -XX:+VerifySharedSpaces -Xlog:cds=off,cds+dynamic=off -jar weft.jar nogui
+```
+
+- 처음 한 번은 전과 같고, 파일을 쓰느라 끄는 시간이 3~5초 길어지고 그동안 메모리를 0.3GB쯤 더 씁니다. 파일은 130MB쯤이고 플러그인이 많으면 260MB까지 커집니다.
+- 서버 파일을 바꾸거나 파일이 상하면 자바가 옛 파일을 무시하고, Weft가 지워서 새로 쓰게 합니다. 이때는 두 번 켜는 동안 전과 같습니다. 언제든 직접 지워도 됩니다.
+- EULA에 동의하기 전처럼 끝까지 켜지지 않은 실행이 쓴 파일은 클래스가 절반뿐이라, 다음에 켤 때 Weft가 지우고 그다음 실행이 새로 씁니다.
+- 시작 명령에 `-javaagent`(예: authlib-injector), `-agentlib`, `-agentpath`가 있으면 이 옵션을 넣지 마세요. `weft.jsa`가 없을 때 자바가 `Error occurred during CDS dumping`이라고 하고 서버를 켜지 않은 채 끝납니다.
+- `-XX:+VerifySharedSpaces`는 꼭 같이 넣으세요. 디스크에서 파일이 상했을 때 이 옵션이 없으면 서버가 켜지지 않을 수 있습니다.
+
 ## 라이선스
 
 Paper에서 물려받은 GPL-3.0입니다. [LICENSE.md](LICENSE.md)를 보세요.

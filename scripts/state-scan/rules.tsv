@@ -205,6 +205,7 @@ safe	weft/ai/StateFacts	tagGeneration|stateGeneration	volatile and changed under
 tool	weft/ai/SectionInterest	hits	counts in the verify mode
 turn	weft/path/PathSearch|weft/path/PathSearch$*	*	each thread has its own (ThreadLocal). A search that begins inside another one of the same thread goes to Paper's code
 tool	weft/path/PathCheck	*	only with weft.verify, weft.pathstress or weft.pathbench
+start	weft/warm/StartArchive	note	set before the server loads, used once when it is up
 area	weft/ai/*	*	belongs to a mob, its brain or one of its goals
 tool	weft/entity/Surroundings	questions	counts in the verify mode
 area	weft/entity/Surroundings	*	belongs to an entity. The numbers that it compares are written by the writers of blocks in 256 stripes of 8 x 8 chunks
