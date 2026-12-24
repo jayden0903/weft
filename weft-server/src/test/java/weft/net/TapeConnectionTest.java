@@ -246,6 +246,10 @@ class TapeConnectionTest {
 
     /** @param bytes whether the packets are written on the tape as bytes, as those that move somebody are */
     private static void send(final List<Player> players, final boolean bytes, final int... numbers) throws Exception {
+        send(players, bytes, false, numbers);
+    }
+
+    private static void send(final List<Player> players, final boolean bytes, final boolean news, final int... numbers) throws Exception {
         final TapeReader reader = players.get(0).tape.reader;
         final Tape.Segment segment = new Tape.Segment(0L);
         for (int i = 0; i < numbers.length; ++i) {
@@ -254,7 +258,7 @@ class TapeConnectionTest {
         loops.next().submit(() -> {
             ++reader.drain;
             for (int i = 0; i < numbers.length; ++i) {
-                final SharedPacket packet = new SharedPacket(packet(numbers[i]));
+                final SharedPacket packet = new SharedPacket(packet(numbers[i]), false, news);
                 for (final Player player : players) {
                     if (bytes) {
                         player.tape.deliver(segment, 5 * i, 5 * i + 5);
@@ -364,6 +368,37 @@ class TapeConnectionTest {
     private static final int KIND = 71; // checked by the tests: with another number everything would be given to the plugin
 
     /** A plugin that is known: it says beforehand what it would do nothing with. */
+    /** An anti-cheat that sends a packet of its own as soon as another one has been written. Between two ticks that is at once, in a tick when all are flushed. */
+    @Test
+    void whatFollowsAWrittenPacketComesDirectlyBehindItBetweenTwoTicks() throws Exception {
+        for (final boolean objects : new boolean[] {false, true}) {
+            try (Player player = new Player(new Plugin() {
+                @Override
+                void packet(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+                    final int number = number(packet);
+                    if (number == 2) {
+                        promise.addListener(future -> context.write(context.alloc().buffer().writeByte(0).writeByte(kind()).writeByte(1).writeByte(50).skipBytes(1)));
+                    }
+                    context.write(packet, promise);
+                }
+            })) {
+                if (objects) {
+                    player.connection.channel.pipeline().addBefore("packet_handler", "objects", new ChannelOutboundHandlerAdapter() {
+                        @Override
+                        public void write(final ChannelHandlerContext context, final Object message, final ChannelPromise promise) throws Exception {
+                            super.write(context, message, promise);
+                        }
+                    });
+                }
+                send(List.of(player), false, true, 1, 2, 3);
+                send(List.of(player), 1, 2, 3);
+                assertEquals(List.of(1, 2, 50, 3, 1, 2, 3), player.received(7));
+                send(List.of(player), 4);
+                assertEquals(List.of(50, 4), player.received(2));
+            }
+        }
+    }
+
     private static class Watcher extends Plugin implements PacketWatcher {
 
         int answer = IGNORES;

@@ -3,6 +3,8 @@ package weft.net;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.DefaultChannelPromise;
+import io.netty.util.concurrent.Future;
+import io.netty.util.concurrent.GenericFutureListener;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import weft.Switch;
 
@@ -18,6 +20,7 @@ public final class PacketPromise extends DefaultChannelPromise {
     private static final AtomicIntegerFieldUpdater<PacketPromise> FIRED = AtomicIntegerFieldUpdater.newUpdater(PacketPromise.class, "fired");
     private volatile int fired;
     private volatile boolean armed;
+    private volatile boolean heard;
 
     public PacketPromise(final Channel channel) {
         super(channel);
@@ -29,6 +32,24 @@ public final class PacketPromise extends DefaultChannelPromise {
         if (this.isDone()) {
             this.fire();
         }
+    }
+
+    /** Whether somebody wants to know when the packet has been written, which is not before the next flush. */
+    public boolean isHeard() {
+        return this.heard;
+    }
+
+    @Override
+    public ChannelPromise addListener(final GenericFutureListener<? extends Future<? super Void>> listener) {
+        this.heard = true;
+        return super.addListener(listener);
+    }
+
+    @Override
+    @SafeVarargs
+    public final ChannelPromise addListeners(final GenericFutureListener<? extends Future<? super Void>>... listeners) {
+        this.heard = true;
+        return super.addListeners(listeners);
     }
 
     private void fire() {

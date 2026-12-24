@@ -1,5 +1,7 @@
 package weft;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * One optimization that can be turned off. Keep it in a {@code static final} field: this is a record because the JIT
  * treats record components as constants, so a disabled path costs nothing.
@@ -18,13 +20,24 @@ public record Switch(String name, boolean enabled, boolean tested, int bit) {
 
     /** @param byDefault true for exact single-threaded optimizations, false for anything still experimental */
     public static Switch of(final String name, final boolean byDefault) {
+        return of(name, byDefault, null);
+    }
+
+    /** One that reads what another one keeps up to date: it is off if that one is, whatever its own option says. */
+    public static Switch of(final String name, final boolean byDefault, final @Nullable Switch needed) {
         final String own = System.getProperty("weft." + name);
-        final boolean enabled;
+        boolean enabled;
         if (own != null) {
             enabled = Boolean.parseBoolean(own);
         } else {
             // weft.all=true does not enable experimental features
             enabled = byDefault && (ALL == null || Boolean.parseBoolean(ALL));
+        }
+        if (enabled && needed != null && !needed.enabled) {
+            enabled = false;
+            if (own != null) {
+                org.slf4j.LoggerFactory.getLogger(Switch.class).warn("[weft] {} is off, it needs weft.{}", name, needed.name);
+            }
         }
         Weft.register(name, enabled);
         final boolean named = AB != null && ("," + AB + ",").contains("," + name + ",");

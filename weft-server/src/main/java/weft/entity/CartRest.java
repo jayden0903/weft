@@ -26,7 +26,7 @@ import weft.Switch;
  */
 public final class CartRest {
 
-    public static final Switch SWITCH = Switch.of("cartrest", true);
+    public static final Switch SWITCH = Switch.of("cartrest", true, DataMirror.SWITCH); // which tells of each change of the entity data
 
     /** {@code OldMinecartBehavior.pushAndPickupEntities} looks that far to each side. */
     private static final double REACH = 0.2F + 1.0E-6;

@@ -54,7 +54,28 @@ public final class TapeStrips {
         LOOP.send();
     }
 
+    /** See {@link ChunkSends#stop}. */
+    static void stop() {
+        LOOP.drop();
+        BLOCKS.drop();
+    }
+
     // ---- the same for one of them
+
+    private void drop() {
+        if (this.started) {
+            this.started = false;
+            --TapeStrip.open;
+            this.clear();
+        }
+    }
+
+    private void clear() {
+        Arrays.fill(this.sent, 0, this.places, 0L);
+        for (final TapeStrip strip : this.strips) {
+            strip.clear();
+        }
+    }
 
     boolean start(final ServerLevel level, final int threads, final int places) {
         if (this.started || !Tape.MAIN.isTicking()) {
@@ -111,10 +132,7 @@ public final class TapeStrips {
                 }
             }
         } finally {
-            Arrays.fill(this.sent, 0, this.places, 0L);
-            for (final TapeStrip strip : this.strips) {
-                strip.clear();
-            }
+            this.clear();
         }
     }
 }

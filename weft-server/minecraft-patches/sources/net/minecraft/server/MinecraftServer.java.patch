@@ -61,10 +61,11 @@
          // CraftBukkit start - prevent double stopping on multiple threads
          synchronized(this.stopLock) {
              if (this.hasStopped) return;
-@@ -1000,6 +_,7 @@
+@@ -1000,6 +_,8 @@
          }
  
          LOGGER.info("Stopping server");
++        weft.net.ChunkSends.stop(); // Weft - several threads - before listeners hear of it and players leave
 +        weft.area.Crew.stop(); // Weft - engine
          Commands.COMMAND_SENDING_POOL.shutdownNow(); // Paper - Perf: Async command map building; Shutdown and don't bother finishing
          // CraftBukkit start

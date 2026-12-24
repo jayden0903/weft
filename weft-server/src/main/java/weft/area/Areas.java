@@ -16,7 +16,7 @@ import weft.turn.Turns;
  *
  * <ul>
  * <li>{@code -Dweft.areas=true}: the levels tick through {@link AreaRun}, and the {@link Gate gates} in the server code ask to whom something
- * belongs. Off is Paper's loop</li>
+ * belongs. Off is Paper's loop. {@link Defaults} says where it is on without an option</li>
  * <li>{@code -Dweft.areas.divide=false}: every level is one area and the main thread ticks them one after the other, in Paper's order and with Paper's random numbers</li>
  * <li>{@code -Dweft.areas.verify=true} checks the invariants that are too dear for every day: locks of the server at a call, whether the thread
  * may touch what it touches</li>
@@ -28,7 +28,7 @@ public final class Areas {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public static final Switch SWITCH = Switch.of("areas", false);
+    public static final Switch SWITCH = Switch.of("areas", Defaults.PARALLEL);
     /** For fields and lists that have to be kept up to date, and in front of everything that costs something. */
     public static final boolean ENABLED = SWITCH.enabled();
     public static final boolean VERIFY = ENABLED && Boolean.getBoolean("weft.areas.verify");

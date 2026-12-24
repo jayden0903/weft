@@ -67,7 +67,7 @@ public final class Together {
         try {
             for (long left = nothing; left != 0L; left &= left - 1L) {
                 final Note note = this.of[Long.numberOfTrailingZeros(left)].note(player);
-                if (note == null || note.answer != Note.NOTHING || note.epoch != sight.epoch) {
+                if (note == null || note.answer != Note.NOTHING || note.epoch != sight.epoch || note.ask(player) != Note.NOTHING) { // the last: a trigger that came after it may have done something
                     return;
                 }
                 sight.add(note);

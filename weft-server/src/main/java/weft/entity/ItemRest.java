@@ -16,7 +16,7 @@ import weft.Switch;
  */
 public final class ItemRest {
 
-    public static final Switch SWITCH = Switch.of("itemrest", true);
+    public static final Switch SWITCH = Switch.of("itemrest", true, DataMirror.SWITCH); // which tells of each change of the entity data
 
     /** An item that slides less than that per tick stays on its position, which is rounded to 1/4096 of a block, and is not stopped by a wall. */
     private static final double STILL = 1.0E-5;

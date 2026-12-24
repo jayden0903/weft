@@ -313,6 +313,16 @@ public final class TrackerPass extends Work implements Watcher {
         TrackerBatch.finish();
     }
 
+    /** See {@link ChunkSends#stop}. */
+    static void stop() {
+        final TrackerPass pass = beside;
+        if (pass != null) {
+            pass.join();
+            beside = null;
+            pass.unwatch();
+        }
+    }
+
     /** Whoever has watched the area before does not any more. */
     static void forget(final Watcher watcher) {
         if (beside != null && beside.watch == watcher) {
@@ -321,11 +331,15 @@ public final class TrackerPass extends Work implements Watcher {
     }
 
     private void close() {
+        this.unwatch();
+        TapeStrips.close(); // nothing if it was done before
+    }
+
+    private void unwatch() {
         if (this.area.watch == this) {
             this.area.watch = this.watch;
             Areas.askInPass(false);
         }
-        TapeStrips.close(); // nothing if it was done before
     }
 
     /** An entity that the tracker has looked at in this tick. */

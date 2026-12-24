@@ -60,7 +60,8 @@ public final class PluginClasses {
     }
 
     /** Called for every class of a plugin when it is loaded, with the server's names in it. */
-    public static byte[] weave(final String plugin, final byte[] bytes) {
+    public static byte[] weave(final String plugin, final byte[] loaded) {
+        final byte[] bytes = weft.compat.OurMembers.weave(loaded);
         if (!ON || bytes == null) {
             return bytes;
         }

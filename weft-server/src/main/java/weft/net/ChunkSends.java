@@ -151,7 +151,7 @@ public final class ChunkSends extends Work {
     /** Before the main thread sends something to several players: whoever still waits for chunks gets them first. */
     static void beforeTape() {
         final Crowd crowd = ChunkSends.crowd;
-        if (crowd != null && Crew.isOwner() && crowd.isWaiting()) {
+        if (crowd != null && Crew.isOwner() && crowd.hasUnsent()) {
             ++early;
             crowd.flush();
         }
@@ -160,7 +160,7 @@ public final class ChunkSends extends Work {
     /** The same for one of them. */
     static void before(final Connection player) {
         final Crowd crowd = ChunkSends.crowd;
-        if (crowd != null && player.weft$waitsFor == crowd.id && Crew.isOwner() && crowd.isWaiting()) {
+        if (crowd != null && player.weft$waitsFor == crowd.id && Crew.isOwner() && crowd.hasUnsent()) {
             ++early;
             crowd.flush();
         }
@@ -196,6 +196,28 @@ public final class ChunkSends extends Work {
                 crowd.end();
             }
         }
+    }
+
+    /**
+     * The server goes down, maybe in the middle of a tick that has failed. Whatever has thrown would throw again for the next listener and for every player who leaves, and the worlds would not be saved. What
+     * is not sent yet stays here.
+     */
+    public static void stop() {
+        if (!Crew.isOwner()) { // the watchdog: the server thread hangs somewhere, and nothing of this is asked by another one
+            return;
+        }
+        final Crowd crowd = ChunkSends.crowd;
+        ChunkSends.crowd = null;
+        current = null;
+        WAITING.clear();
+        TapeStrip.waits = false;
+        held = false; // the threads end anyway
+        if (crowd != null) {
+            crowd.end();
+        }
+        ChangedBlocks.stop();
+        TrackerPass.stop();
+        TapeStrips.stop();
     }
 
     /** Before code runs that nobody knows: those who were before get their chunks first. */
@@ -305,7 +327,6 @@ public final class ChunkSends extends Work {
 
         private final int id = nextPass();
         private int pass = this.id;
-        private int sent;
 
         /** One packet. */
         private final class Note extends Piece {
@@ -369,10 +390,6 @@ public final class ChunkSends extends Work {
             this.add(new Note(player, level, chunk, entry, this.pass));
         }
 
-        private boolean isWaiting() {
-            return this.sent != this.size();
-        }
-
         /** The loop over the players is over. Returns how many packets there are. */
         private int noMore() {
             this.close();
@@ -382,16 +399,21 @@ public final class ChunkSends extends Work {
         }
 
         private void flush() {
-            this.finish();
-            TapeStrip.waits = false; // from here on nothing comes back to this
-            while (this.sent != this.size()) {
-                final Note note = (Note)this.piece(this.sent++);
-                note.player.send(note.packet);
+            if (this.isBusy()) {
+                return;
             }
+            this.finish();
+            TapeStrip.waits = false; // what a listener sends from here on goes out at once, as in Paper
+            this.handOut(piece -> {
+                final Note note = (Note)piece;
+                if (note.level.moonrise$getPlayerChunkLoader().isChunkSent(note.player.player, note.chunk.locX, note.chunk.locZ)) { // else a listener has just taken him away, and he was told to forget it
+                    note.player.send(note.packet);
+                }
+            });
         }
 
         private void changes(@Nullable final BlockPos pos) {
-            if (!this.isWaiting()) {
+            if (!this.hasUnsent()) {
                 return;
             }
             if (pos == null || !this.isClosed()) { // more can come: whoever needs this chunk after the change compares it again, and nobody still waits with the old number

@@ -55,10 +55,60 @@ class BesideTest {
             this.finish(piece -> ((One)piece).number % 5 == rest);
         }
 
+        final java.util.ArrayList<Integer> out = new java.util.ArrayList<>();
+        /** A listener that is called for this piece comes back. */
+        int nested = -1;
+
+        void send() {
+            if (this.isBusy()) {
+                return;
+            }
+            this.finish();
+            this.handOut(piece -> {
+                final int number = ((One)piece).number;
+                if (number == this.nested) {
+                    this.send();
+                }
+                this.out.add(number);
+            });
+        }
+
+        boolean waitsForSomething() {
+            return this.hasUnsent();
+        }
+
         void end() {
             this.close();
             this.leave();
         }
+    }
+
+    /** A plugin that listens to a packet calls an event: what is behind that packet must not overtake it. */
+    @Test
+    void whatComesAfterAPieceStaysBehindItWhenAListenerComesBack() throws InterruptedException {
+        onMain(() -> {
+            Crew.start(2);
+            for (int round = 0; round < 200; ++round) {
+                final Pieces pieces = new Pieces();
+                assertTrue(Crew.beside(pieces));
+                pieces.nested = round % 9;
+                final java.util.ArrayList<Integer> expected = new java.util.ArrayList<>();
+                for (int i = 0; i < 9; ++i) {
+                    pieces.put(i);
+                    expected.add(i);
+                    if (i == 4) {
+                        pieces.send();
+                        assertFalse(pieces.waitsForSomething());
+                    }
+                }
+                assertTrue(pieces.waitsForSomething());
+                pieces.send();
+                assertFalse(pieces.waitsForSomething());
+                assertEquals(expected, pieces.out);
+                pieces.end();
+            }
+            Crew.stop();
+        });
     }
 
     @Test

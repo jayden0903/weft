@@ -27,7 +27,10 @@ import weft.world.LentSection;
  */
 public final class SaveFlow {
 
-    /** All exact: the same data in the files. Only when a chunk that nobody needs is unloaded is different. */
+    /**
+     * The same data in the files. What differs with the gate, and only while the threads that write are behind, is when: a chunk that nobody needs is unloaded
+     * some ticks later, and so is one saved that is in use. A villager without offers draws them when it is saved, so its random numbers come later then too.
+     */
     private static final Switch ONCE = Switch.of("saveonce", true);
     private static final Switch ONE_GO = Switch.of("saveonego", true);
     private static final Switch GATE = Switch.of("savegate", true);

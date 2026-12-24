@@ -121,6 +121,10 @@ final class SharedPacket {
     final boolean shareable;
     /** Whether the server makes a new object of it for every player. Somebody may change what one player gets. */
     private final boolean ownObjects;
+    /** Sent between two ticks, where Paper flushes every packet on its own: see {@link News}. */
+    final boolean news;
+    @Nullable
+    private SharedPacket sameAsNews;
     private volatile SharedPacket[] parts; // of a bundle
     private SharedFrame frame; // of a packet that is compressed, or too long to be copied; two event loops may both make one
     private volatile byte[] body; // two event loops may encode it at once, with the same result
@@ -137,8 +141,13 @@ final class SharedPacket {
     }
 
     SharedPacket(final Packet<?> packet, final boolean ownObjects) {
+        this(packet, ownObjects, false);
+    }
+
+    SharedPacket(final Packet<?> packet, final boolean ownObjects, final boolean news) {
         this.packet = packet;
         this.ownObjects = ownObjects;
+        this.news = news;
         this.shareable = isShareable(packet);
         this.text = false;
         this.locale = null;
@@ -148,10 +157,22 @@ final class SharedPacket {
     private SharedPacket(final Packet<?> packet, @Nullable final Locale locale, @Nullable final SharedPacket other) {
         this.packet = packet;
         this.ownObjects = false;
+        this.news = false; // whoever has this one has the first one too
         this.shareable = true;
         this.text = true;
         this.locale = locale;
         this.other = other;
+    }
+
+    /** The thread that sends it: the same packet, sent between two ticks. */
+    SharedPacket asNews() {
+        if (this.news) {
+            return this;
+        }
+        if (this.sameAsNews == null) {
+            this.sameAsNews = new SharedPacket(this.packet, this.ownObjects, true);
+        }
+        return this.sameAsNews;
     }
 
     /** What players with this language get. Null if every player needs his own bytes. */

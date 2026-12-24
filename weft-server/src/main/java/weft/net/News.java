@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
+import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.server.MinecraftServer;
 import weft.Switch;
@@ -13,13 +14,18 @@ import weft.Switch;
  * What players are told between two ticks because somebody else has moved or done something, such as the sound of his
  * steps. Paper flushes every such packet on its own, once per listener. Here they wait until the main thread has nothing
  * else to do, and after the last ones have been flushed for a few milliseconds. What a player gets as an answer to his
- * own packet is flushed at once, as before.
+ * own packet is flushed at once, as before. So is a packet of which a handler in the pipeline wants to know when it has been
+ * written: an anti-cheat sends one of its own then, and that has to come directly behind it.
  *
  * <p>Main thread only.</p>
  */
 public final class News {
 
     public static final Switch SWITCH = Switch.of("newsflush", true);
+
+    /** Goes with every packet that waits. It is not told anything. */
+    public static final PacketSendListener WAITS = new PacketSendListener() {
+    };
 
     private static final long DELAY = Long.getLong("weft.net.newsDelayMillis", 10L) * 1_000_000L;
     private static final Runnable WAKE = () -> {

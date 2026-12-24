@@ -74,6 +74,13 @@ public final class Door {
         return found;
     }
 
+    /** The channel that a promise for a packet has to belong to that is given to {@code seen}, null if that is not known. */
+    @Nullable
+    public Channel behind(final Channel seen) {
+        final Injection injection = this.injection(seen);
+        return injection == null ? null : injection.real;
+    }
+
     /** Whether there is no proxy. If there was one, its ProtocolLib has gone, and must not stay in memory until the player leaves. */
     private boolean isOpen(final Channel seen) {
         if (seen != this.real) {

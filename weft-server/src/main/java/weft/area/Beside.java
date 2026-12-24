@@ -3,6 +3,7 @@ package weft.area;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import weft.Picture;
@@ -62,6 +63,8 @@ public abstract class Beside extends Work {
     private int finished;
     /** It is in a piece itself. */
     private boolean busy;
+    private int handedOut;
+    private boolean handsOut;
 
     protected Beside(final Area area, final int expected) {
         this.area = area;
@@ -119,6 +122,34 @@ public abstract class Beside extends Work {
         this.await(this.finished, size, null);
         this.finished = size;
         this.rethrow();
+    }
+
+    /** Whether the server thread is in a piece at this moment: then what comes after that one cannot be ready before it. */
+    protected final boolean isBusy() {
+        return this.busy;
+    }
+
+    /** Whether {@link #handOut} has something to do. */
+    public final boolean hasUnsent() {
+        return this.handedOut != this.size;
+    }
+
+    /**
+     * Everything that was finished goes to its place in the order in which it was put down, each piece once. That can run a listener, and what this one does can lead back here: then the others still come
+     * after the one that it was called for, as if they had not been made yet.
+     */
+    protected final void handOut(final Consumer<Piece> to) {
+        if (this.handsOut) {
+            return;
+        }
+        this.handsOut = true;
+        try {
+            while (this.handedOut != this.finished) {
+                to.accept(this.pieces[this.handedOut++]);
+            }
+        } finally {
+            this.handsOut = false;
+        }
     }
 
     /** The same for some of them. */

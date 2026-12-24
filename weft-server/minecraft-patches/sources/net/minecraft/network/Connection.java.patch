@@ -159,7 +159,7 @@
              }
  
              this.flushQueue();
-@@ -462,25 +_,162 @@
+@@ -462,25 +_,167 @@
          }
      }
  
@@ -207,6 +207,11 @@
 +    /** On the event loop. With two parameters: plugins look for the public method that takes one packet, and that is {@link #send}. */
 +    public void weft$write(Channel channel, Packet<?> packet) {
 +        this.doSendPacket(channel, packet, null, false);
++    }
++
++    /** The same for a packet that is not flushed yet because of the {@link weft.net.News flush rule between ticks}. */
++    public void weft$writeNews(Channel channel, Packet<?> packet) {
++        this.doSendPacket(channel, packet, weft.net.News.WAITS, false);
 +    }
 +
 +    /** Verify mode, any thread but the event loop. */
@@ -326,33 +331,39 @@
          // Paper start - Optimize network
          final net.minecraft.server.level.ServerPlayer player = this.getPlayer();
          if (!this.isConnected()) {
-@@ -489,7 +_,17 @@
+@@ -489,8 +_,20 @@
          }
          try {
          // Paper end - Optimize network
 -        ChannelFuture channelFuture = flush ? this.channel.writeAndFlush(packet) : this.channel.write(packet);
+-        if (sendListener != null) {
 +        // Weft start - share chunk data between players
 +        ChannelFuture channelFuture = packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket chunk
 +            ? weft.net.ChunkShare.write(this, channel, chunk, flush) : null;
 +        // Weft end - share chunk data between players
 +        // Weft start - no listener per packet
-+        final weft.net.PacketPromise promise = channelFuture == null && weft.net.PacketPromise.SWITCH.on() && weft.net.StockPipeline.isStockChannel(channel) ? new weft.net.PacketPromise(channel) : null;
++        final boolean waits = sendListener == weft.net.News.WAITS; // Weft - flush rule between ticks
++        final Channel real = channelFuture != null || !weft.net.PacketPromise.SWITCH.on() ? null : weft.net.StockPipeline.isStockChannel(channel) ? channel : waits ? this.weft$door.behind(channel) : null;
++        final weft.net.PacketPromise promise = real != null ? new weft.net.PacketPromise(real) : null;
 +        if (promise != null) {
 +            channelFuture = flush ? channel.writeAndFlush(packet, promise) : channel.write(packet, promise);
 +        } else if (channelFuture == null)
 +        // Weft end - no listener per packet
 +        channelFuture = flush ? channel.writeAndFlush(packet) : channel.write(packet);
-         if (sendListener != null) {
++        if (sendListener != null && !waits) { // Weft - flush rule between ticks
              channelFuture.addListener(future -> {
                  if (future.isSuccess()) {
-@@ -508,6 +_,7 @@
+                     sendListener.onSuccess();
+@@ -508,7 +_,9 @@
          if (packet.hasFinishListener()) {
              channelFuture.addListener((ChannelFutureListener) future -> packet.onPacketDispatchFinish(player, future));
          }
 +        if (promise != null) promise.fireExceptionOnFailure(); else // Weft - no listener per packet
          channelFuture.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
++        if (waits && !flush && (promise == null || promise.isHeard())) channel.flush(); // Weft - flush rule between ticks - what a handler does when the packet has been written comes directly behind it
          } catch (final Exception e) {
              LOGGER.error("NetworkException: {}", player, e);
+             this.disconnect(Component.translatable("disconnect.genericReason", "Internal Exception: " + e.getMessage()));
 @@ -522,23 +_,83 @@
              this.flush();
          } else {

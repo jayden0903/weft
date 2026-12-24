@@ -264,7 +264,7 @@ public final class Tape {
         if (strip != null) {
             return strip.broadcast(numbers, packet, audience, ownObjects, about);
         }
-        return this.isOpen() && SharedPacket.isPlain(packet) && this.broadcast(numbers, new SharedPacket(packet, ownObjects), audience, about);
+        return this.isOpen() && SharedPacket.isPlain(packet) && this.broadcast(numbers, new SharedPacket(packet, ownObjects, !ticking), audience, about);
     }
 
     private boolean broadcast(final PlayerNumbers numbers, final SharedPacket shared, final Audience audience, @Nullable final net.minecraft.world.entity.Entity about) {
@@ -332,7 +332,7 @@ public final class Tape {
      */
     boolean shareOwn(final PlayerNumbers numbers, final Audience audience, final SharedPacket packet) {
         final Roster roster = numbers.roster();
-        return TapeStrip.now() == null && (roster.injections == null || roster.injections.ignores(packet.packet)) && SharedPacket.isPlain(packet.packet) && this.broadcast(numbers, packet, audience, null);
+        return TapeStrip.now() == null && mayStandForAll(roster.injections, packet.packet) && SharedPacket.isPlain(packet.packet) && this.broadcast(numbers, ticking ? packet : packet.asNews(), audience, null);
     }
 
     /** The same for those of these players to whom {@code PlayerList.broadcast} sends it. */
@@ -350,6 +350,16 @@ public final class Tape {
         }
         return this.broadcast(numbers, packet, Audience.of(bits));
     }
+
+    /** Whether one object can stand for the packets that the server makes for each of these players. Not if a plugin with ProtocolLib wants to see them: what it writes into one is meant for one player. */
+    public static boolean mayStandForAll(final PlayerNumbers numbers, final Packet<?> packet) {
+        return mayStandForAll(numbers.roster().injections, packet);
+    }
+
+    static boolean mayStandForAll(@Nullable final weft.compat.protocollib.Injections injections, final Packet<?> packet) {
+        return injections == null || injections.ignores(packet);
+    }
+
     /** The same for everybody near a place, with the conditions of {@code PlayerList.broadcast}. */
     public boolean broadcast(final List<ServerPlayer> players, @Nullable final Player except, final double x, final double y, final double z, final double radius, final ResourceKey<Level> dimension, final Packet<?> packet) {
         if (TapeStrip.now() == null && !this.isOpen() || !SharedPacket.isPlain(packet)) {

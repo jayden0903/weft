@@ -65,10 +65,12 @@ public final class TapeConnection {
      */
     private Object[] later = new Object[16];
     private long[] laterParts = new long[16];
+    private static final long NEWS = Long.MIN_VALUE; // in there
     private int laterCount;
     private boolean groups;
     private boolean waits; // the pipeline knows that something of this drain is still to be written
     boolean dirty; // written, but not flushed
+    private boolean news; // the packet that is delivered now would have been flushed at once, see News
 
     private TapeConnection(final Connection connection, final Channel seen, @Nullable final weft.compat.protocollib.Injection injection, final TapeReader reader) {
         this.connection = connection;
@@ -240,9 +242,11 @@ public final class TapeConnection {
                 this.setWaits(true);
             }
         } else if (this.takes == BODIES) {
+            this.news = false;
             final int start = from + Tape.headerLength();
             this.writeBody(segment, segment.bytes, start, to);
         } else if (this.takes == PACKETS) {
+            this.news = false;
             this.writeObject(Tape.decode(this.connection, segment, from, to));
         }
     }
@@ -257,6 +261,7 @@ public final class TapeConnection {
             return;
         }
         this.finish();
+        this.news = packet.news;
         final SharedPacket[] parts = this.takes == PACKETS ? null : packet.parts(this.pipeline);
         if (parts != null) {
             for (final SharedPacket part : parts) {
@@ -297,14 +302,14 @@ public final class TapeConnection {
         } catch (final Exception e) {
             // the normal path knows how to handle it
         }
-        this.write(packet.packet);
+        this.write(packet.packet, this.news);
     }
 
     private void writeObject(final Packet<?> packet) {
         if (this.groups && this.takes != FRAMES) {
             this.later(packet, 0, 0);
         } else {
-            this.write(packet);
+            this.write(packet, this.news);
         }
     }
 
@@ -316,7 +321,7 @@ public final class TapeConnection {
         }
         this.passIsOpen = false; // others have got packets since the last one, and a handler of theirs may have changed this pipeline
         if (!this.passes(source, bytes, from, to)) {
-            this.writeBody(bytes, from, to);
+            this.writeBody(bytes, from, to, this.news);
         }
     }
 
@@ -330,7 +335,7 @@ public final class TapeConnection {
             this.laterParts = Arrays.copyOf(this.laterParts, count << 1);
         }
         this.later[count] = what;
-        this.laterParts[count] = (long) from << 32 | to;
+        this.laterParts[count] = (this.news ? NEWS : 0L) | (long) from << 32 | to;
         this.laterCount = count + 1;
     }
 
@@ -345,15 +350,16 @@ public final class TapeConnection {
         final Object[] later = this.later;
         for (int i = 0; i < count && this.takes != NOTHING; ++i) {
             final Object what = later[i];
+            final boolean news = (this.laterParts[i] & NEWS) != 0L;
             if (what instanceof final Packet<?> packet) {
-                this.write(packet);
+                this.write(packet, news);
                 continue;
             }
             final byte[] bytes = what instanceof final Tape.Segment segment ? segment.bytes : (byte[]) what;
-            final int from = (int) (this.laterParts[i] >>> 32);
+            final int from = (int) ((this.laterParts[i] & ~NEWS) >>> 32);
             final int to = (int) this.laterParts[i];
             if (!this.passes(what, bytes, from, to)) {
-                this.writeBody(bytes, from, to);
+                this.writeBody(bytes, from, to, news);
             }
         }
         this.forget();
@@ -425,16 +431,24 @@ public final class TapeConnection {
         this.connection.disconnect(Component.translatable("disconnect.genericReason", "Internal Exception: " + cause.getMessage()));
     }
 
-    private void write(final Packet<?> packet) {
+    private void write(final Packet<?> packet, final boolean news) {
         this.passIsOpen = false;
-        this.connection.weft$write(this.out, packet); // Weft - heavy: not into the proxy, which would ask again
+        // Weft - heavy: not into the proxy, which would ask again
+        if (news) {
+            this.connection.weft$writeNews(this.out, packet);
+        } else {
+            this.connection.weft$write(this.out, packet);
+        }
     }
 
-    private void writeBody(final byte[] bytes, final int from, final int to) {
+    private void writeBody(final byte[] bytes, final int from, final int to, final boolean news) {
         this.passIsOpen = false;
         final PacketPromise promise = new PacketPromise(this.channel);
         this.pipeline.encoderContext().write(this.channel.alloc().directBuffer(Math.max(to - from, 256)).writeBytes(bytes, from, to - from), promise);
         promise.fireExceptionOnFailure();
+        if (news && promise.isHeard()) {
+            this.channel.flush();
+        }
     }
 
     /** Writes what {@link #deliver} has put together. */

@@ -109,6 +109,15 @@ public final class ChangedBlocks extends Beside {
         }
     }
 
+    /** See {@link ChunkSends#stop}. */
+    static void stop() {
+        final ChangedBlocks pass = current;
+        if (pass != null) {
+            current = null;
+            pass.leave();
+        }
+    }
+
     static boolean isWaiting() {
         return current != null;
     }

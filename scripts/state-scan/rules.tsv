@@ -386,7 +386,7 @@ main	weft/area/Trace	*	measuring, on the server thread
 safe	weft/area/Crew	held|current|beside|started|threads	volatile, written by the main thread only
 main	weft/area/Crew	owner|lastId|kept	before any work is published
 safe	weft/area/Beside	pieces|size|closed|failure	volatile. The server thread writes the size after the piece
-main	weft/area/Beside	finished|busy	the server thread, which puts the pieces down
+main	weft/area/Beside	finished|busy|handedOut|handsOut	the server thread, which puts the pieces down
 safe	weft/area/Beside$Piece	state	volatile, taken with a compare and set
 turn	weft/area/AreaThread	seenBeside	of that thread
 safe	weft/area/Crew	waiting|aside	volatile; whoever takes the task aside does it under the lock or with a compare and set, a thread that finds an old value waits as before

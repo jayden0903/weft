@@ -76,7 +76,7 @@ public final class Team implements Watcher {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public static final Switch SWITCH = Switch.of("team", false);
+    public static final Switch SWITCH = Switch.of("team", weft.area.Defaults.PARALLEL);
     private static final boolean ENABLED = SWITCH.enabled() && Areas.ENABLED;
     private static final boolean CHECK = Boolean.getBoolean("weft.team.check");
     private static final String ORDER = System.getProperty("weft.team.order", "");
@@ -1663,10 +1663,7 @@ public final class Team implements Watcher {
         this.hold(member, entity);
         if (entity.isVehicle()) {
             for (final Entity rider : entity.getIndirectPassengers()) {
-                if (cards != null) {
-                    rider.weft$cards = null;
-                }
-                this.hold(member, rider);
+                this.hold(member, rider); // and its card is read again before the next plan: it can get off in this turn, and then nobody writes it at the end
             }
         }
     }

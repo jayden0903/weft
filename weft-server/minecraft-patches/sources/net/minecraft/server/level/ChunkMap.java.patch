@@ -472,22 +472,22 @@
 +            final weft.area.Here here = weft.area.Here.now();
 +            if (!PAIRS.on() || !weft.net.Tape.SWITCH.on() || !this.weft$isPlain() || eye == null && weft.net.TapeStrip.isOpen() || !here.newViewers.isEmpty()
 +                || this.serverEntity.getClass() != ServerEntity.class // a plugin may have put its own there
-+                || weft$isTrackingHeard()) { // would run before the new viewers know the entity
++                || weft$isTrackingHeard() // would run before the new viewers know the entity
++                || this.entity instanceof net.minecraft.world.entity.LivingEntity living && !living.weft$isEquipmentSettled()) { // the first one's packets tell everybody who sees it by then
 +                return false;
 +            }
 +            this.weft$newViewers = here.newViewers;
 +            return true;
 +        }
 +
-+        /** {@link #updatePlayer} for each of them, for an entity that nobody sees yet. */
-+        private void weft$firstViewers(final List<ServerPlayer> players) {
++        /** {@link #updatePlayer} for each of them, for an entity that nobody sees yet. ProtocolLib takes the method without a result that has nothing but a list for {@link #updatePlayers}, so this one has the range too. */
++        private void weft$firstViewers(final List<ServerPlayer> players, final int range) {
 +            org.spigotmc.AsyncCatcher.catchOp("player tracker update"); // Spigot
 +            final Entity entity = this.entity;
 +            final double x = entity.getX();
 +            final double z = entity.getZ();
 +            final int chunkX = entity.chunkPosition().x;
 +            final int chunkZ = entity.chunkPosition().z;
-+            final int range = this.getEffectiveRange();
 +            for (int i = 0, size = players.size(); i < size; ++i) {
 +                final ServerPlayer player = players.get(i);
 +                final double dx = player.getX() - x;
@@ -575,14 +575,14 @@
 +            if (this.seenBy.size() > 1 && weft.net.Tape.SWITCH.on() && this.weft$isPlain() && this.serverEntity.getClass() == ServerEntity.class && !weft$isTrackingHeard()) {
 +                final weft.net.Audience audience = this.weft$audience();
 +                final weft.net.Tape tape = weft.net.Tape.here();
-+                if (audience != null && tape != null) {
++                final Packet<?> packet = new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(this.entity.getId());
++                if (audience != null && tape != null && weft.net.Tape.mayStandForAll(ChunkMap.this.weft$numbers, packet)) {
 +                    for (final ServerPlayerConnection connection : this.seenBy) {
 +                        this.entity.stopSeenByPlayer(connection.getPlayer());
 +                    }
-+                    final Packet<?> packet = new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(this.entity.getId());
 +                    if (!tape.broadcast(ChunkMap.this.weft$numbers, packet, audience, true)) {
 +                        for (final ServerPlayerConnection connection : this.seenBy) {
-+                            connection.send(packet);
++                            connection.send(new net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket(this.entity.getId()));
 +                        }
 +                    }
 +                    return;
@@ -616,7 +616,7 @@
 +            final boolean weftShare = playersList.size() > 1 && this.weft$collectNewViewers(null); // Weft - tape
 +            // Weft start - tape
 +            if (weftShare && this.seenBy.isEmpty() && !ChunkMap.this.level.paperConfig().entities.trackingRangeY.enabled) {
-+                this.weft$firstViewers(playersList);
++                this.weft$firstViewers(playersList, this.getEffectiveRange());
 +                this.weft$pairNewViewers();
 +                return;
 +            }

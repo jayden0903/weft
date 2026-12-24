@@ -24,12 +24,12 @@ public final class Crew {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    private static final int CORES = Runtime.getRuntime().availableProcessors();
+    private static final int CORES = Defaults.CORES;
     /**
-     * How many threads the server starts besides the main thread, if it starts any. One processor stays free for the network: measured on 4 virtual processors of an EPYC, a third
+     * How many threads the server starts besides the main thread, if it starts any, see {@link Defaults}. One processor stays free for the network: measured on 4 virtual processors of an EPYC, a third
      * thread gave nothing to 60 players far apart (2.02 and 2.08 times as fast) and made a town of 200 slower than no thread at all (1.11 and 0.80).
      */
-    public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Math.min(7, CORES - (CORES >= 4 ? 2 : 1)));
+    public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Defaults.HELPERS);
     /**
      * So many of them, with the main thread, work together in one place. Areas far from each other are worth the last core too, but the threads of a team wait for each other: if one of
      * them loses its core to the network, all of them stand still.
