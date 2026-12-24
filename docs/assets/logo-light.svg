@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="120" viewBox="0 0 400 120" role="img" aria-label="Weft">
+<defs><mask id="lw" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><rect width="120" height="120" fill="#fff"/><g stroke="#000"><path d="M14 60h20" stroke-width="22"/><path d="M62 60h20" stroke-width="22"/></g></mask><mask id="lt" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><rect width="120" height="120" fill="#fff"/><g stroke="#000"><path d="M53 45L43 75" stroke-width="22"/><path d="M101 45L91 75" stroke-width="22"/></g></mask></defs>
+<path d="M12 22 36 98 60 22 84 98 108 22" fill="none" stroke="#1f2328" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" mask="url(#lw)"/>
+<path d="M7 60H113" stroke="#e5481f" stroke-width="12" stroke-linecap="round" mask="url(#lt)"/>
+<g transform="translate(158 46)"><g fill="none" stroke="#1f2328" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"><path d="M0 0 13 44 27 6 41 44 54 0"/><path d="M78 23H121A21.5 22.5 0 1 0 114.500 38.500"/><path d="M168 -21C155 -25 146 -19 146 -6V44M134 1H164"/><path d="M191 -16V29C191 41 198 46 210 43M179 1H209"/></g></g>
+</svg>
