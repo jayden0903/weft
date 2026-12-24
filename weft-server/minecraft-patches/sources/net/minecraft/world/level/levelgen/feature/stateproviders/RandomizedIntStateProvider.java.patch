@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/level/levelgen/feature/stateproviders/RandomizedIntStateProvider.java
++++ b/net/minecraft/world/level/levelgen/feature/stateproviders/RandomizedIntStateProvider.java
+@@ -56,8 +_,10 @@
+     @Override
+     public BlockState getState(RandomSource random, BlockPos pos) {
+         BlockState state = this.source.getState(random, pos);
+-        if (this.property == null || !state.hasProperty(this.property)) {
+-            IntegerProperty integerProperty = findProperty(state, this.propertyName);
++        // Weft start - one object for all generation threads: another one may have found the property of another block in between
++        IntegerProperty integerProperty = this.property;
++        if (integerProperty == null || !state.hasProperty(integerProperty)) {
++            integerProperty = findProperty(state, this.propertyName);
+             if (integerProperty == null) {
+                 return state;
+             }
+@@ -65,7 +_,8 @@
+             this.property = integerProperty;
+         }
+ 
+-        return state.setValue(this.property, Integer.valueOf(this.values.sample(random)));
++        return state.setValue(integerProperty, Integer.valueOf(this.values.sample(random)));
++        // Weft end - one object for all generation threads
+     }
+ 
+     @Nullable

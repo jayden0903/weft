@@ -70,6 +70,11 @@ public final class NewLight {
         return (last ? any >>> 56 : any & 0xFFL) == 0L;
     }
 
+    /** Whether the palette of a section has blocks that give light. An entry that the main thread is adding just now may still be missing, on processors that reorder writes. */
+    public static boolean mayShine(final LevelChunkSection section) {
+        return section.maybeHas(state -> state == null || state.getLightEmission() != 0);
+    }
+
     /** The heights, one bit each, at which a column of a section has no light. */
     public static int darkColumn(final byte[] levels, final int x, final int z) {
         if (levels == null) {

@@ -67,6 +67,9 @@ public final class Locks {
         if (cause == Cause.WAKE_UP) {
             return; // nobody waits there: the budget has a lock of its own and is taken in the order of arrival
         }
+        if (Here.orNull() == null) {
+            return; // no thread of the tick, a worker that builds chunks for instance: gates let it pass, it never waits there
+        }
         final String monitor = monitorOfServer(cause);
         if (monitor != null) {
             Lane.report("the gate for " + cause + " is asked with a monitor held: " + monitor);

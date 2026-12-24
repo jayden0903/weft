@@ -1,0 +1,17 @@
+--- a/net/minecraft/util/ZeroBitStorage.java
++++ b/net/minecraft/util/ZeroBitStorage.java
+@@ -7,6 +_,14 @@
+ public class ZeroBitStorage implements BitStorage {
+     public static final long[] RAW = new long[0];
+     private final int size;
++    // Weft start - one object for all - it has nothing but its size
++    private static final ZeroBitStorage WEFT_STATES = new ZeroBitStorage(4096);
++    private static final ZeroBitStorage WEFT_BIOMES = new ZeroBitStorage(64);
++
++    public static ZeroBitStorage weft$of(final int size) {
++        return size == 4096 ? WEFT_STATES : size == 64 ? WEFT_BIOMES : new ZeroBitStorage(size);
++    }
++    // Weft end - one object for all
+ 
+     public ZeroBitStorage(int size) {
+         this.size = size;

@@ -8,6 +8,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.lighting.LightEngine;
@@ -31,6 +32,7 @@ public final class Blobs {
     private BlockState asked; // the last block that was looked at, and whether the new one is the same to everything but the section
     private boolean alike;
     private boolean found;
+    private boolean finished; // the chunk was there before, and the region writes nothing into it
 
     private Blobs(final WorldGenRegion region, final Block target, final BlockState state) {
         this.region = region;
@@ -62,7 +64,7 @@ public final class Blobs {
             final boolean inside = Math.abs(pos.getX() - middle.getX()) <= sizeX && Math.abs(pos.getY() - middle.getY()) <= sizeY && Math.abs(pos.getZ() - middle.getZ()) <= sizeZ
                 && pos.distManhattan(middle) <= Math.max(sizeX, Math.max(sizeY, sizeZ));
             paper |= inside && before.is(target);
-            expected.put(pos.immutable(), inside && before.is(target) ? state : before);
+            expected.put(pos.immutable(), inside && before.is(target) && !(region.getChunk(pos) instanceof ImposterProtoChunk) ? state : before);
         }
         final boolean own = new Blobs(region, target, state).fill(middle, sizeX, sizeY, sizeZ);
         boolean same = own == paper;
@@ -86,6 +88,7 @@ public final class Blobs {
         for (int chunkX = minX >> 4; chunkX <= maxX >> 4; ++chunkX) {
             for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; ++chunkZ) {
                 final ChunkAccess chunk = region.getChunk(chunkX, chunkZ);
+                this.finished = chunk instanceof ImposterProtoChunk;
                 for (int sectionY = minY >> 4; sectionY <= maxY >> 4; ++sectionY) {
                     final LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(sectionY));
                     if (section.hasOnlyAir() || !section.maybeHas(block -> block.is(target))) {
@@ -110,7 +113,7 @@ public final class Blobs {
                 this.asked = before;
                 this.alike = before.is(this.target) && this.alike(before, new BlockPos(x, y, z));
             }
-            if (this.alike) {
+            if (this.alike && !this.finished) {
                 section.setBlockState(x & 15, y & 15, z & 15, this.state, false);
                 this.found = true;
             } else if (before.is(this.target)) {

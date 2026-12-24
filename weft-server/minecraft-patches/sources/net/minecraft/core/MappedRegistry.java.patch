@@ -1,5 +1,21 @@
 --- a/net/minecraft/core/MappedRegistry.java
 +++ b/net/minecraft/core/MappedRegistry.java
+@@ -40,6 +_,15 @@
+     private final Map<ResourceKey<T>, RegistrationInfo> registrationInfos = new IdentityHashMap<>(2048); // Paper - Perf: Use bigger expected size to reduce collisions
+     private Lifecycle registryLifecycle;
+     private final Map<TagKey<T>, HolderSet.Named<T>> frozenTags = new IdentityHashMap<>();
++    // Weft start - one value
++    /** One object instead of a new one each time: containers of biomes can see that they have the same registry. */
++    private final net.minecraft.core.IdMap<Holder<T>> weft$holderIds = WritableRegistry.super.asHolderIdMap();
++
++    @Override
++    public net.minecraft.core.IdMap<Holder<T>> asHolderIdMap() {
++        return this.weft$holderIds;
++    }
++    // Weft end - one value
+     MappedRegistry.TagSet<T> allTags = MappedRegistry.TagSet.unbound();
+     private boolean frozen;
+     @Nullable
 @@ -130,6 +_,8 @@
              this.registryLifecycle = this.registryLifecycle.add(registrationInfo.lifecycle());
              this.temporaryUnfrozenMap.put(key.location(), value); // Paper - support pre-filling in registry mod API

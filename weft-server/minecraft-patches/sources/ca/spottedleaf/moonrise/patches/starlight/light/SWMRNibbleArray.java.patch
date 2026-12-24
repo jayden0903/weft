@@ -1,19 +1,115 @@
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
-@@ -163,6 +_,13 @@
+@@ -147,6 +_,30 @@
+         }
+     }
+ 
++    // Weft start - lent sections
++    private boolean weft$lent; // storageVisible also belongs to somebody who saves it. Only with the monitor
++
++    /** The visible data stays as it is from now on, the next change replaces the array. */
++    public void weft$lend(final weft.world.LentSection to, final boolean sky) {
++        synchronized (this) {
++            final byte[] data = this.storageVisible;
++            this.weft$lent = data != null;
++            to.light(sky, data, this.stateVisible);
++        }
++    }
++
++    /** {@link #getSaveState} for data that was lent, by the thread that got it. */
++    public static SaveState weft$saveState(final byte[] data, final int state) {
++        if (state == INIT_STATE_NULL) {
++            return null;
++        }
++        if (state == INIT_STATE_UNINIT) {
++            return new SaveState(null, state);
++        }
++        return !isAllZero(data) ? new SaveState(data, state) : state == INIT_STATE_INIT ? new SaveState(null, INIT_STATE_UNINIT) : null;
++    }
++    // Weft end - lent sections
++
+     protected static boolean isAllZero(final byte[] data) {
+         for (int i = 0; i < (ARRAY_SIZE >>> 4); ++i) {
+             byte whole = data[i << 4];
+@@ -163,11 +_,78 @@
          return true;
      }
  
 +    // Weft start - light of new chunks
 +    /** The levels that are being worked on, null if there is no light. */
-+    final byte[] weft$levels() {
++    public final byte[] weft$levels() {
 +        return this.storageUpdating;
++    }
++
++    /** The light in here may not fit to the light around it: it came from the disk, or Starlight has set a source back in it. */
++    public static final int WEFT_UNKNOWN = 0;
++    /** Every level is what the blocks around give. */
++    public static final int WEFT_SETTLED = 1;
++    /** Settled, and then filled in from the section above, without looking at the blocks. */
++    public static final int WEFT_FROM_ABOVE = 2;
++    public int weft$trust;
++    /** Only used in the lowest array of a chunk: the chunks around it that it has shared light with, a bit each, x first. */
++    public int weft$met;
++
++    /** The result for a section that has no light yet, visible at once. The array belongs to this object from now on. */
++    public final void weft$fill(final byte[] levels) {
++        if (this.updatingDirty) {
++            freeBytes(this.storageUpdating);
++        }
++        synchronized (this) {
++            this.storageUpdating = this.storageVisible = levels;
++            this.updatingDirty = false;
++            this.stateVisible = this.stateUpdating = INIT_STATE_INIT;
++            ++this.weft$version;
++            weft.entity.EntityLight.changed(this.weft$slot);
++        }
++    }
++
++    /** Forgets what is not visible yet. */
++    public final void weft$discard() {
++        if (this.updatingDirty) {
++            freeBytes(this.storageUpdating);
++            this.updatingDirty = false;
++        }
++        this.storageUpdating = this.storageVisible;
++        this.stateUpdating = this.stateVisible;
++    }
++
++    /** For the verify mode. */
++    public record Weft$Copy(int state, int visible, byte[] levels, boolean dirty, int trust, int met) {
++        public int level(final int index) {
++            return this.levels == null ? 0 : this.levels[index >>> 1] >>> ((index & 1) << 2) & 15;
++        }
++
++        public boolean same(final Weft$Copy other) {
++            return this.state == other.state && Arrays.equals(this.levels, other.levels);
++        }
++    }
++
++    public final Weft$Copy weft$copy() {
++        return new Weft$Copy(this.stateUpdating, this.stateVisible, this.storageVisible == null ? null : this.storageVisible.clone(), this.isDirty(), this.weft$trust, this.weft$met);
++    }
++
++    public final synchronized void weft$putBack(final Weft$Copy copy) {
++        this.stateUpdating = this.stateVisible = copy.visible;
++        this.storageUpdating = this.storageVisible = copy.levels == null ? null : copy.levels.clone();
++        this.updatingDirty = false;
++        this.weft$trust = copy.trust;
++        this.weft$met = copy.met;
++        ++this.weft$version;
++        weft.entity.EntityLight.changed(this.weft$slot);
 +    }
 +    // Weft end - light of new chunks
 +
      // operation type: updating on src, updating on other
      public void extrudeLower(final SWMRNibbleArray other) {
          if (other.stateUpdating == INIT_STATE_NULL) {
+             throw new IllegalArgumentException();
+         }
++        this.weft$trust = this.weft$trust == WEFT_UNKNOWN || other.weft$trust == WEFT_UNKNOWN ? WEFT_UNKNOWN : WEFT_FROM_ABOVE; // Weft - light of new chunks
+ 
+         if (other.storageUpdating == null) {
+             this.setUninitialised();
 @@ -324,6 +_,10 @@
          this.updatingDirty = true;
      }
@@ -25,6 +121,19 @@
      // operation type: updating
      public boolean updateVisible() {
          if (!this.isDirty()) {
+@@ -337,6 +_,12 @@
+                 if (this.storageVisible == null) {
+                     this.storageVisible = this.storageUpdating.clone();
+                 } else {
++                    // Weft start - lent sections
++                    if (this.weft$lent && this.storageUpdating != this.storageVisible) { // if only the state is new, the lent array stays the visible one, and stays lent
++                        this.storageVisible = this.storageUpdating;
++                        this.weft$lent = false;
++                    } else
++                    // Weft end - lent sections
+                     if (this.storageUpdating != this.storageVisible) {
+                         System.arraycopy(this.storageUpdating, 0, this.storageVisible, 0, ARRAY_SIZE);
+                     }
 @@ -349,6 +_,8 @@
              }
              this.updatingDirty = false;

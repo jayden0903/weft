@@ -26,6 +26,15 @@
          try (BulkSectionAccess bulkSectionAccess = new BulkSectionAccess(level)) {
              for (int i3x = 0; i3x < i1; i3x++) {
                  double d = doubles[i3x * 4 + 3];
+@@ -153,7 +_,7 @@
+                                                                     relativeBlockPosCoord1,
+                                                                     relativeBlockPosCoord2,
+                                                                     targetBlockState.state,
+-                                                                    false
++                                                                    true // Weft - rows of ore - with the lock: the chunk may be loaded, and lent to the thread that saves it
+                                                                 );
+                                                                 i++;
+                                                                 break;
 @@ -174,6 +_,42 @@
  
          return i > 0;

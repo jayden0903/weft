@@ -19,6 +19,7 @@ import net.minecraft.world.level.pathfinder.SwimNodeEvaluator;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import weft.Verify;
 import weft.Weft;
+import weft.area.Areas;
 
 /** Runs {@link PathSearch} and Paper's search from the same state and compares the paths, node by node, and what is left in the {@link PathTypeCache}. */
 public final class PathCheck {
@@ -110,8 +111,28 @@ public final class PathCheck {
             add(searchFirst ? 3 : 2, end - again);
         }
         Verify.check(evaluator.getClass() == SwimNodeEvaluator.class ? "path.swim" : "path.search", difference(first, second) == null, () -> mob + ": " + difference(first, second));
-        Verify.check("path.cache", Arrays.equals(positionsAfter, cache.weft$positions()) && Arrays.equals(typesAfter, cache.weft$types()), mob::toString);
+        final String left = left(positions, types, positionsAfter, typesAfter, cache.weft$positions(), cache.weft$types());
+        Verify.check("path.cache", left == null, () -> mob + ": " + left);
         return second;
+    }
+
+    /**
+     * What is different in the cache after the two searches. With areas a thread that writes a block clears its type in the caches of all threads (see WorkerPathTypes), also
+     * while two searches are compared here, for a block of its own area that this thread has asked for in an earlier tick. A search never writes null, so that can be told
+     * apart from a question that only one of the searches has asked: there the type was missing before, for the same position.
+     */
+    @Nullable
+    private static String left(final long[] positions, final PathType[] types, final long[] positionsA, final PathType[] typesA, final long[] positionsB, final PathType[] typesB) {
+        for (int i = 0; i < positions.length; ++i) {
+            final PathType a = typesA[i];
+            final PathType b = typesB[i];
+            if (positionsA[i] == positionsB[i] && (a == b || (a == null || b == null) && !(types[i] == null && positions[i] == positionsA[i]) && Areas.ENABLED)) {
+                continue;
+            }
+            return "place " + i + ": " + BlockPos.of(positionsA[i]).toShortString() + " " + a + " but " + BlockPos.of(positionsB[i]).toShortString() + " " + b
+                + ", before " + BlockPos.of(positions[i]).toShortString() + " " + types[i];
+        }
+        return null;
     }
 
     private static void add(final int what, final long nanos) {

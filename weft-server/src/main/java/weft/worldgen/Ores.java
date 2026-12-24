@@ -8,6 +8,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
@@ -36,6 +37,7 @@ public final class Ores {
     private int sectionX;
     private int sectionY;
     private int sectionZ;
+    private boolean finished; // the chunk is loaded for the players already: the server thread can change it or lend it to the thread that saves it at any moment
     // what the ore thinks of the block it looked at last
     private int lastId = -1;
     private BlockState last;
@@ -161,6 +163,7 @@ public final class Ores {
         final ChunkAccess chunk = this.region.getChunk(x >> 4, z >> 4);
         final LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(y));
         this.states = section.states;
+        this.finished = chunk instanceof ImposterProtoChunk;
         this.sectionX = x >> 4;
         this.sectionY = y >> 4;
         this.sectionZ = z >> 4;
@@ -203,6 +206,11 @@ public final class Ores {
     private void place(final int target, final int index) {
         this.placed = true;
         final BlockState state = this.targets[target].state;
+        if (this.finished) {
+            putFinished(this.section, index, state);
+            this.lastId = -1;
+            return;
+        }
         if (this.target != target) {
             if (!this.section.weft$countsAlike(this.last, state)) {
                 this.section.setBlockState(index & 15, index >> 8, index >> 4 & 15, state, false);
@@ -210,13 +218,18 @@ public final class Ores {
                 return;
             }
             final PalettedContainer.Data<BlockState> before = this.states.data;
-            this.targetId = before.palette().idFor(state); // may put another storage and palette in place
+            this.targetId = this.states.weft$idFor(state); // may put another storage and palette in place
             if (this.states.data != before) {
                 this.lastId = this.states.data.storage().get(index);
             }
             this.target = target;
         }
         this.states.weft$setId(index, this.targetId, state);
+    }
+
+    /** Ore in land that was there before: block by block with the lock, so each asks again whether the section is lent, and before its palette gets a new entry. */
+    static void putFinished(final LevelChunkSection section, final int index, final BlockState state) {
+        section.setBlockState(index & 15, index >> 8, index >> 4 & 15, state, true);
     }
 
     private boolean besideAir(final int x, final int y, final int z) {

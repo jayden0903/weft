@@ -1,0 +1,29 @@
+--- a/net/minecraft/world/level/levelgen/blending/BlendingData.java
++++ b/net/minecraft/world/level/levelgen/blending/BlendingData.java
+@@ -61,7 +_,7 @@
+         Blocks.DIRT
+     );
+     protected static final double NO_VALUE = Double.MAX_VALUE;
+-    private boolean hasCalculatedData;
++    private volatile boolean hasCalculatedData; // Weft - volatile: chunks beside an old one are built on several threads
+     private final double[] heights;
+     private final List<List<Holder<Biome>>> biomes;
+     private final transient double[][] densities;
+@@ -126,7 +_,7 @@
+     }
+ 
+     private void calculateData(ChunkAccess chunk, Set<Direction8> directions) {
+-        if (!this.hasCalculatedData) {
++        if (!this.hasCalculatedData) synchronized (this) { if (!this.hasCalculatedData) { // Weft - once, others wait for it
+             if (directions.contains(Direction8.NORTH) || directions.contains(Direction8.WEST) || directions.contains(Direction8.NORTH_WEST)) {
+                 this.addValuesForColumn(getInsideIndex(0, 0), chunk, 0, 0);
+             }
+@@ -164,7 +_,7 @@
+             }
+ 
+             this.hasCalculatedData = true;
+-        }
++        } } // Weft - once, others wait for it
+     }
+ 
+     private void addValuesForColumn(int index, ChunkAccess chunk, int x, int z) {

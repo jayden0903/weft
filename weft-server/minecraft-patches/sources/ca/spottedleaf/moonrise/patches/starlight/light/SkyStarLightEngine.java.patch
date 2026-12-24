@@ -1,13 +1,31 @@
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
-@@ -441,6 +_,7 @@
+@@ -440,10 +_,25 @@
+         this.performLightDecrease(lightAccess);
      }
  
++    // Weft start - light of new chunks
++    /** Light does not spread in sections without an array. */
++    public final void weft$hideNull(final ChunkAccess chunk) {
++        this.rewriteNibbleCacheForSkylight(chunk);
++        Arrays.fill(this.nullPropagationCheckCache, false);
++    }
++
++    /** But it does if a chunk around has one, until this chunk is done. */
++    public final void weft$fillNull(final int chunkX, final int chunkY, final int chunkZ) {
++        this.checkNullSection(chunkX, chunkY, chunkZ, false);
++    }
++    // Weft end - light of new chunks
++
      protected final int[] heightMapGen = new int[32 * 32];
 +    private final int[] weft$lit = new int[16 * 16]; // Weft - light of new chunks - per column the lowest block with full light
  
      @Override
      protected void lightChunk(final LightChunkGetter lightAccess, final ChunkAccess chunk, final boolean needsEdgeChecks) {
++        if (this.weft$rows != null && this.weft$rows.sky(this, lightAccess, chunk)) return; // Weft - light of new chunks
+         this.rewriteNibbleCacheForSkylight(chunk);
+         Arrays.fill(this.nullPropagationCheckCache, false);
+ 
 @@ -531,11 +_,20 @@
              final int minZ = chunkPos.z << 4;
              final int maxZ = chunkPos.z << 4 | 15;

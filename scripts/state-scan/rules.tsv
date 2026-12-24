@@ -20,8 +20,55 @@ safe	HopperBlockEntity	CACHED_SLOTS	written with a release, everybody would make
 main	HopperBlockEntity	skipHopperEvents	written at the front
 safe	EnchantingTableBlockEntity	RANDOM	only used in the client
 safe	CraftServer	excessiveVelEx	only for a message
+start	ChunkTaskScheduler	weft$parallelGen	volatile, set before there is a world
 locked	ChunkTaskScheduler|ThreadedTicketLevelPropagator$*	*	synchronized
-start	StrongholdPieces	*	NOT SAFE in Paper either: generation of strongholds, which the chunk system does not run twice at the same time
+
+# ---- generation, light and saving of chunks: weft.worldgen. Several generation threads at once, beside the tick and the areas. A step of a chunk has the chunk and its neighbours for
+# itself (the chunk system never runs two steps that reach the same chunks at the same time) and hands them to the next step through the queue of the workers
+turn	weft/worldgen/Ores|weft/worldgen/Blobs|weft/worldgen/Positions	*	made for one call that places one vein, blob or feature, and never leaves it
+turn	weft/worldgen/Faces$Around	*	made for one spread of a vein in a chunk that is built, and never leaves it
+turn	weft/worldgen/Decoration$Found	*	made for the feature step of one chunk, never leaves it
+turn	weft/worldgen/BiomeCells	*	made for the surface step of one chunk, never leaves it
+replaced	weft/worldgen/Decoration	plans	volatile, a longer copy under the lock of the object. A Plan has only final fields and nobody changes its arrays
+safe	weft/worldgen/Decoration	structures	volatile, two who ask at the same time make the same. The arrays in it are never changed
+main	weft/worldgen/ChunkOrder	seen	only the server thread, at the front of a tick
+replaced	weft/worldgen/ChunkOrder	centres	volatile: the server thread puts a new array there at the front, generation threads read it
+main	weft/worldgen/GiveWay	ticking	volatile: only the server thread changes it, at both ends of a tick and around a wait for a chunk
+safe	weft/worldgen/GiveWay	RESTING	a set for several threads, each puts in and takes out itself
+turn	weft/worldgen/NewChunkLight|weft/worldgen/LightRows	*	a ThreadLocal: each thread that lights chunks has one, and empties it after each chunk
+tool	weft/worldgen/NewChunkLight$Recorder	*	verify mode, made for one chunk
+turn	weft/worldgen/NewLight$Sources	*	a buffer of one light engine, which belongs to one task at a time
+tool	weft/worldgen/NoiseCheck$Twin	*	verify mode: the copy of a chunk that one step makes for itself
+fixed	weft/worldgen/ColumnValues|weft/worldgen/compile/CompiledStep$Columns	original	a function of the world, which remembers nothing
+# the compiled noise router: one Shared per world, which all generation threads use, and Fillers with the working memory, which they take from it and give back
+safe	weft/worldgen/compile/CompiledStep	failed	volatile, only ever set to true
+turn	weft/worldgen/compile/CompiledStep$Chunk	*	hangs on the chunk from its noise step to its carvers, so it goes from one step to the next with the chunk
+turn	weft/worldgen/compile/Filler|weft/worldgen/compile/BlendedData$Work|weft/worldgen/compile/IslandData$Work|weft/worldgen/Beards$List	*	belongs to whoever has taken the Filler from Shared.idle, an AtomicReferenceArray: a compare-and-set hands it over
+replaced	weft/worldgen/compile/Shared	columns	volatile. Two threads may make one each, then one of them is forgotten
+safe	weft/worldgen/compile/Shared$Columns	rows|all	a table of records with only final fields, whose numbers depend on the place alone. Who comes last fills the slot, readers compare the place
+fixed	weft/worldgen/compile/Samples	gridY|fracY|smoothY|kept	filled by the method that makes it, before anybody else has it
+locked	weft/worldgen/compile/Plan|weft/worldgen/compile/Proof|weft/worldgen/compile/Program	*	filled while the router of a world is compiled, under the lock of its RandomState. Generation threads get it through a volatile field and only read it
+locked	weft/worldgen/compile/Maker|weft/worldgen/compile/ColumnMaker|weft/worldgen/compile/ColumnMaker$Loop|weft/worldgen/compile/CellMaker|weft/worldgen/compile/CellMaker$Cell|weft/worldgen/compile/Code|weft/worldgen/compile/Code$Names|weft/worldgen/compile/Shortcuts|weft/worldgen/compile/Node$Pool	*	writes the class of one world, under the lock of its RandomState, and is not used afterwards
+tool	weft/worldgen/compile/Dump	number	only with -Dweft.dumpGenerated, synchronized
+# saving: a chunk is packed by one worker from the first byte to the last
+turn	weft/world/SavePack|weft/world/SavePack$Collector	*	a ThreadLocal, and the stream that uses it: opened, written and closed by the same worker in one call of RegionFileStorage
+# what the same work keeps in classes of the server; the rules for whole packages further down would hide it
+replaced	RandomState	weft$noiseStep|weft$plainCorners	volatile, the first is made under the lock of the object, the second is the same whoever asks
+replaced	SurfaceSystem	weft$program	volatile. Two threads may make the same one; it is complete before it is there
+locked	WeftSurface$Program	byBiome	a ConcurrentHashMap, the arrays in it are never changed
+fixed	WeftSurface$Program|WeftClimate|WeftClimate$Range|WeftOctaves$Heights	*	filled by the constructor or the method that makes it, before anybody else has it
+turn	WeftSurface|WeftCarver|WeftCarver$Numbers|WeftCarver$Place	*	made for the surface or the carvers of one chunk
+locked	WeftRouterReader|WeftRouterReader$Octaves	*	reads the router of one world for the compiler, under the lock of its RandomState
+replaced	Climate$RTree	weft$columns	volatile. Two threads may make the same one; it is complete before it is there
+replaced	GeodeFeature	weft$noise	volatile, a record with the seed it belongs to
+turn	SurfaceRules$Context|Aquifer$NoiseBasedAquifer|Beardifier	weft$*	made for one chunk, which one step has at a time
+turn	ChunkAccess|ProtoChunk	weft$noise|weft$maps|weft$mapsOf	only while the chunk is built: of the step that has the chunk
+turn	SWMRNibbleArray	weft$trust|weft$met	of the light task that has the chunk and those around it, like the levels that are not visible yet
+turn	SkyStarLightEngine|StarLightEngine	weft$*	a light engine belongs to one task at a time
+locked	RadiusAwarePrioritisedExecutor$DependencyTree	weft$*	under the lock of the executor
+replaced	RadiusAwarePrioritisedExecutor	weft$order	volatile, set when the world is made
+safe	RegionizedPlayerChunkLoader	weft$progress	volatile. Workers set it, the server thread takes it back before it looks at the loaders
+main	RegionizedPlayerChunkLoader	weft$last	at the front and between two ticks
 
 # ---- what the base and the areas of the tick give to each area; until then one thread uses it
 area	ServerLevel	entityTickList|blockEvents|blockEventsToReschedule|simpleRandom	each area has its own (weft.area.Area), the one of the level is for a level that is one area
@@ -140,10 +187,44 @@ area	ca/spottedleaf/moonrise/common/list/*|ca/spottedleaf/moonrise/common/map/*|
 fixed	ca/spottedleaf/moonrise/common/misc/Delayed8Way*|ca/spottedleaf/moonrise/common/misc/PositionCountingAreaMap|ca/spottedleaf/moonrise/common/misc/SingleUserAreaMap	*	of one player or of a tracker that has a lock
 turn	TickThread	weft$turnState	each thread writes its own
 safe	net/minecraft/world/level/lighting/*	*	not used, starlight has replaced it
-safe	CarvingMask|ChunkGeneratorStructureState	*	part of the generation of chunks: belongs to one chunk, or is finished before others see it
+# ---- land: net.minecraft.world.level.levelgen and biome. Several generation threads at once. What does not belong to one step of one chunk is named here with its lock
+turn	CarvingMask	*	of one chunk: made by its carvers, asked by its features
+start	ChunkGeneratorStructureState	*	filled in the constructor of the ServerLevel, before anybody builds chunks there
+safe	RandomState	noiseIntances|positionalRandoms	a ConcurrentHashMap: two who ask at the same time get the same
+start	RandomState$*	*	only in the constructor of RandomState
+turn	LegacyRandomSource|SingleThreadedRandomSource|ThreadSafeLegacyRandomSource|WorldgenRandom|XoroshiroRandomSource|Xoroshiro128PlusPlus|MarsagliaPolarGaussian	*	a random source: whoever has it says who may use it
+lazy	RandomizedIntStateProvider	property	the property of the last block that was asked for; who asks works with the one that he has found
+turn	NoiseChunk|NoiseChunk$*|Aquifer$NoiseBasedAquifer|Beardifier	*	made for one chunk, goes from one step of it to the next
+turn	SurfaceRules$Context|SurfaceRules$LazyCondition	*	made for the surface step of one chunk
+fixed	Climate$Sampler|DensityFunctions$Ap2|DensityFunctions$Marker|DensityFunctions$RangeChoice|DensityFunctions$ShiftedNoise	*	a record of functions. Those that remember something are in the NoiseChunk of one chunk
+turn	DensityFunctions$EndIslandDensityFunction$NoiseCache	*	in a ThreadLocal
+safe	Climate$RTree	lastResult	a ThreadLocal
+main	Climate$SpawnFinder	*	made for the search of the spawn, when a world is new
+start	BiomeSpecialEffects$Builder|Biome$BiomeBuilder|MobSpawnSettings$Builder*|BiomeGenerationSettings$PlainBuilder|Structure$StructureSettings$Builder|TreeConfiguration$TreeConfigurationBuilder	*	a builder, belongs to who fills the registries
+start	FlatLevelGeneratorSettings	*	read with the settings of a world, before it is there
+locked	UniformHeight	warnedFor	one object for all generation threads: its own lock
+locked	BlendingData	*	of an old chunk, whose neighbours are built on several threads: calculated once under its lock, then the volatile hasCalculatedData is set, and nobody changes it any more
+turn	LargeDripstoneFeature$LargeDripstone	*	made for one feature
+# structures: a start is planned by one thread and then hangs on its chunk. The chunks that contain a part of it place it under the lock of the StructureStart
+turn	StructurePiecesBuilder|JigsawPlacement$Placer|WoodlandMansionPieces$MansionGrid|WoodlandMansionPieces$MansionPiecePlacer|WoodlandMansionPieces$PlacementData|WoodlandMansionPieces$SimpleGrid|OceanMonumentPieces$RoomDefinition	*	made while one start is planned, on one thread
+turn	StrongholdPieces$PieceWeight|NetherFortressPieces$PieceWeight	placeCount	every start has its own copies since several threads plan starts
+safe	EndCityPieces$*	weft$shipCreated	a ThreadLocal, a city is planned on one thread
+turn	RuinedPortalPiece$Properties	*	filled while the start is planned, before anybody else has the piece
+turn	StructurePiece$BlockSelector	next	made for one box, see weft$forBox
+locked	+net/minecraft/world/level/levelgen/structure/StructurePiece	*	planned by one thread; a part that is placed changes its piece under the lock of the StructureStart. Others read the box, which is only replaced by a different one
+locked	BoundingBox	*	moved and widened by the thread that plans the start, and once more under the lock of the StructureStart when a part finds its ground
+turn	StructurePlaceSettings	*	made for one placement, or belongs to a piece, which is placed under the lock of its StructureStart
+lazy	StructureStart	cachedBoundingBox	volatile, everybody would calculate the same
+main	StructureStart	references	the server thread, when a structure is searched for
+fixed	StructureStart	persistentDataContainer|generationEventCause	set by who makes or loads the start, before others have it
+safe	StructureCheck	*	maps with their own locks
+safe	StructureTemplateManager	*	structureRepository is a ConcurrentHashMap; the server thread sets resourceManager when packs are loaded again
+lazy	StructureTemplate$Palette	*	cache is a ConcurrentHashMap; cachedJigsaws an unchangeable list, everybody would make the same
+main	StructureTemplate|StructureTemplate$SimplePalette	*	filled by who loads it, before it is in the repository. A structure block or a plugin can fill it again on the server thread, as in Paper
+lazy	StructureTemplatePool	maxSize	a number, everybody would calculate the same
+start	StructurePoolElement	projection	volatile, set while the registries are filled
+# ---- the chunk system, continued
 safe	net/minecraft/world/level/chunk/storage/*|net/minecraft/world/level/chunk/status/*	*	files have locks; the steps of generation are fixed after the start
-safe	net/minecraft/world/level/levelgen/*Random*|MarsagliaPolarGaussian|Xoroshiro128PlusPlus	*	a random source: whoever has it says who may use it
-safe	net/minecraft/world/level/levelgen/*|net/minecraft/world/level/biome/*	*	generation of chunks has run on several threads since long: what is changed belongs to one chunk or task, the rest is finished before others see it
 safe	WorldGenRegion|ChunkGenerationTask|ChunkTaskDispatcher|ThrottlingChunkTaskDispatcher|ChunkTaskPriorityQueue|DistanceManager|DistanceManager$*|TickingTracker|Ticket|TicketType	*	generation, or replaced by the chunk system. Tickets are changed under the lock of their region
 safe	io/papermc/paper/antixray/*	*	belongs to one chunk packet
 safe	PersistentEntitySectionManager*|TransientEntitySectionManager*|EntitySection|EntitySectionStorage	*	not used, EntityLookup has replaced it
@@ -161,7 +242,8 @@ area	weft/net/ChunkAudience|weft/net/ChunkAudience$*	*	of one chunk: whoever run
 area	weft/net/ClientTicks	*	of one player: whoever runs his area, and the server thread between ticks. What the network thread counts is atomic
 safe	weft/net/LoopQueue	*	a queue for many writers and one reader; consumer is for a test, waited belongs to the event loop, single is only ever set to true
 safe	weft/net/MainWaker	state	read and written with fences, first announced and then looked again
-main	weft/net/MainWaker	handledMoves	between ticks
+main	weft/net/MainWaker	handledMoves|watch	between ticks
+main	weft/world/Warmup	*	between ticks, only with weft.awake
 locked	weft/net/NetLoops	*	replaced under the lock of the class, volatile
 main	weft/net/News	*	between ticks, when packets of players are handled
 safe	weft/net/PacketPromise	*	of one packet, on its event loop
@@ -353,3 +435,14 @@ safe	weft/skript/code/*Arithmetics|weft/skript/code/*Comparators|weft/skript/cod
 # ---- texts, items and copies of blocks without JSON, NBT and streams: weft.text. Every area thread and plugin code may call these; they remember only styles, which never change
 safe	weft/text/BungeeText|weft/text/LegacyText	STYLES	styles have only final fields; two who fill the same place at the same time make equal ones
 turn	weft/text/LegacyText$Writer	*	of one call
+
+# ---- the way of a chunk to its file: weft.save.SaveFlow
+safe	weft/save/Unchanged	diskFailed	volatile, goes from false to true once and stays
+tool	weft/save/Unchanged	FILES	only with -Dweft.verify, a map for several threads
+main	weft/save/SaveFlow	nanosPerChunk|lastBytes|lastMove	only the unloads of the server thread ask and tell
+turn	weft/save/SaveFlow$Load	before	set under the lock of the table with the tasks of the file, read by the one who ends the task, after he took it out of the table
+turn	weft/save/SaveFlow$Load	packer|pack	of the thread that makes the NBT. Others compare packer with themselves and never find themselves
+turn	weft/save/SaveFlow$Pack	*	filled by who schedules the save, handed over by the queue of the executor, emptied by the one thread that runs it
+turn	weft/world/LentSection	*	filled by the thread that ticks the chunk, then given to the one that saves it through the queue of the executor
+area	weft/world/SectionMasks	*	as PalettedContainer$Data, which has it: written under the monitor of the container. until is volatile, written last and read first
+locked	weft/world/OneValue	shared	replaced as a whole under the lock of the class, never written into; volatile

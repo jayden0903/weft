@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/level/chunk/LightChunkGetter.java
++++ b/net/minecraft/world/level/chunk/LightChunkGetter.java
+@@ -12,5 +_,14 @@
+     default void onLightUpdate(LightLayer layer, SectionPos pos) {
+     }
+ 
++    // Weft start - light of new chunks
++    /** The same for several sections of a chunk, one bit each from the lowest one that has light. */
++    default void weft$onLightUpdates(LightLayer layer, int chunkX, int chunkZ, int lowest, long sections) {
++        for (long left = sections; left != 0L; left &= left - 1L) {
++            this.onLightUpdate(layer, SectionPos.of(chunkX, lowest + Long.numberOfTrailingZeros(left), chunkZ));
++        }
++    }
++    // Weft end - light of new chunks
++
+     BlockGetter getLevel();
+ }

@@ -30,6 +30,15 @@
          }
  
          this.addChangedStatuses(changedFullStatus);
+@@ -234,7 +_,7 @@
+         final long currentTick = this.currentTick;
+         final long maxSaveTime = currentTick - Math.max(1L, PlatformHooks.get().configAutoSaveInterval(this.world));
+         final int maxToSave = PlatformHooks.get().configMaxAutoSavePerTick(this.world);
+-        for (int autoSaved = 0; autoSaved < maxToSave && !this.autoSaveQueue.isEmpty();) {
++        for (int autoSaved = 0; autoSaved < maxToSave && !this.autoSaveQueue.isEmpty() && !weft.save.SaveFlow.full();) { // Weft - save flow
+             final NewChunkHolder holder = this.autoSaveQueue.first();
+ 
+             if (holder.lastAutoSave > maxSaveTime) {
 @@ -244,7 +_,7 @@
              this.autoSaveQueue.remove(holder);
  
@@ -328,6 +337,21 @@
              this.taskScheduler.scheduleChunkTask(() -> {
                  final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = ChunkHolderManager.this.pendingFullLoadUpdate;
                  for (int i = 0, len = changedFullStatus.size(); i < len; ++i) {
+@@ -1088,7 +_,13 @@
+         // We do need to process updates here so that any addTicket that is synchronised before this call does not go missed.
+         this.processTicketUpdates();
+ 
+-        final int toUnloadCount = Math.max(50, (int)(unloadCountTentative * 0.05));
++        // Weft start - save flow
++        final int toUnloadCount = weft.save.SaveFlow.unloads(Math.max(50, (int)(unloadCountTentative * 0.05)));
++        if (toUnloadCount == 0) {
++            return;
++        }
++        final long weft$start = System.nanoTime();
++        // Weft end - save flow
+         int processedCount = 0;
+ 
+         for (final ChunkUnloadQueue.SectionToUnload sectionRef : unloadSectionsForRegion) {
 @@ -1099,9 +_,9 @@
              final int sectionLowerZ = sectionRef.sectionZ() << sectionShift;
  
@@ -365,7 +389,7 @@
                  try {
                      for (int i = 0, len = stage3.size(); i < len; ++i) {
                          final NewChunkHolder holder = stage3.get(i);
-@@ -1194,10 +_,10 @@
+@@ -1194,18 +_,19 @@
                          }
                      }
                  } finally {
@@ -378,6 +402,16 @@
              }
  
              processedCount += stage1.size();
+ 
+-            if (processedCount >= toUnloadCount) {
++            if (processedCount >= toUnloadCount || weft.save.SaveFlow.full()) { // Weft - save flow
+                 break;
+             }
+         }
++        weft.save.SaveFlow.unloaded(processedCount, System.nanoTime() - weft$start); // Weft - save flow
+     }
+ 
+     public enum TicketOperationType {
 @@ -1319,10 +_,24 @@
          BLOCK_TICKET_UPDATES.set(before);
      }

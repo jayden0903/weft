@@ -1,0 +1,28 @@
+--- a/net/minecraft/world/level/chunk/ImposterProtoChunk.java
++++ b/net/minecraft/world/level/chunk/ImposterProtoChunk.java
+@@ -38,6 +_,11 @@
+         super(
+             wrapped.getPos(),
+             UpgradeData.EMPTY,
++            // Weft start - sections of the imposter
++            wrapped.getSections(),
++            new net.minecraft.world.ticks.ProtoChunkTicks<>(),
++            new net.minecraft.world.ticks.ProtoChunkTicks<>(),
++            // Weft end - sections of the imposter
+             wrapped.levelHeightAccessor,
+             wrapped.getLevel().registryAccess().lookupOrThrow(Registries.BIOME),
+             wrapped.getBlendingData()
+@@ -45,6 +_,13 @@
+         this.wrapped = wrapped;
+         this.allowWrites = allowWrites;
+     }
++
++    // Weft start - sections of the imposter
++    @Override
++    public void setBiome(final int x, final int y, final int z, final Holder<Biome> biome) {
++        // it always wrote into the sections of its own, which nobody read
++    }
++    // Weft end - sections of the imposter
+ 
+     // Paper start - rewrite chunk system
+     @Override

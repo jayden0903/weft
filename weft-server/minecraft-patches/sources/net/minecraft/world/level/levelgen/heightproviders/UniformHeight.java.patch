@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/level/levelgen/heightproviders/UniformHeight.java
++++ b/net/minecraft/world/level/levelgen/heightproviders/UniformHeight.java
+@@ -38,7 +_,13 @@
+         int i = this.minInclusive.resolveY(context);
+         int i1 = this.maxInclusive.resolveY(context);
+         if (i > i1) {
+-            if (this.warnedFor.add((long)i << 32 | i1)) {
++            // Weft start - one object for all generation threads
++            final boolean first;
++            synchronized (this.warnedFor) {
++                first = this.warnedFor.add((long)i << 32 | i1);
++            }
++            if (first) {
++                // Weft end - one object for all generation threads
+                 LOGGER.warn("Empty height range: {}", this);
+             }
+ 

@@ -460,17 +460,43 @@
          }
      }
  
-@@ -681,8 +_,9 @@
+@@ -681,11 +_,32 @@
      public void onLightUpdate(LightLayer type, SectionPos pos) {
          this.mainThreadProcessor.execute(() -> {
              ChunkHolder visibleChunkIfPresent = this.getVisibleChunkIfPresent(pos.chunk().toLong());
 +            weft.lane.Lane.reach(this.level, pos.x(), pos.z()); // Weft - areas
              if (visibleChunkIfPresent != null && visibleChunkIfPresent.sectionLightChanged(type, pos.y())) {
 -                this.chunkHoldersToBroadcast.add(visibleChunkIfPresent);
+-            }
+-        });
+-    }
 +                this.weft$changedChunks(pos.x(), pos.z()).add(visibleChunkIfPresent); // Weft - areas
-             }
-         });
-     }
++            }
++        });
++    }
++
++    // Weft start - light of new chunks
++    @Override
++    public void weft$onLightUpdates(LightLayer type, int chunkX, int chunkZ, int lowest, long sections) {
++        this.mainThreadProcessor.execute(() -> {
++            ChunkHolder holder = this.getVisibleChunkIfPresent(ChunkPos.asLong(chunkX, chunkZ));
++            weft.lane.Lane.reach(this.level, chunkX, chunkZ); // Weft - areas
++            if (holder == null) {
++                return;
++            }
++            boolean changed = false;
++            for (long left = sections; left != 0L; left &= left - 1L) {
++                changed |= holder.sectionLightChanged(type, lowest + Long.numberOfTrailingZeros(left));
++            }
++            if (changed) {
++                this.weft$changedChunks(chunkX, chunkZ).add(holder); // Weft - areas
++            }
++        });
++    }
++    // Weft end - light of new chunks
+ 
+     public <T> void addRegionTicket(TicketType<T> type, ChunkPos pos, int distance, T value) {
+         this.distanceManager.addRegionTicket(type, pos, distance, value);
 @@ -789,7 +_,14 @@
  
          @Override

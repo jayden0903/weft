@@ -1189,7 +1189,7 @@
 +        if (idOf(states, from) < 0) {
 +            return false;
 +        }
-+        final int toId = states.data.palette().idFor(to); // can replace the data
++        final int toId = states.weft$idFor(to); // can replace the data
 +        final int fromId = idOf(states, from);
 +        final BitStorage storage = states.data.storage();
 +        if (storage.getBits() == 4) {

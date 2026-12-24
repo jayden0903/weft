@@ -1,0 +1,33 @@
+--- a/net/minecraft/world/level/levelgen/structure/structures/EndCityPieces.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/EndCityPieces.java
+@@ -155,11 +_,11 @@
+         }
+     };
+     static final EndCityPieces.SectionGenerator TOWER_BRIDGE_GENERATOR = new EndCityPieces.SectionGenerator() {
+-        public boolean shipCreated;
++        private final ThreadLocal<Boolean> weft$shipCreated = new ThreadLocal<>(); // Weft - a city is built on one thread, but several at the same time
+ 
+         @Override
+         public void init() {
+-            this.shipCreated = false;
++            this.weft$shipCreated.set(Boolean.FALSE); // Weft - a city is built on one thread
+         }
+ 
+         @Override
+@@ -202,14 +_,14 @@
+                 }
+             }
+ 
+-            if (!this.shipCreated && random.nextInt(10 - counter) == 0) {
++            if (this.weft$shipCreated.get() != Boolean.TRUE && random.nextInt(10 - counter) == 0) {
+                 EndCityPieces.addHelper(
+                     pieces,
+                     EndCityPieces.addPiece(
+                         structureTemplateManager, endCityPiece, new BlockPos(-8 + random.nextInt(8), i1, -70 + random.nextInt(10)), "ship", rotation, true
+                     )
+                 );
+-                this.shipCreated = true;
++                this.weft$shipCreated.set(Boolean.TRUE); // Weft - a city is built on one thread
+             } else if (!EndCityPieces.recursiveChildren(
+                 structureTemplateManager, EndCityPieces.HOUSE_TOWER_GENERATOR, counter + 1, endCityPiece, new BlockPos(-3, i1 + 1, -11), pieces, random
+             )) {

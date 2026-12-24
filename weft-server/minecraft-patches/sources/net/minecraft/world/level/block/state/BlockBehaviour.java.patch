@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/state/BlockBehaviour.java
 +++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
-@@ -454,6 +_,54 @@
+@@ -454,6 +_,56 @@
          private VoxelShape[] occlusionShapesByFace;
          private boolean propagatesSkylightDown;
          private int lightBlock;
@@ -17,6 +17,7 @@
 +        // Weft end - block state flags
 +        @Nullable public weft.ai.StateFacts weft$facts; // Weft - block state facts - read it with StateFacts.of
 +        public int weft$growth = -1; // Weft - live ticks - what this state means for ticking blocks around it, only for LiveTicks
++        public int weft$light; // Weft - light of new chunks - what light does here, 0 not asked yet, only for LightRows
 +        public int weft$surroundings = -1; // Weft - surroundings - the kind of this state, only for the class of that name
 +        // Weft start - spawn walk
 +        private byte weft$floor; // 0 not asked yet, 1 for no entity type, 2 maybe for some
@@ -46,10 +47,11 @@
 +        private byte weft$poi; // 0 not asked yet, 1 no, 2 yes; the types are registered before there is a world
 +
 +        public final boolean weft$hasPoi() {
-+            if (this.weft$poi == 0) {
-+                this.weft$poi = (byte)(net.minecraft.world.entity.ai.village.poi.PoiTypes.hasPoi(this.asState()) ? 2 : 1);
++            byte poi = this.weft$poi; // read once: several generation threads ask
++            if (poi == 0) {
++                this.weft$poi = poi = (byte)(net.minecraft.world.entity.ai.village.poi.PoiTypes.hasPoi(this.asState()) ? 2 : 1);
 +            }
-+            return this.weft$poi == 2;
++            return poi == 2;
 +        }
 +        // Weft end - points of interest
  
@@ -73,7 +75,7 @@
          }
          // Paper end - Perf: impl cached craft block data, lazy load to fix issue with loading at the wrong time
  
-@@ -638,6 +_,18 @@
+@@ -638,6 +_,19 @@
                  }
              }
              // Paper end - optimise collisions
@@ -88,6 +90,7 @@
 +            // Weft end - block state flags
 +            this.weft$floor = 0; // Weft - spawn walk
 +            this.weft$faces = 0; // Weft - faces of veins and lichen
++            this.weft$light = 0; // Weft - light of new chunks
 +            weft.ai.StateFacts.stateChanged(); // Weft - block state facts - last, whoever sees the new generation sees the new state
          }
  

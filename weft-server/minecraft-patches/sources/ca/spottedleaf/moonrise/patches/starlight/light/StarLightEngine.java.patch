@@ -1,10 +1,127 @@
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
-@@ -447,6 +_,69 @@
+@@ -271,6 +_,16 @@
+     }
+ 
+     protected final void destroyCaches() {
++        // Weft start - light of new chunks
++        if (this.weft$lowered) {
++            this.weft$lowered = false;
++            for (final SWMRNibbleArray nibble : this.nibbleCache) {
++                if (nibble != null) {
++                    nibble.weft$trust = SWMRNibbleArray.WEFT_UNKNOWN;
++                }
++            }
++        }
++        // Weft end - light of new chunks
+         Arrays.fill(this.sectionCache, null);
+         Arrays.fill(this.nibbleCache, null);
+         Arrays.fill(this.chunkCache, null);
+@@ -427,6 +_,11 @@
+                 this.propagateBlockChanges(lightAccess, chunk, positions);
+             }
+             this.updateVisible(lightAccess);
++        // Weft start - light of new chunks - half of the change is missing, new chunks beside it have to look at every block
++        } catch (final Throwable failed) {
++            this.weft$lowered = true;
++            throw failed;
++        // Weft end - light of new chunks
+         } finally {
+             this.destroyCaches();
+         }
+@@ -447,6 +_,157 @@
      protected final int[] chunkCheckDelayedUpdatesCenter = new int[16 * 16];
      protected final int[] chunkCheckDelayedUpdatesNeighbour = new int[16 * 16];
  
 +    // Weft start - light of new chunks
++    /** Set while a new chunk gets its light by rows of blocks, see there. */
++    @org.jetbrains.annotations.Nullable
++    public weft.worldgen.NewChunkLight weft$rows;
++
++    /** The light may be wrong since this engine has started with this chunk: a block is too dark, or the work was broken off. */
++    private boolean weft$lowered;
++
++    public final int weft$lowest() {
++        return this.minLightSection;
++    }
++
++    public final SWMRNibbleArray[] weft$nibbles() {
++        return this.nibbleCache;
++    }
++
++    /** In {@link #weft$nibbles()}. The next section is 25 further on. */
++    public final int weft$index(final int chunkX, final int chunkY, final int chunkZ) {
++        return chunkX + 5 * chunkZ + (5 * 5) * chunkY + this.chunkSectionIndexOffset;
++    }
++
++    public final boolean weft$isKnown(final int chunkX, final int chunkZ) {
++        return this.getChunkInCache(chunkX, chunkZ) != null;
++    }
++
++    public final LevelChunkSection weft$section(final int chunkX, final int chunkY, final int chunkZ) {
++        return this.getChunkSection(chunkX, chunkY, chunkZ);
++    }
++
++    public final BlockState weft$state(final int worldX, final int worldY, final int worldZ) {
++        return this.getBlockState(worldX, worldY, worldZ);
++    }
++
++    /** The chunks around this one that it has shared light with, see {@link SWMRNibbleArray#weft$met}. */
++    public final int weft$met(final int chunkX, final int chunkZ) {
++        final SWMRNibbleArray[] nibbles = this.getNibblesOnChunk(this.getChunkInCache(chunkX, chunkZ));
++        return nibbles == null ? 0 : nibbles[0].weft$met;
++    }
++
++    /** From now on there may be light of this chunk in the ones around it, and the other way round. */
++    private void weft$meet(final int chunkX, final int chunkZ) {
++        final SWMRNibbleArray[] own = this.getNibblesOnChunk(this.getChunkInCache(chunkX, chunkZ));
++        for (int k = 0; own != null && k < 9; ++k) {
++            final ChunkAccess other = k == 4 ? null : this.getChunkInCache(chunkX + k % 3 - 1, chunkZ + k / 3 - 1);
++            final SWMRNibbleArray[] theirs = other == null ? null : this.getNibblesOnChunk(other);
++            if (theirs != null) {
++                own[0].weft$met |= 1 << k;
++                theirs[0].weft$met |= 1 << 8 - k;
++            }
++        }
++    }
++
++    /** Light of a block spreads in one direction. */
++    public final void weft$goOut(final int worldX, final int worldY, final int worldZ, final int level, final int direction) {
++        this.appendToIncreaseQueue(
++            ((worldX + (worldZ << 6) + (worldY << (6 + 6)) + this.coordinateOffset) & ((1L << (6 + 6 + 16)) - 1))
++                | ((long)level << (6 + 6 + 16)) | (1L << direction << (6 + 6 + 16 + 4)) | FLAG_HAS_SIDED_TRANSPARENT_BLOCKS
++        );
++    }
++
++    public final void weft$increase(final LightChunkGetter lightAccess) {
++        if (this.increaseQueueInitialLength != 0) {
++            this.performLightIncrease(lightAccess);
++        }
++    }
++
++    public final void weft$decrease(final LightChunkGetter lightAccess) {
++        this.performLightDecrease(lightAccess);
++    }
++
++    public final void weft$checkEdge(final LightChunkGetter lightAccess, final ChunkAccess chunk, final int chunkY) {
++        this.checkChunkEdge(lightAccess, chunk, chunk.getPos().x, chunkY, chunk.getPos().z);
++    }
++
++    /** Whether a block has another level than Starlight thinks that its neighbours give it. */
++    public final boolean weft$isWrong(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ) {
++        final int level = this.getLightLevel(worldX, worldY, worldZ);
++        return this.calculateLightValue(lightAccess, worldX, worldY, worldZ, level) != level;
++    }
++
++    /** Puts that right with the next {@link #weft$decrease}. */
++    public final boolean weft$check(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ) {
++        if (!this.weft$isWrong(lightAccess, worldX, worldY, worldZ)) {
++            return false;
++        }
++        this.checkBlock(lightAccess, worldX, worldY, worldZ);
++        return true;
++    }
++
 +    @org.jetbrains.annotations.Nullable
 +    private byte[] weft$levels(final int chunkX, final int chunkY, final int chunkZ) {
 +        final SWMRNibbleArray nibble = this.getNibbleFromCache(chunkX, chunkY, chunkZ);
@@ -51,7 +168,7 @@
 +            return rows;
 +        }
 +        final LevelChunkSection section = this.getChunkSection(otherX, chunkY, otherZ);
-+        if (section == null || section.hasOnlyAir() || !section.maybeHas(PlatformHooks.get().maybeHasLightEmission())) {
++        if (section == null || section.hasOnlyAir() || !weft.worldgen.NewLight.mayShine(section)) {
 +            return rows;
 +        }
 +        for (int left = rows; left != 0; left &= left - 1) {
@@ -109,3 +226,51 @@
                  for (int i = 0, currX = startX, currZ = startZ; i < 16; ++i, currX += incX, currZ += incZ) {
                      final int neighbourX = currX + neighbourOffX;
                      final int neighbourZ = currZ + neighbourOffZ;
+@@ -858,6 +_,7 @@
+                 return;
+             }
+             this.checkChunkEdges(lightAccess, chunk, this.minLightSection, this.maxLightSection);
++            this.weft$meet(chunkX, chunkZ); // Weft - light of new chunks
+             this.updateVisible(lightAccess);
+         } finally {
+             this.destroyCaches();
+@@ -904,7 +_,27 @@
+                 this.setEmptinessMap(chunk, ret);
+             }
+             this.lightChunk(lightAccess, chunk, true);
++            // Weft start - light of new chunks
++            if (this.weft$rows != null && this.weft$rows.isUndone()) {
++                for (final SWMRNibbleArray nibble : this.nibbleCache) {
++                    if (nibble != null) {
++                        nibble.weft$discard();
++                    }
++                }
++                this.destroyCaches();
++                this.weft$rows = null;
++                this.light(lightAccess, chunk, emptySections);
++                return;
++            }
++            for (final SWMRNibbleArray nibble : nibbles) {
++                nibble.weft$trust = SWMRNibbleArray.WEFT_SETTLED;
++            }
+             this.setNibbles(chunk, nibbles);
++            this.weft$meet(chunkX, chunkZ);
++            if (this.weft$rows != null) {
++                this.weft$rows.publish(this, lightAccess, chunk, this.skylightPropagator ? LightLayer.SKY : LightLayer.BLOCK);
++            } else
++            // Weft end - light of new chunks
+             this.updateVisible(lightAccess);
+         } finally {
+             this.destroyCaches();
+@@ -1126,6 +_,11 @@
+                 }
+             } else if ((queueValue & FLAG_WRITE_LEVEL) != 0L) {
+                 // these are used to restore block sources after a propagation decrease
++                // Weft start - light of new chunks - a brighter light may have been here before this source, and is not asked again
++                if (this.getLightLevel(posX, posY, posZ) > propagatedLightLevel) {
++                    this.weft$lowered = true;
++                }
++                // Weft end - light of new chunks
+                 this.setLightLevel(posX, posY, posZ, propagatedLightLevel);
+             }
+ 

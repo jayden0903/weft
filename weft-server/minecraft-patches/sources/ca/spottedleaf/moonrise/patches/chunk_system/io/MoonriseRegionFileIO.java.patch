@@ -1,0 +1,116 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+@@ -425,7 +_,7 @@
+             world, chunkX, chunkZ,
+             (final BiConsumer<CompoundTag, Throwable> consumer) -> {
+                 consumer.accept(data, null);
+-            }, null, type, priority
++            }, null, type, priority, weft.save.SaveFlow.load(data) // Weft - save flow
+         );
+     }
+ 
+@@ -457,8 +_,15 @@
+      */
+     public static void scheduleSave(final ServerLevel world, final int chunkX, final int chunkZ, final CallbackCompletable<CompoundTag> completable,
+                                     final PrioritisedExecutor.PrioritisedTask writeTask, final RegionFileType type, final Priority priority) {
+-        scheduleSave(world, chunkX, chunkZ, completable::addWaiter, writeTask, type, priority);
+-    }
++        scheduleSave(world, chunkX, chunkZ, completable::addWaiter, writeTask, type, priority, weft.save.SaveFlow.load((CompoundTag)null)); // Weft - save flow
++    }
++
++    // Weft start - save flow
++    public static void weft$scheduleSave(final ServerLevel world, final int chunkX, final int chunkZ, final CallbackCompletable<CompoundTag> completable,
++                                         final PrioritisedExecutor.PrioritisedTask writeTask, final RegionFileType type, final Priority priority, final weft.save.SaveFlow.Load load) {
++        scheduleSave(world, chunkX, chunkZ, completable::addWaiter, writeTask, type, priority, load);
++    }
++    // Weft end - save flow
+ 
+     /**
+      * Schedules the chunk data to be written asynchronously.
+@@ -488,15 +_,15 @@
+      */
+     public static void scheduleSave(final ServerLevel world, final int chunkX, final int chunkZ, final Completable<CompoundTag> completable,
+                                     final PrioritisedExecutor.PrioritisedTask writeTask, final RegionFileType type, final Priority priority) {
+-        scheduleSave(world, chunkX, chunkZ, completable::whenComplete, writeTask, type, priority);
++        scheduleSave(world, chunkX, chunkZ, completable::whenComplete, writeTask, type, priority, weft.save.SaveFlow.load((CompoundTag)null)); // Weft - save flow
+     }
+ 
+     private static void scheduleSave(final ServerLevel world, final int chunkX, final int chunkZ, final Consumer<BiConsumer<CompoundTag, Throwable>> scheduler,
+-                                     final PrioritisedExecutor.PrioritisedTask writeTask, final RegionFileType type, final Priority priority) {
++                                     final PrioritisedExecutor.PrioritisedTask writeTask, final RegionFileType type, final Priority priority, final weft.save.SaveFlow.Load load) { // Weft - save flow
+         final RegionDataController taskController = getControllerFor(world, type);
+ 
+         final boolean[] created = new boolean[1];
+-        final ChunkIOTask.InProgressWrite write = new ChunkIOTask.InProgressWrite(writeTask);
++        final ChunkIOTask.InProgressWrite write = new ChunkIOTask.InProgressWrite(writeTask, load); // Weft - save flow
+         final ChunkIOTask task = taskController.chunkTasks.compute(CoordinateUtils.getChunkKey(chunkX, chunkZ),
+             (final long keyInMap, final ChunkIOTask taskRunning) -> {
+                 if (taskRunning == null || taskRunning.failedWrite) {
+@@ -1018,7 +_,10 @@
+             }
+         }
+ 
++        private weft.save.SaveFlow.Load weft$load; // Weft - save flow - of the last write, it knows the ones before
++
+         private void pushPendingWrite(final InProgressWrite write) {
++            this.weft$load = write.weft$load.after(this.weft$load); // Weft - save flow
+             this.inProgressWrite = write;
+             synchronized (this) {
+                 this.allPendingWrites.add(write);
+@@ -1170,7 +_,8 @@
+                 this.currentTask = task;
+             }
+ 
+-            inProgressWrite.addToWaiters(this, (final CompoundTag data, final Throwable throwable) -> {
++            inProgressWrite.addToWaiters(this, (weft.save.PackInts.OnlyWaits)(final CompoundTag data, final Throwable throwable) -> { // Weft - less garbage from saving
++                if (!inProgressWrite.weft$load.packsNow(task)) // Weft - save flow
+                 task.queue();
+             });
+         }
+@@ -1215,6 +_,7 @@
+                 writeData = this.regionDataController.startWrite(this.chunkX, this.chunkZ, write);
+             } catch (final Throwable thr) {
+                 failedWrite = thr instanceof IOException;
++                weft.save.Unchanged.writeFailed(); // Weft - unchanged chunks
+                 LOGGER.error("Failed to write chunk data for task: " + this.toString(), thr);
+             }
+ 
+@@ -1268,6 +_,7 @@
+                 // Paper end - flush regionfiles on save
+             } catch (final Throwable thr) {
+                 failedWrite = thr instanceof IOException;
++                weft.save.Unchanged.writeFailed(); // Weft - unchanged chunks
+                 LOGGER.error("Failed to write chunk data for task: " + this.toString(), thr);
+             }
+ 
+@@ -1359,7 +_,12 @@
+ 
+             private final PrioritisedExecutor.PrioritisedTask writeTask;
+ 
+-            public InProgressWrite(final PrioritisedExecutor.PrioritisedTask writeTask) {
++            // Weft start - save flow
++            private final weft.save.SaveFlow.Load weft$load;
++
++            public InProgressWrite(final PrioritisedExecutor.PrioritisedTask writeTask, final weft.save.SaveFlow.Load load) {
++                this.weft$load = load;
++                // Weft end - save flow
+                 this.writeTask = writeTask;
+             }
+ 
+@@ -1385,7 +_,7 @@
+ 
+             private void syncAccept(final ChunkIOTask task, final BiConsumer<CompoundTag, Throwable> consumer, final CompoundTag value, final Throwable throwable) {
+                 try {
+-                    consumer.accept(value == null ? null : value.copy(), throwable);
++                    consumer.accept(value == null || consumer instanceof weft.save.PackInts.OnlyWaits ? null : value.copy(), throwable); // Weft - less garbage from saving
+                 } catch (final Throwable thr) {
+                     LOGGER.error("Callback " + ConcurrentUtil.genericToString(consumer) + " failed to handle chunk data (write) for task " + task.toString(), thr);
+                 }
+@@ -1431,6 +_,7 @@
+         }
+ 
+         final void endTask(final ChunkIOTask task) {
++            weft.save.SaveFlow.Load.gone(task.weft$load); // Weft - save flow
+             this.inProgressTasks.getAndDecrement();
+         }
+ 

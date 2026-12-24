@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/chunk/LevelChunkSection.java
 +++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
-@@ -47,6 +_,65 @@
+@@ -47,6 +_,98 @@
          return this.tickingBlocks;
      }
      // Paper end - block counting
@@ -49,7 +49,7 @@
 +        return live == null || !weft.world.LiveTicks.SWITCH.on() ? this.tickingBlocks.getRaw(index) : live[index];
 +    }
 +    // Weft end - live ticks
-+    long weft$watched; // Weft - tick table - the solid cells that weft$randomTickOwner has counted, see LevelChunk.weft$watchSolid
++    boolean weft$watched; // Weft - tick table - weft$randomTickOwner has counted solid cells here, see LevelChunk.weft$watchSolid
 +    // Weft start - spawn reach
 +    /** Holds all biomes of the section and maybe some that are gone. Null if a plugin passed its own subclass of PalettedContainer. */
 +    @javax.annotation.Nullable
@@ -63,6 +63,39 @@
 +        return this.nonEmptyBlockCount;
 +    }
 +    // Weft end - share chunk data between players
++
++    // Weft start - unchanged chunks
++    /** See {@link weft.save.Unchanged}. */
++    public final void weft$markAsRead() {
++        this.states.weft$markAsRead();
++        this.biomes.weft$markAsRead();
++    }
++
++    public final boolean weft$isAsRead() {
++        return this.states.weft$isAsRead() && this.biomes.weft$isAsRead();
++    }
++    // Weft end - unchanged chunks
++
++    // Weft start - lent sections
++    /** By the thread that ticks the chunk. */
++    public final weft.world.LentSection weft$lend() {
++        if (!this.weft$plain || this.biomes.getClass() != PalettedContainer.class) {
++            return new weft.world.LentSection(this.copy(), null, null, 0L);
++        }
++        final long counts = this.nonEmptyBlockCount & 0xFFFFL | (this.tickingBlockCount & 0xFFFFL) << 16 | (this.tickingFluidCount & 0xFFFFL) << 32;
++        return new weft.world.LentSection(this, this.states.weft$lend(), this.biomes.weft$lend(), counts);
++    }
++
++    /** What {@link #copy} would have returned when {@code from} lent its data. For any thread. */
++    public LevelChunkSection(final LevelChunkSection from, final PalettedContainer.Data<BlockState> states, final PalettedContainer.Data<Holder<Biome>> biomes, final long counts) {
++        this.nonEmptyBlockCount = (short)counts;
++        this.tickingBlockCount = (short)(counts >>> 16);
++        this.tickingFluidCount = (short)(counts >>> 32);
++        this.states = new PalettedContainer<>(from.states, states);
++        this.biomes = new PalettedContainer<>(from.biomes, biomes);
++        this.weft$plain = true;
++    }
++    // Weft end - lent sections
  
      private LevelChunkSection(LevelChunkSection section) {
          this.nonEmptyBlockCount = section.nonEmptyBlockCount;
@@ -93,8 +126,8 @@
          }
  
 +        // Weft start - tick table
-+        if (this.weft$watched != 0L && !newState.weft$alwaysConductor && (this.weft$watched & weft.world.CellMasks.bit(x, y, z)) != 0L) {
-+            this.weft$watched = 0L;
++        if (this.weft$watched && !newState.weft$alwaysConductor && this.weft$randomTickOwner.weft$isSolid(this, weft.world.CellMasks.bit(x, y, z))) {
++            this.weft$watched = false;
 +            this.weft$randomTickOwner.weft$startsChanged();
 +        }
 +        // Weft end - tick table
@@ -155,7 +188,7 @@
 +    // Weft start - rows of ore
 +    /** Whether nothing here has to know that one block takes the place of the other, so that it may be written into {@link #states} directly. */
 +    public final boolean weft$countsAlike(final BlockState before, final BlockState after) {
-+        return this.weft$plain && !this.isClient && this.weft$randomTickOwner == null && this.weft$watched == 0L && !this.states.weft$isWatched() && !before.isAir() && !after.isAir()
++        return this.weft$plain && !this.isClient && this.weft$randomTickOwner == null && !this.weft$watched && !this.states.weft$isWatched() && !before.isAir() && !after.isAir()
 +            && !before.isRandomlyTicking() && !after.isRandomlyTicking() && !before.getFluidState().isRandomlyTicking() && !after.getFluidState().isRandomlyTicking()
 +            && ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(before) == ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(after);
 +    }

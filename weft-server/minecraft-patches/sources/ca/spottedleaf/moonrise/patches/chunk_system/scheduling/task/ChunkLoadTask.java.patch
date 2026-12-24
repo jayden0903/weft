@@ -35,3 +35,29 @@
          }
  
          /*
+@@ -339,6 +_,8 @@
+             }
+ 
+             try {
++                final CompoundTag weft$file = weft.save.Unchanged.forVerify(data); // Weft - unchanged chunks
++                final boolean weft$sameVersion = weft.save.Unchanged.isOfThisVersion(data); // Weft - unchanged chunks
+                 // run converters
+                 final CompoundTag converted = this.world.getChunkSource().chunkMap.upgradeChunkTag(data, new ChunkPos(this.chunkX, this.chunkZ)); // Paper
+ 
+@@ -356,6 +_,7 @@
+                     this.world, this.world.getPoiManager(), this.world.getChunkSource().chunkMap.storageInfo(),
+                     new ChunkPos(this.chunkX, this.chunkZ)
+                 );
++                if (weft$sameVersion && chunk != null) weft.save.Unchanged.loaded(chunk, chunkData, weft$file); // Weft - unchanged chunks
+ 
+                 return new TaskResult<>(new ReadChunk(chunk, chunkData), null);
+             } catch (final Throwable thr2) {
+@@ -475,7 +_,7 @@
+ 
+             if (data == null || data.isEmpty()) {
+                 // nothing to do
+-                return new TaskResult<>(null, null);
++                return new TaskResult<>(data == null ? weft.save.NoEntities.look(this.world, this.chunkX, this.chunkZ) : null, null); // Weft - no entity delete
+             }
+ 
+             try {

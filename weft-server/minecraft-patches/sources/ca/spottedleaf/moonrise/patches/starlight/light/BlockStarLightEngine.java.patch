@@ -1,6 +1,6 @@
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
-@@ -235,6 +_,48 @@
+@@ -235,14 +_,59 @@
          return sources;
      }
  
@@ -48,8 +48,9 @@
 +
      @Override
      public void lightChunk(final LightChunkGetter lightAccess, final ChunkAccess chunk, final boolean needsEdgeChecks) {
++        if (this.weft$rows != null && this.weft$rows.block(this, lightAccess, chunk)) return; // Weft - light of new chunks
          // setup sources
-@@ -242,7 +_,9 @@
+         final BlockGetter world = lightAccess.getLevel();
          final PlatformHooks platformHooks = PlatformHooks.get();
  
          final int emittedMask = this.emittedLightMask;

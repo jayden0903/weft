@@ -18,7 +18,7 @@
          }
  
          if (!transientChunk) {
-@@ -151,7 +_,7 @@
+@@ -151,13 +_,14 @@
          final List<GenericDataLoadTaskCallback> completeWaiters;
          ChunkLoadTask.EntityDataLoadTask entityDataLoadTask = null;
          boolean scheduleEntityTask = false;
@@ -27,6 +27,14 @@
          try {
              final List<GenericDataLoadTaskCallback> waiters = this.entityDataLoadTaskWaiters;
              this.entityDataLoadTask = null;
+             if (result != null) {
+                 this.entityDataLoadTaskWaiters = null;
+-                this.pendingEntityChunk = result.left() == null ? EMPTY_ENTITY_CHUNK : result.left();
++                this.weft$noEntitiesInFile = weft.save.NoEntities.is(result.left()); // Weft - no entity delete
++                this.pendingEntityChunk = result.left() == null || this.weft$noEntitiesInFile ? EMPTY_ENTITY_CHUNK : result.left(); // Weft - no entity delete
+                 if (result.right() != null) {
+                     LOGGER.error("Unhandled entity data load exception, data data will be lost: ", result.right());
+                 }
 @@ -187,7 +_,7 @@
                  }
              }
@@ -100,7 +108,13 @@
              }
          }
      }
-@@ -878,13 +_,13 @@
+@@ -873,18 +_,18 @@
+ 
+     // data is null if failed or does not need to be saved
+     void completeAsyncUnloadDataSave(final MoonriseRegionFileIO.RegionFileType type, final CompoundTag data) {
+-        if (data != null) {
++        if (data != null && !weft.save.SaveFlow.once()) { // Weft - save flow - saveChunk has done that
+             MoonriseRegionFileIO.scheduleSave(this.world, this.chunkX, this.chunkZ, data, type);
          }
  
          this.getUnloadTask(type).completable().complete(data);
@@ -257,7 +271,7 @@
 +        final PoiChunk poi = this.getPoiChunk();
 +        final ChunkEntitySlices entities = this.getEntityChunk();
 +        final boolean hasEntities = entities != null && !entities.isTransient() && (!this.lastEntitySaveNull || entities.weft$size() != 0);
-+        return (chunk.isUnsaved() || poi != null && poi.isDirty() || hasEntities) && weft.area.AreaRun.saveLater(chunk.weft$area, () -> {
++        return (!weft.save.Unchanged.isSaved(chunk) || poi != null && poi.isDirty() || hasEntities) && weft.area.AreaRun.saveLater(chunk.weft$area, () -> {
 +            if (this.getCurrentChunk() == chunk && weft.area.Here.ownsChunk(chunk)) { // else it was unloaded meanwhile, and saved then
 +                this.save(false);
 +            }
@@ -268,12 +282,96 @@
      public SaveStat save(final boolean shutdown) {
          TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
  
-@@ -1740,7 +_,7 @@
+@@ -1712,7 +_,7 @@
+         final boolean forceNoSaveChunk = PlatformHooks.get().forceNoSave(chunk);
+ 
+         // can only synchronously save worldgen chunks during shutdown
+-        boolean canSaveChunk = !forceNoSaveChunk && (chunk != null && ((shutdown || chunk instanceof LevelChunk) && chunk.isUnsaved()));
++        boolean canSaveChunk = !forceNoSaveChunk && (chunk != null && ((shutdown || chunk instanceof LevelChunk) && !weft.save.Unchanged.isSaved(chunk))); // Weft - unchanged chunks
+         boolean canSavePOI = !forceNoSaveChunk && (poi != null && poi.isDirty());
+         boolean canSaveEntities = entities != null;
+ 
+@@ -1740,29 +_,29 @@
      }
  
      private boolean saveChunk(final ChunkAccess chunk, final boolean unloading) {
 -        if (!chunk.isUnsaved()) {
-+        if (!chunk.isUnsaved() || weft.worldgen.GenPipe.notWorthSaving(chunk)) { // Weft - chunks that hold nothing but what the seed says
++        if (weft.save.Unchanged.isSaved(chunk) /* Weft - unchanged chunks */ || weft.worldgen.GenPipe.notWorthSaving(chunk)) { // Weft - chunks that hold nothing but what the seed says
              if (unloading) {
                  this.completeAsyncUnloadDataSave(MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, null);
              }
+             return false;
+         }
+         try {
++            final SerializableChunkData weft$before = weft.world.LentSection.paper(this.world, chunk); // Weft - lent sections
+             final SerializableChunkData chunkData = SerializableChunkData.copyOf(this.world, chunk);
++            final SerializableChunkData weft$after = weft.world.LentSection.paper(this.world, chunk); // Weft - lent sections
+             PlatformHooks.get().chunkSyncSave(this.world, chunk, chunkData);
+ 
+             chunk.tryMarkSaved();
++            weft.save.Unchanged.written(chunk); // Weft - unchanged chunks
+ 
+             final CallbackCompletable<CompoundTag> completable = new CallbackCompletable<>();
+ 
+-            final Runnable run = () -> {
+-                final CompoundTag data = chunkData.write();
+-
+-                completable.complete(data);
+-
+-                if (unloading) {
+-                    NewChunkHolder.this.completeAsyncUnloadDataSave(MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, data);
+-                }
+-            };
++            // Weft start - save flow - a class instead of a lambda, which would keep the data
++            final weft.save.SaveFlow.Load weft$load = weft.save.SaveFlow.load(chunkData);
++            final Runnable run = new weft.save.SaveFlow.Pack(chunkData, weft$before, weft$after, weft$load, completable, !unloading ? null : (final CompoundTag data) -> {
++                NewChunkHolder.this.completeAsyncUnloadDataSave(MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, data);
++            });
++            // Weft end - save flow
+ 
+             final PrioritisedExecutor.PrioritisedTask task;
+             if (unloading) {
+@@ -1772,11 +_,15 @@
+                 task = this.scheduler.saveExecutor.createTask(run);
+             }
+ 
+-            task.queue();
+-
+-            MoonriseRegionFileIO.scheduleSave(
+-                this.world, this.chunkX, this.chunkZ, completable, task, MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, Priority.NORMAL
+-            );
++            // Weft start - save flow - the write is known before the task can run, so whoever wants the chunk back always finds it
++            try {
++                MoonriseRegionFileIO.weft$scheduleSave(
++                    this.world, this.chunkX, this.chunkZ, completable, task, MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, Priority.NORMAL, weft$load
++                );
++            } finally {
++                task.queue();
++            }
++            // Weft end - save flow
+         } catch (final Throwable thr) {
+             LOGGER.error("Failed to save chunk data (" + this.chunkX + "," + this.chunkZ + ") in world '" + WorldUtil.getWorldName(this.world) + "'", thr);
+         }
+@@ -1784,6 +_,7 @@
+         return true;
+     }
+ 
++    private boolean weft$noEntitiesInFile; // Weft - no entity delete - and nobody has written any since the chunk was loaded
+     private boolean lastEntitySaveNull;
+     private CompoundTag lastEntityUnload;
+     private boolean saveEntities(final ChunkEntitySlices entities, final boolean unloading) {
+@@ -1815,7 +_,14 @@
+                 return false;
+             }
+ 
++            // Weft start - no entity delete
++            if (save == null && this.weft$noEntitiesInFile) {
++                weft.save.NoEntities.check(this.world, this.chunkX, this.chunkZ);
++            } else {
++            this.weft$noEntitiesInFile = false;
++            // Weft end - no entity delete
+             MoonriseRegionFileIO.scheduleSave(this.world, this.chunkX, this.chunkZ, save, MoonriseRegionFileIO.RegionFileType.ENTITY_DATA);
++            } // Weft - no entity delete
+             this.lastEntitySaveNull = save == null;
+             if (unloading) {
+                 this.lastEntityUnload = save;

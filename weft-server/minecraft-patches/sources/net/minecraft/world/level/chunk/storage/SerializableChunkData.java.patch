@@ -1,7 +1,61 @@
 --- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
 +++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
-@@ -644,8 +_,8 @@
+@@ -498,6 +_,12 @@
+     // CraftBukkit end
+ 
+     public static SerializableChunkData copyOf(ServerLevel level, ChunkAccess chunk) {
++        // Weft start - lent sections
++        return weft$copyOf(level, chunk, weft.world.LentSection.lends(chunk));
++    }
++
++    public static SerializableChunkData weft$copyOf(ServerLevel level, ChunkAccess chunk, final boolean lend) {
++        // Weft end - lent sections
+         if (!chunk.canBeSerialized()) {
+             throw new IllegalArgumentException("Chunk can't be serialized: " + chunk);
+         } else {
+@@ -519,6 +_,13 @@
+                 final int lightSectionIdx = lightSection - minLightSection;
+                 final int blockSectionIdx = lightSection - minBlockSection;
+ 
++                // Weft start - lent sections
++                if (lend) {
++                    final LevelChunkSection from = blockSectionIdx >= 0 && blockSectionIdx < chunkSections.length ? chunkSections[blockSectionIdx] : null;
++                    sectionsList.add(new SerializableChunkData.SectionData(lightSection, weft.world.LentSection.of(from, blockNibbles[lightSectionIdx], skyNibbles[lightSectionIdx])));
++                    continue; // if there is nothing in it, write() leaves it out
++                }
++                // Weft end - lent sections
+                 final LevelChunkSection chunkSection = (blockSectionIdx >= 0 && blockSectionIdx < chunkSections.length) ? chunkSections[blockSectionIdx].copy() : null;
+                 final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.SaveState blockNibble = blockNibbles[lightSectionIdx].getSaveState();
+                 final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.SaveState skyNibble = skyNibbles[lightSectionIdx].getSaveState();
+@@ -545,9 +_,10 @@
+             }
+             // Paper end - starlight
+ 
+-            List<CompoundTag> list1 = new ArrayList<>(chunk.getBlockEntitiesPos().size());
++            final java.util.Set<BlockPos> weft$positions = chunk.getBlockEntitiesPos(); // Weft - lent sections - makes a new set each time
++            List<CompoundTag> list1 = new ArrayList<>(weft$positions.size());
+ 
+-            for (BlockPos blockPos : chunk.getBlockEntitiesPos()) {
++            for (BlockPos blockPos : weft$positions) {
+                 CompoundTag blockEntityNbtForSaving = chunk.getBlockEntityNbtForSaving(blockPos, level.registryAccess());
+                 if (blockEntityNbtForSaving != null) {
+                     list1.add(blockEntityNbtForSaving);
+@@ -575,9 +_,7 @@
+             }
+ 
+             ChunkAccess.PackedTicks ticksForSerialization = chunk.getTicksForSerialization(level.getGameTime());
+-            ShortList[] lists = Arrays.stream(chunk.getPostProcessing())
+-                .map(list3 -> list3 != null ? new ShortArrayList(list3) : null)
+-                .toArray(ShortList[]::new);
++            ShortList[] lists = weft.world.LentSection.copyOf(chunk.getPostProcessing()); // Weft - lent sections
+             CompoundTag compoundTag = packStructureData(
+                 StructurePieceSerializationContext.fromLevel(level), pos, chunk.getAllStarts(), chunk.getAllReferences()
+             );
+@@ -642,10 +_,11 @@
+ 
+         for (SerializableChunkData.SectionData sectionData : this.sectionData) {
              CompoundTag compoundTag1 = new CompoundTag(); final CompoundTag sectionNBT = compoundTag1; // Paper - starlight - OBFHELPER
++            sectionData.weft$settle(); // Weft - lent sections
              LevelChunkSection levelChunkSection = sectionData.chunkSection;
              if (levelChunkSection != null) {
 -                compoundTag1.put("block_states", BLOCK_STATE_CODEC.encodeStart(NbtOps.INSTANCE, levelChunkSection.getStates()).getOrThrow());
@@ -11,3 +65,86 @@
              }
  
              if (sectionData.blockLight != null) {
+@@ -873,11 +_,41 @@
+     public static final class SectionData implements ca.spottedleaf.moonrise.patches.starlight.storage.StarlightSectionData { // Paper - starlight - our diff
+         private final int y;
+         @javax.annotation.Nullable
+-        private final net.minecraft.world.level.chunk.LevelChunkSection chunkSection;
+-        @javax.annotation.Nullable
+-        private final net.minecraft.world.level.chunk.DataLayer blockLight;
+-        @javax.annotation.Nullable
+-        private final net.minecraft.world.level.chunk.DataLayer skyLight;
++        private net.minecraft.world.level.chunk.LevelChunkSection chunkSection; // Weft - lent sections - not final
++        @javax.annotation.Nullable
++        private net.minecraft.world.level.chunk.DataLayer blockLight; // Weft - lent sections - not final
++        @javax.annotation.Nullable
++        private net.minecraft.world.level.chunk.DataLayer skyLight; // Weft - lent sections - not final
++        // Weft start - lent sections
++        @javax.annotation.Nullable
++        private weft.world.LentSection weft$lent;
++
++        SectionData(final int y, final weft.world.LentSection lent) {
++            this.y = y;
++            this.weft$lent = lent;
++        }
++
++        public long weft$bytes() {
++            return this.weft$lent != null ? this.weft$lent.bytes() : (this.chunkSection == null ? 0L : weft.world.LentSection.bytes(this.chunkSection.getStates()) + weft.world.LentSection.bytes(this.chunkSection.getBiomes()))
++                + (this.blockLight == null ? 0L : 2048L) + (this.skyLight == null ? 0L : 2048L);
++        }
++
++        /** Makes the other fields out of what was lent, by the thread that saves the chunk. */
++        void weft$settle() {
++            final weft.world.LentSection lent = this.weft$lent;
++            if (lent == null) {
++                return;
++            }
++            this.weft$lent = null;
++            this.chunkSection = lent.section();
++            final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.SaveState block = lent.light(false);
++            final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.SaveState sky = lent.light(true);
++            this.blockLight = weft.world.LentSection.layer(block);
++            this.skyLight = weft.world.LentSection.layer(sky);
++            this.blockLightState = block == null ? -1 : block.state;
++            this.skyLightState = sky == null ? -1 : sky.state;
++        }
++        // Weft end - lent sections
+ 
+         // Paper start - starlight - our diff
+         private int blockLightState = -1;
+@@ -885,6 +_,7 @@
+ 
+         @Override
+         public final int starlight$getBlockLightState() {
++            this.weft$settle(); // Weft - lent sections
+             return this.blockLightState;
+         }
+ 
+@@ -895,6 +_,7 @@
+ 
+         @Override
+         public final int starlight$getSkyLightState() {
++            this.weft$settle(); // Weft - lent sections
+             return this.skyLightState;
+         }
+ 
+@@ -917,16 +_,19 @@
+ 
+         @javax.annotation.Nullable
+         public net.minecraft.world.level.chunk.LevelChunkSection chunkSection() {
++            this.weft$settle(); // Weft - lent sections
+             return chunkSection;
+         }
+ 
+         @javax.annotation.Nullable
+         public net.minecraft.world.level.chunk.DataLayer blockLight() {
++            this.weft$settle(); // Weft - lent sections
+             return blockLight;
+         }
+ 
+         @javax.annotation.Nullable
+         public net.minecraft.world.level.chunk.DataLayer skyLight() {
++            this.weft$settle(); // Weft - lent sections
+             return skyLight;
+         }
+         // Paper end - starlight - convert from record

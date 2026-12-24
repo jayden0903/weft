@@ -24,6 +24,33 @@
      }
  
      @Override
+@@ -152,12 +_,15 @@
+         this.chunkPos = chunkPos; this.coordinateKey = ChunkPos.asLong(locX, locZ); // Paper - cache long key
+         this.upgradeData = upgradeData;
+         this.levelHeightAccessor = levelHeightAccessor;
+-        this.sections = new LevelChunkSection[levelHeightAccessor.getSectionsCount()];
++        // Weft start - sections of the imposter - it answers from the full chunk, 24 empty sections of its own were never read
++        final boolean imposter = (Object)this instanceof ImposterProtoChunk;
++        this.sections = imposter ? sections : new LevelChunkSection[levelHeightAccessor.getSectionsCount()];
++        // Weft end - sections of the imposter
+         this.inhabitedTime = inhabitedTime;
+         this.postProcessing = new ShortList[levelHeightAccessor.getSectionsCount()];
+         this.blendingData = blendingData;
+         // Paper - rewrite chunk system
+-        if (sections != null) {
++        if (sections != null && !imposter) { // Weft - sections of the imposter
+             if (this.sections.length == sections.length) {
+                 System.arraycopy(sections, 0, this.sections, 0, this.sections.length);
+             } else {
+@@ -165,7 +_,7 @@
+             }
+         }
+ 
+-        this.replaceMissingSections(biomeRegistry, this.sections); // Paper - Anti-Xray - make it a non-static method
++        if (!imposter) this.replaceMissingSections(biomeRegistry, this.sections); // Weft - sections of the imposter // Paper - Anti-Xray - make it a non-static method
+         this.biomeRegistry = biomeRegistry; // CraftBukkit
+         // Paper start - rewrite chunk system
+         if (!((Object)this instanceof ImposterProtoChunk)) {
 @@ -298,6 +_,7 @@
      @Override
      public void addReferenceForStructure(Structure structure, long reference) {

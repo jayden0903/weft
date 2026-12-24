@@ -1,0 +1,43 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
+@@ -5,10 +_,7 @@
+ 
+ public final class ShortList {
+ 
+-    private final Short2ShortOpenHashMap map = new Short2ShortOpenHashMap();
+-    {
+-        this.map.defaultReturnValue(Short.MIN_VALUE);
+-    }
++    private Short2ShortOpenHashMap map; // Weft - made with the first entry - 240 bytes in every section, most of which have no block that ticks
+ 
+     private static final short[] EMPTY_LIST = new short[0];
+ 
+@@ -32,6 +_,12 @@
+ 
+     public boolean add(final short value) {
+         final int count = (int)this.count;
++        // Weft start - made with the first entry
++        if (this.map == null) {
++            this.map = new Short2ShortOpenHashMap();
++            this.map.defaultReturnValue(Short.MIN_VALUE);
++        }
++        // Weft end - made with the first entry
+         final short currIndex = this.map.putIfAbsent(value, (short)count);
+ 
+         if (currIndex != Short.MIN_VALUE) {
+@@ -52,6 +_,7 @@
+     }
+ 
+     public boolean remove(final short value) {
++        if (this.map == null) return false; // Weft - made with the first entry
+         final short index = this.map.remove(value);
+         if (index == Short.MIN_VALUE) {
+             return false;
+@@ -72,6 +_,6 @@
+ 
+     public void clear() {
+         this.count = (short)0;
+-        this.map.clear();
++        if (this.map != null) this.map.clear(); // Weft - made with the first entry
+     }
+ }

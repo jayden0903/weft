@@ -1,5 +1,25 @@
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+@@ -464,12 +_,13 @@
+         final BlockStarLightEngine blockEngine = this.getBlockLightEngine();
+ 
+         try {
+-            if (skyEngine != null) {
+-                skyEngine.light(this.lightAccess, chunk, emptySections);
+-            }
+-            if (blockEngine != null) {
+-                blockEngine.light(this.lightAccess, chunk, emptySections);
+-            }
++            // Weft start - light of new chunks
++            if (weft.Weft.VERIFY && weft.worldgen.NewChunkLight.SWITCH.on()) {
++                weft.worldgen.NewChunkLight.verify(this.lightAccess, chunk, emptySections, skyEngine, blockEngine);
++            } else {
++                weft.worldgen.NewChunkLight.light(this.lightAccess, chunk, emptySections, skyEngine, blockEngine, weft.worldgen.NewChunkLight.prepare(chunk));
++            }
++            // Weft end - light of new chunks
+         } finally {
+             this.releaseSkyLightEngine(skyEngine);
+             this.releaseBlockLightEngine(blockEngine);
 @@ -608,7 +_,21 @@
                  this.queuedEdgeChecksBlock.addAll(values);
              }

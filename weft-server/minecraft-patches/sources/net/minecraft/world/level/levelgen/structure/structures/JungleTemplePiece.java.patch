@@ -1,0 +1,16 @@
+--- a/net/minecraft/world/level/levelgen/structure/structures/JungleTemplePiece.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/JungleTemplePiece.java
+@@ -397,6 +_,13 @@
+     }
+ 
+     static class MossStoneSelector extends StructurePiece.BlockSelector {
++        // Weft start - one selector per box
++        @Override
++        protected StructurePiece.BlockSelector weft$forBox() {
++            return new JungleTemplePiece.MossStoneSelector();
++        }
++        // Weft end - one selector per box
++
+         @Override
+         public void next(RandomSource random, int x, int y, int z, boolean wall) {
+             if (random.nextFloat() < 0.4F) {
