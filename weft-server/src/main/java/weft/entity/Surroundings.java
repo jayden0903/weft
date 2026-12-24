@@ -956,6 +956,9 @@ public final class Surroundings {
                 return null;
             }
             final long mask = area.mask(fromX, fromZ, toX, toZ);
+            if ((mask & ~area.bits[Mth.floor(box.minY) - area.y]) != 0L) {
+                return null; // a low shape like a closed trapdoor right below the feet, which a fast entity leaves behind it in one tick
+            }
             for (int below = Mth.floor(box.minY) - 1; below + 1 - sweep.minY > EPSILON; --below) {
                 if ((mask & ~area.bits[below - area.y]) != 0L) {
                     if ((mask & area.solid(below)) == 0L) {
@@ -979,6 +982,8 @@ public final class Surroundings {
             } else {
                 top = box.minY;
             }
+        } else if (y > 0.0) {
+            bottom = Math.min(bottom, box.maxY); // a fast one can be above a ceiling after one tick
         }
         final int fromX = first(Math.min(box.minX, box.minX + movement.x));
         final int fromY = first(bottom);
