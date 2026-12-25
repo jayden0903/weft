@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -58,7 +59,17 @@ public final class Turns {
         final boolean ownList = here.area != null && here.area.ownsLists();
         final int tick = net.minecraft.server.MinecraftServer.currentTick;
         final boolean recorded = weft.team.Record.ON && here.area != null && weft.team.Record.beginSerial();
-        list.forEach(entity -> {
+        final Supplier<Consumer<Entity>> turns = () -> turns(turn, ownRandom, seed, ownList, tick, recorded);
+        list.weft$forEach(turns.get(), here.area == null || !here.ofAreaThread ? null : turns);
+        if (recorded) {
+            weft.team.Record.endSerial();
+        }
+    }
+
+    /** What the calling thread does for each entity of the list. */
+    private static Consumer<Entity> turns(final Consumer<Entity> turn, final boolean ownRandom, final long seed, final boolean ownList, final int tick, final boolean recorded) {
+        final Here here = Here.now();
+        return entity -> {
             if (here.area != null) {
                 Lane.between(here);
             }
@@ -87,10 +98,7 @@ public final class Turns {
             if (record != 0L) {
                 weft.team.Record.endSerialTurn(entity, record);
             }
-        });
-        if (recorded) {
-            weft.team.Record.endSerial();
-        }
+        };
     }
 
     /** The numbers of the turn, or the given ones if it has none of its own. */

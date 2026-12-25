@@ -26,7 +26,7 @@ final class Slate {
     long[] seconds = {};
     /** Connections that have ticked with their area and are still there. */
     int[] ticked = {};
-    /** Whether plugins hear anything in it, see {@link Loud}. */
+    /** Whether plugins hear anything in it, or nobody knows, see {@link Loud}. */
     boolean[] loud = {};
 
     /** Main thread, when there are other areas or the same ones in another order. */
@@ -63,7 +63,7 @@ final class Slate {
         this.costs[index] = area.forecast();
         this.seconds[index] = area.tookSecond;
         this.ticked[index] = area.ticked;
-        this.loud[index] = area.loud.isAny();
+        this.loud[index] = area.loud.isAny() || Allot.isRiddle(area);
     }
 
     /** Main thread at the front: the number of chunks that tick in all areas. */

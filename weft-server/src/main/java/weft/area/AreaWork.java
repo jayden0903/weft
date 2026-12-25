@@ -31,6 +31,8 @@ final class AreaWork extends Work {
 
     /** Off: a thread that finds nothing stays awake until the last area is done, however long that takes. */
     private static final Switch DOZE = Switch.of("areas.doze", true);
+    /** Off: whoever has nothing left stays awake while the server thread runs an area of its own. */
+    private static final Switch REST = Switch.of("areas.rest", true);
     /** So long a thread looks for something to do before it sleeps. Whoever opens a second half and whoever is the last one wakes it; for packets it looks again after a while. */
     private static final long AWAKE_NANOS = 300_000L;
     private static final long LOOK_NANOS = 1_000_000L;
@@ -86,6 +88,9 @@ final class AreaWork extends Work {
             return;
         }
         Crew.publish(this, this.loud.length == 0 ? this.areas.length - 1 : this.areas.length);
+        if (this.loud.length != 0 && REST.on()) {
+            Crew.holdFor(AWAKE_NANOS); // when the others are done with theirs, the server thread is not: then they sleep instead of looking for more
+        }
         try {
             this.chunks(this.chunks::first);
             this.chunks();
@@ -165,7 +170,7 @@ final class AreaWork extends Work {
     }
 
     void rethrow() {
-        if (this.thrown != null) {
+        if (this.thrown != null && !OneThread.takes(this.thrown)) {
             throw AreaRun.crash(this.where, this.thrown);
         }
     }

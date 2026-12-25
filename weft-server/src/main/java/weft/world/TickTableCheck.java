@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -23,6 +24,8 @@ final class TickTableCheck {
     /** By chunk key, what getInhabitedTime gave at the chunk's last turn. */
     private Long2LongOpenHashMap inhabited = new Long2LongOpenHashMap();
     private Long2LongOpenHashMap inhabitedNow = new Long2LongOpenHashMap();
+    /** The tick of the last look. */
+    private int looked;
 
     TickTableCheck(final TickTable table, final ServerLevel level, final RandomTicks randomTicks) {
         this.table = table;
@@ -32,6 +35,10 @@ final class TickTableCheck {
 
     /** At the start of a tick: the rows are the chunks of the list, and the same ones tick. */
     void checkRows(final Predicate<LevelChunk> paper) {
+        if (++this.looked != MinecraftServer.currentTick) { // the level was divided meanwhile, and the tables of its areas added the time
+            this.leaveOut();
+            this.looked = MinecraftServer.currentTick;
+        }
         final ReferenceList<ServerChunkCache.ChunkAndHolder> list = this.level.moonrise$getPlayerTickingChunks();
         Verify.check("ticktable.size", list.size() == this.table.size(), () -> this.table.size() + " instead of " + list.size());
         for (int row = 0; row < this.table.size(); ++row) {

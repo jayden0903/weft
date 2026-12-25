@@ -76,7 +76,7 @@ public final class Team implements Watcher {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public static final Switch SWITCH = Switch.of("team", weft.area.Defaults.PARALLEL);
+    public static final Switch SWITCH = Switch.of("team", weft.area.Defaults.PARALLEL, weft.area.OneThread.TOLD);
     private static final boolean ENABLED = SWITCH.enabled() && Areas.ENABLED;
     private static final boolean CHECK = Boolean.getBoolean("weft.team.check");
     private static final String ORDER = System.getProperty("weft.team.order", "");
@@ -1631,6 +1631,16 @@ public final class Team implements Watcher {
     private long servedNow;
     private long servedSince;
 
+    /** Main thread, between two turns: whether the member that this thread is waits in its turn for somebody else, who may stand at a call. */
+    public boolean isHeldUp(final Here here) {
+        for (int i = 1; i < this.count; ++i) {
+            if (this.members[i].here == here) {
+                return this.members[i].state == Member.WAIT;
+            }
+        }
+        return false;
+    }
+
     /** Main thread: whether the next loud turn is before this place and waits for nobody any more. */
     private boolean isLoudReady(final int to) {
         final LoudTurns loud = this.plan.loud;
@@ -1901,6 +1911,7 @@ public final class Team implements Watcher {
         final Here here = member.here;
         final byte how = this.plan.loud.how[place];
         final long loud = how == LoudTurns.QUIET ? 0L : System.nanoTime();
+        if (weft.area.Fault.ON && member.slot != 0) weft.area.Fault.inArea("team");
         if (member.slot == 0) {
             final boolean alone = how >= LoudTurns.ALONE;
             this.stays = alone;
@@ -1949,6 +1960,9 @@ public final class Team implements Watcher {
             }
             here.turn.end();
             this.end(entity, member);
+            if (here.speaks) {
+                Lane.endAction(here);
+            }
         }
         if (checksOrder) {
             this.playerPlan.isOver(place);
@@ -2133,6 +2147,9 @@ public final class Team implements Watcher {
             final Member member = this.members[i];
             for (int tries = 0; member.state == Member.RUN || member.state == Member.WAIT && !this.stands(member); ++tries) {
                 if ((tries & 1023) == 1023) {
+                    if (weft.area.Standstill.mustGo()) {
+                        return;
+                    }
                     Thread.yield();
                 } else {
                     Thread.onSpinWait();
@@ -2454,6 +2471,11 @@ public final class Team implements Watcher {
         if (member.hadRight) {
             this.takeRight(member);
         }
+    }
+
+    /** Instead of {@link #afterCall}: its turn ends with an exception, see {@link weft.area.Standstill}. Nobody gives it the right again, it waits for nothing. */
+    public void leaveCall(final Here here) {
+        here.turn.member.state = Member.RUN;
     }
 
     // ---- the write right

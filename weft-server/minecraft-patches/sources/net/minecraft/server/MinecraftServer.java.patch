@@ -79,7 +79,7 @@
              try { Thread.sleep(100); } catch (InterruptedException ex) {} // CraftBukkit - SPIGOT-625 - give server at least a chance to send packets
          }
  
-@@ -1163,6 +_,11 @@
+@@ -1163,6 +_,12 @@
              if (!this.initServer()) {
                  throw new IllegalStateException("Failed to initialize server");
              }
@@ -88,6 +88,7 @@
 +            weft.engine.GiveBack.start(); // Weft - memory of an empty server
 +            weft.engine.LongTicks.start(this.serverThread); // Weft - what happens in long ticks
 +            if (weft.engine.WeftEngine.SWITCH.enabled() || weft.area.Areas.ENABLED) weft.area.Crew.start(weft.area.Crew.THREADS); // Weft - engine
++            weft.area.OneThread.started(); // Weft - areas
  
              this.nextTickTimeNanos = Util.getNanos();
              this.statusIcon = this.loadStatusIcon().orElse(null);
@@ -298,17 +299,18 @@
          this.server.spark.tickEnd(((double)(endTime - lastTick) / 1000000D)); // Paper - spark
          profilerFiller.push("tallying");
          long l = Util.getNanos() - nanos;
-@@ -1655,10 +_,21 @@
+@@ -1655,10 +_,22 @@
  
      protected void tickChildren(BooleanSupplier hasTimeLeft) {
          ProfilerFiller profilerFiller = Profiler.get();
++        weft.area.OneThread.begin(); // Weft - areas - before anybody asks how many threads there are
 +        final long x15xnews = weft.Timings.start(); weft.net.News.beforeTick(this); weft.Timings.end(weft.Timings.Phase.X_NEWS, x15xnews); // Weft - flush rule between ticks
++        weft.area.HelperGain.begin(); // Weft - areas - before anybody asks whether levels are divided
 +        if (weft.area.Areas.divides()) net.minecraft.server.network.ServerCommonPacketListenerImpl.weft$suspendAll(); else // Weft - areas
          this.getPlayerList().getPlayers().forEach(serverPlayer1 -> serverPlayer1.connection.suspendFlushing());
 -        this.server.getScheduler().mainThreadHeartbeat(); // CraftBukkit
 +        weft.Timings.end(weft.Timings.Phase.TICK_START, this.weft$tickStart); // Weft - timings
 +        weft.net.Tape.beginTick(); // Weft - tape
-+        weft.area.HelperGain.begin(); // Weft - areas
 +        if (weft.area.Areas.divides() && weft.area.AreaRun.isShared()) weft.area.Crew.expectWork(weft.area.AreaRun.AWAKE_NANOS); // Weft - areas - it takes some time to wake them
 +        final long weftScheduler = weft.Timings.start(); // Weft - timings
 +        final long x15hb = weft.Timings.start(); this.server.getScheduler().mainThreadHeartbeat(); weft.Timings.end(weft.Timings.Phase.X_HEARTBEAT, x15hb); // CraftBukkit
@@ -354,7 +356,7 @@
              for (Player entityhuman : level.players()) {
                  if (!(entityhuman instanceof ServerPlayer) || (tickCount + entityhuman.getId()) % 20 != 0) {
                      continue;
-@@ -1703,12 +_,14 @@
+@@ -1703,12 +_,15 @@
              }
          }
  
@@ -363,6 +365,7 @@
 +        weft.area.Areas.begin(false); // Weft - areas - the front is over
 +        try { // Weft - areas
          this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
++        if (!weft.area.Areas.divides()) weft.area.HelperGain.duringWhole(); // Weft - areas
 +        if (weft.area.Areas.divides()) weft.area.AreaRun.tick(this, hasTimeLeft); else // Weft - areas
          for (ServerLevel serverLevel : this.getAllLevels()) {
 -            serverLevel.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
@@ -434,7 +437,7 @@
 +        serverLevel.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
 +        serverLevel.updateLagCompensationTick(); // Paper - lag compensation
 +        serverLevel.weft$skipHopperEvents = net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = serverLevel.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // Paper - Perf: Optimize Hoppers
-+        if (serverLevel.weft$areas.isDivided() && !weft.area.Areas.divides(serverLevel)) serverLevel.weft$areas.front(); // it was switched off
++        if (weft.area.Areas.ENABLED && !weft.area.Areas.divides(serverLevel)) serverLevel.weft$areas.front(); // unites it if it was divided, and forgets land that is gone
 +    }
 +    // Weft end - areas
  

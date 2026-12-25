@@ -11,8 +11,6 @@ import weft.area.Here;
  */
 public final class Phase {
 
-    /** What a call costs the main thread: it has to notice it, to bring what the caller had in its caches, and to answer. */
-    private static final long CALL_NANOS = Long.getLong("weft.lane.callNanos", 2_500L);
     /** So often on the main thread, then it is measured again. */
     private static final int TIMES = 63;
 
@@ -27,11 +25,7 @@ public final class Phase {
         if (this.left > 0) {
             --this.left;
             LaneStats.phase();
-            Lane.call(here, () -> {
-                final int before = Lane.heard();
-                work.run();
-                this.heard = Lane.heard() - before;
-            });
+            this.heard = HandOver.part(here, work);
             if (this.heard == 0) {
                 this.left = Math.min(this.left, 3); // it may be over
             }
@@ -39,10 +33,12 @@ public final class Phase {
         }
         final long calls = here.calls;
         final long waited = here.waited;
+        final long served = here.served;
         final long start = System.nanoTime();
         work.run();
         final long made = here.calls - calls;
-        if (made > 1 && made * CALL_NANOS > System.nanoTime() - start - (here.waited - waited)) {
+        final long stood = here.waited - waited;
+        if (made > 1 && Math.max(made * HandOver.price(), stood - (here.served - served)) > System.nanoTime() - start - stood) {
             this.left = TIMES;
         }
     }

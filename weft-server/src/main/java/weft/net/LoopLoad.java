@@ -266,6 +266,21 @@ final class LoopLoad implements Runnable {
         }
     }
 
+    /** Those with connections, for {@link LoopWaits}. Server thread. */
+    static List<SingleThreadEventLoop> used() {
+        final Group group = server;
+        if (group == null) {
+            return List.of();
+        }
+        final List<SingleThreadEventLoop> used = new ArrayList<>(group.loops.length);
+        for (final LoopLoad load : group.loops) {
+            if (load.registered() != 0) {
+                used.add(load.loop);
+            }
+        }
+        return used;
+    }
+
     private static long cpuBefore;
 
     /** Server thread. */

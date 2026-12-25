@@ -112,6 +112,8 @@ public final class AreaMap {
     private final ArrayList<Cell> emptied = new ArrayList<>();
     /** Areas that have lost land at this front. */
     private final ArrayList<Area> poorer = new ArrayList<>();
+    /** Those that have joined another one since the last front. Until the next one their lists may still be read. */
+    private final List<Area> ended = new ArrayList<>(0);
     /** Whether there is a new cell since the last front. */
     private boolean landCame;
     /** Land that came since the last front where no cell was. */
@@ -508,6 +510,10 @@ public final class AreaMap {
             return;
         }
         this.lastFront = MinecraftServer.currentTick;
+        if (!this.ended.isEmpty()) {
+            this.ended.forEach(Area::forget);
+            this.ended.clear();
+        }
         boolean looksAtPlayers = this.landCame || !this.emptied.isEmpty() || !this.contacts.isEmpty();
         final boolean landCame = this.landCame;
         for (final Cell cell : this.emptied) {
@@ -757,6 +763,7 @@ public final class AreaMap {
         area.join(successor);
         successor.countFrom(area);
         this.areas.remove(area);
+        this.ended.add(area);
         this.listChanged = true;
         this.playersChanged = true;
     }

@@ -2,6 +2,8 @@ package weft.entity;
 
 import ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
+import javax.annotation.Nullable;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -34,22 +36,15 @@ public final class EntityAhead {
 
     /** As the iterator of the set: entities that are added during the loop are not visited, removed ones are left out. */
     public static void forEach(final IteratorSafeOrderedReferenceSet<Entity> entities, final Consumer<Entity> action) {
+        forEach(entities, action, null);
+    }
+
+    /** @param onServerThread by an area thread that hands over what is left if its calls take too long, see {@link weft.lane.HandOver}: gives the action of the thread that it is called by */
+    public static void forEach(final IteratorSafeOrderedReferenceSet<Entity> entities, final Consumer<Entity> action, @Nullable final Supplier<Consumer<Entity>> onServerThread) {
         final IteratorSafeOrderedReferenceSet.Iterator<Entity> expected = Weft.VERIFY ? entities.iterator() : null;
         entities.createRawIterator();
         try {
-            final int size = entities.weft$listSize();
-            for (int i = 0; i < size; ++i) {
-                if (i % BATCH == 0) {
-                    readAhead(entities, i, size);
-                }
-                final Entity entity = entities.rawGet(i);
-                if (entity != null) {
-                    if (Weft.VERIFY) {
-                        Verify.check("ahead", expected.hasNext() && expected.next() == entity, entity::toString);
-                    }
-                    action.accept(entity);
-                }
-            }
+            forEach(entities, 0, entities.weft$listSize(), action, onServerThread, expected);
             if (Weft.VERIFY) {
                 Verify.check("ahead", !expected.hasNext(), () -> "left out " + expected.next());
             }
@@ -57,6 +52,28 @@ public final class EntityAhead {
             entities.finishRawIterator();
             if (Weft.VERIFY) {
                 expected.finishedIterating();
+            }
+        }
+    }
+
+    private static void forEach(final IteratorSafeOrderedReferenceSet<Entity> entities, final int from, final int size, final Consumer<Entity> action,
+                                @Nullable final Supplier<Consumer<Entity>> onServerThread, @Nullable final IteratorSafeOrderedReferenceSet.Iterator<Entity> expected) {
+        final weft.area.Here here = onServerThread == null ? null : weft.area.Here.now();
+        for (int i = from; i < size; ++i) {
+            if (here != null && weft.lane.HandOver.isDue(here)) {
+                final int next = i;
+                weft.lane.HandOver.rest(here, () -> forEach(entities, next, size, onServerThread.get(), null, expected));
+                return;
+            }
+            if (i % BATCH == 0 || i == from) {
+                readAhead(entities, i, size);
+            }
+            final Entity entity = entities.rawGet(i);
+            if (entity != null) {
+                if (Weft.VERIFY) {
+                    Verify.check("ahead", expected.hasNext() && expected.next() == entity, entity::toString);
+                }
+                action.accept(entity);
             }
         }
     }

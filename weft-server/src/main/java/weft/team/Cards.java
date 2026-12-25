@@ -69,7 +69,7 @@ public final class Cards {
     /** From a place to its tile of 8 x 8 blocks. */
     static final int TILE_SHIFT = UNIT_SHIFT + 3;
 
-    private final IteratorSafeOrderedReferenceSet<Entity> list;
+    private IteratorSafeOrderedReferenceSet<Entity> list;
     /** So many places have a card or nobody. */
     int size;
     /** Null where nobody is any more. */
@@ -160,6 +160,17 @@ public final class Cards {
             this.size = this.ordered = 0;
             Arrays.fill(this.entities, null);
         }
+    }
+
+    /** The list is not used any more. Whoever was in it and has not been written since still points to this, for as long as he lives: nobody else may be kept by that. */
+    public void end() {
+        this.forget();
+        this.list = new IteratorSafeOrderedReferenceSet<>();
+        this.entities = new Entity[0];
+        this.kinds = new Kind[0];
+        this.cards = new int[0];
+        this.order = new int[0];
+        this.size = this.ordered = 0;
     }
 
     /** The pass is over, and everybody still has the place in the list that he had when it began. */

@@ -67,12 +67,22 @@ public final class Here {
     public long served;
     /** How many packets of this thread only the main thread may send. */
     public long put;
+    /** So many of {@link #calls} were none: the server thread ran these listeners in a whole part of the tick that it did for this thread. */
+    public long inParts;
+    /** The same numbers when this thread began with the area that it has, and when that was. See {@link weft.lane.HandOver}. */
+    public long callsBefore;
+    public long waitedBefore;
+    public long servedBefore;
+    public long since;
 
     /** How many area threads can have {@link #stamp stamps} that differ. */
     public static final int STAMPS = 64;
     private static final java.util.concurrent.atomic.AtomicInteger MADE = new java.util.concurrent.atomic.AtomicInteger();
     /** On an area thread the number of its turn, negative and different from those of all others: mirrors of items that it makes are safe for the listeners that it calls. See {@link weft.lane.Api#stamp}. */
     public long stamp;
+
+    /** Listeners have run for the turn that this area thread is at, see {@link weft.lane.Lane#endAction}. Written by the main thread while this one stands at the call, and by this one. */
+    public volatile boolean speaks;
 
     /** See {@link weft.ai.BrainPlan#started}. */
     public boolean startsBehaviours;
@@ -179,6 +189,9 @@ public final class Here {
     /** The end of {@link #enter}. The area is at rest again. */
     public void leave() {
         final Area area = this.area;
+        if (this.speaks) {
+            weft.lane.Lane.endAction(this);
+        }
         this.area = null;
         area.end();
     }

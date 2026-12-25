@@ -28,7 +28,7 @@ public final class Areas {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public static final Switch SWITCH = Switch.of("areas", Defaults.PARALLEL);
+    public static final Switch SWITCH = Switch.of("areas", Defaults.PARALLEL, OneThread.TOLD);
     /** For fields and lists that have to be kept up to date, and in front of everything that costs something. */
     public static final boolean ENABLED = SWITCH.enabled();
     public static final boolean VERIFY = ENABLED && Boolean.getBoolean("weft.areas.verify");
@@ -47,6 +47,8 @@ public final class Areas {
     private static boolean reported;
     /** Whether the gates ask, see {@link #isAsking}. Written like {@link #running}. */
     private static boolean asking;
+    /** Nobody helps in this tick, so it is one without areas, in Paper's loop over the levels. Main thread, before anybody asks {@link #divides()}. */
+    private static boolean whole;
 
     private Areas() {
     }
@@ -75,19 +77,28 @@ public final class Areas {
 
     /** @param divided whether some level is more than one area: then every turn and every step has random numbers of its own */
     static void begin(final boolean parallel, final boolean divided) {
-        final boolean on = ENABLED && SWITCH.on();
+        final boolean on = ENABLED && !whole && !OneThread.isOn() && SWITCH.on();
         asking = on && (parallel || ASK);
         Turns.useOwnRandom(divided || Turns.ENTITY_RANDOM.on());
         running = on;
-        if (on && !reported) {
-            reported = true;
+        if (on && !reported && (VERIFY || COUNT || HelperGain.LOG)) {
+            reported = true; // for whoever tests
             LOGGER.info("[weft-areas] The levels tick as areas, the gates {}{}{}", asking ? "ask" : "sleep", VERIFY ? ", with checks" : "", COUNT ? ", counting" : "");
         }
     }
 
     /** Whether levels are cut into areas: {@link AreaRun#tick} instead of Paper's loop over the levels. Asked at the front of a tick. */
     public static boolean divides() {
-        return ENABLED && SWITCH.on() && DIVIDE.on() && weft.state.Shared.SWITCH.enabled();
+        return ENABLED && !whole && SWITCH.on() && DIVIDE.on() && weft.state.Shared.SWITCH.enabled() && !OneThread.isOn();
+    }
+
+    /** For {@link HelperGain}, at the very front of a tick: while the main thread is alone levels tick as if areas were off. */
+    static void stayWhole(final boolean stay) {
+        whole = stay;
+    }
+
+    static boolean areWhole() {
+        return whole;
     }
 
     public static boolean divides(final ServerLevel level) {
@@ -98,6 +109,7 @@ public final class Areas {
     static void report(final String what) {
         if (REPORTED.size() < 200 && REPORTED.add(what)) {
             LOGGER.error("[weft-areas] {}", what, new Throwable());
+            OneThread.because(what, null);
         }
     }
 
@@ -109,7 +121,12 @@ public final class Areas {
     /** For {@code /weft areas}: each area with the time of its last tick, and what its gates were asked since the last call. Main thread, between ticks. */
     public static List<String> describe() {
         final List<String> lines = new ArrayList<>();
-        lines.add(ENABLED ? "areas are " + (SWITCH.on() ? "on" : "off") + ", " + Crew.parallelism() + " threads, " + HelperGain.describe() : "off, start the server with -Dweft.areas=true");
+        if (!OneThread.describe().isEmpty()) {
+            lines.add(OneThread.describe());
+        }
+        if (ENABLED && !Crew.isEmpty()) {
+            lines.add("Up to " + Crew.most() + " threads can run the tick. Now: " + (SWITCH.on() ? HelperGain.describe() : "areas are off"));
+        }
         if (ENABLED) {
             for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
                 for (final Area area : level.weft$areas.all()) {
@@ -128,6 +145,7 @@ public final class Areas {
     public static void end() {
         if (ENABLED) {
             Lane.over();
+            Lane.forgetBox();
             weft.lane.PluginChannels.sendAll();
             running = false;
             asking = false;

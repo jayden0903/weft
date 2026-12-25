@@ -80,6 +80,18 @@ public final class Lane {
 
     /** What area threads wait for, the newest first. */
     private static final AtomicReference<Call> CALLS = new AtomicReference<>();
+    /** Those that the main thread has fetched and not begun with. Main thread only, and empty but for the time in {@link #serve}. */
+    private static final java.util.ArrayDeque<Call> FETCHED = new java.util.ArrayDeque<>();
+    /**
+     * What several events of one action tell belongs together: the hit, the damage and the death, the click and the block. Plugins keep the last attacker or the last player in a field, for the next event. So once
+     * a turn has called listeners, they run for nobody else until this turn is over. Off: turns of different places can come between.
+     */
+    private static final weft.Switch ACTIONS = weft.Switch.of("lane.actions", true);
+    /** They come in nearly every turn and are the beginning of nothing, so nobody waits for what comes after them. */
+    private static final java.util.Set<Class<?>> STEADY = java.util.Set.of(io.papermc.paper.event.entity.EntityMoveEvent.class, com.destroystokyo.paper.event.entity.EntityPathfindEvent.class,
+        org.bukkit.event.world.GenericGameEvent.class, org.bukkit.event.inventory.HopperInventorySearchEvent.class, org.bukkit.event.inventory.InventoryMoveItemEvent.class, org.bukkit.event.entity.EntityAirChangeEvent.class);
+    /** So long the main thread waits for the rest of such a turn. Most last some microseconds; one that needs longer is about to load land, or has lost its core. */
+    private static final long ACTION_NANOS = Long.getLong("weft.lane.actionMicros", 10_000L) * 1_000L;
     /** The main thread sleeps, or is about to. */
     private static volatile boolean mainSleeps;
     @Nullable
@@ -100,7 +112,6 @@ public final class Lane {
     private static Call serving;
     /** Grows when a call comes soon after the last one was answered. */
     private static int streak;
-    private static int heard;
     private static int heardInAll;
     private static long lastAnswer;
     // for Loud: listeners of the main thread's own turns, how often and how long, and what it has done for others between them
@@ -128,6 +139,8 @@ public final class Lane {
         Throwable thrown;
         volatile boolean done;
         volatile boolean sleeps;
+        /** The caller waits no longer, see {@link #leave}. */
+        volatile boolean left;
         /** For {@link weft.area.Trace}: the event, if it is one. */
         @Nullable
         Object what;
@@ -193,8 +206,8 @@ public final class Lane {
         call(here, task, null);
     }
 
-    /** @param what for looking at it: the event */
-    private static void call(final Here here, final Runnable task, @Nullable final Object what) {
+    /** @param what the event, whose listeners this calls. Null: something else. Not for the server, it calls one of the two above */
+    public static void call(final Here here, final Runnable task, @Nullable final Object what) {
         if (!here.ofAreaThread) {
             task.run();
             return;
@@ -315,6 +328,18 @@ public final class Lane {
         }
     }
 
+    /** The main thread wants a lock that this turn holds, so it will never answer. The turn ends here, and lets go of the lock. */
+    private static void leave(final Call call) {
+        call.left = true;
+        if (call.area.team != null) {
+            call.area.team.leaveCall(call.here);
+        } else {
+            call.area.goOn();
+        }
+        Crew.relieve(-1);
+        throw new IllegalStateException("The server thread wants a lock that this turn holds while it calls for the server thread");
+    }
+
     /** Returns when the main thread has done it, and the area belongs to the caller again. */
     private static void send(final Call call) {
         final Here here = call.here;
@@ -353,6 +378,9 @@ public final class Lane {
                 Nap.untilWoken(call);
             }
             call.sleeps = false;
+            if (!call.done && weft.area.Standstill.mustGo()) {
+                leave(call);
+            }
         }
         if (relieved) {
             Crew.relieve(-1);
@@ -524,6 +552,9 @@ public final class Lane {
                 main = Thread.currentThread();
                 LongWaits.look(area);
                 area.sleepUntilRest();
+                if (weft.area.Standstill.mustGo()) {
+                    break;
+                }
             }
             rests = area.isAtRest();
         }
@@ -635,6 +666,11 @@ public final class Lane {
             }
         }
         return BOX;
+    }
+
+    /** The tick is over, and it may be the last one with areas for a long time. */
+    public static void forgetBox() {
+        BOX.clear();
     }
 
     /**
@@ -761,23 +797,77 @@ public final class Lane {
             return false;
         }
         do {
-            Call first = null;
-            for (Call call = CALLS.getAndSet(null); call != null; ) {
-                final Call before = call.next;
-                call.next = first;
-                first = call;
-                call = before;
-            }
-            for (Call call = first; call != null; ) {
-                final Call next = call.next;
-                call.next = null;
-                streak = call.since - lastAnswer < LINGER_NANOS ? Math.min(streak + 1, 2 * LINGER_AFTER) : Math.max(0, streak - 2);
-                run(call);
-                lastAnswer = System.nanoTime();
-                call = next;
+            fetch();
+            for (Call call; (call = FETCHED.poll()) != null; ) {
+                answerTo(call);
+                finishAction(call);
             }
         } while (hasNext());
         return true;
+    }
+
+    /** Main thread: takes the new calls, behind those that it has already. */
+    private static void fetch() {
+        Call first = null;
+        for (Call call = CALLS.getAndSet(null); call != null; ) {
+            final Call before = call.next;
+            call.next = first;
+            first = call;
+            call = before;
+        }
+        for (Call call = first; call != null; ) {
+            final Call next = call.next;
+            call.next = null;
+            FETCHED.add(call);
+            call = next;
+        }
+    }
+
+    private static void answerTo(final Call call) {
+        streak = call.since - lastAnswer < LINGER_NANOS ? Math.min(streak + 1, 2 * LINGER_AFTER) : Math.max(0, streak - 2);
+        run(call);
+        lastAnswer = System.nanoTime();
+    }
+
+    /**
+     * Listeners have run for a turn: until that is over the main thread only does what this turn calls for. It is between two turns of its own, so everything else can wait, and a turn that goes on needs nobody
+     * else, but for one that waits for a member of its team who stands at a call: then the others come first.
+     */
+    private static void finishAction(final Call call) {
+        final Here here = call.here;
+        if (!here.speaks) {
+            return;
+        }
+        final long start = System.nanoTime();
+        long since = start;
+        while (here.speaks) {
+            if (CALLS.get() != null) {
+                fetch();
+            }
+            Call next = null;
+            for (final Call one : FETCHED) {
+                if (one.here == here) {
+                    next = one;
+                    break;
+                }
+            }
+            if (next != null) {
+                FETCHED.remove(next);
+                answerTo(next);
+                since = System.nanoTime();
+            } else if (!FETCHED.isEmpty() && call.area.team != null && call.area.team.isHeldUp(here) || System.nanoTime() - since > ACTION_NANOS) {
+                LaneStats.leftAction();
+                break;
+            } else {
+                Thread.onSpinWait();
+            }
+        }
+        LaneStats.finishedAction(System.nanoTime() - start);
+    }
+
+    /** The turn for which listeners have run is over: others may call them now. The thread that has run it. */
+    public static void endAction(final Here here) {
+        here.speaks = false;
     }
 
     /** Whether an area thread waits for the main thread. */
@@ -842,7 +932,57 @@ public final class Lane {
         }
     };
 
+    /** Whatever goes wrong here, the caller hears of it: he waits for an answer, and so do all who have called after him. */
     private static void run(final Call call) {
+        if (call.left) {
+            return;
+        }
+        final Here here = Here.now();
+        final Area area = here.area;
+        final Turn turn = here.turn;
+        final Team team = call.area.team;
+        final boolean wide = team != null && team.isWide();
+        final boolean startsBehaviours = here.startsBehaviours;
+        final TurnState state = TurnState.now();
+        final boolean part = HandOver.pause();
+        HandOver.goOn(part);
+        final long apiTurn = Api.turn();
+        final long apiCaller = Api.caller();
+        final boolean outerLane = inLane;
+        final boolean outerEverything = everything;
+        final Call outer = serving;
+        final int before = floor;
+        final int reached = REACHED.size();
+        try {
+            runNow(call);
+        } catch (final Throwable thrown) {
+            serving = outer;
+            TurnState.takeBack(state);
+            HandOver.goOn(part);
+            here.area = area;
+            here.turn = turn;
+            here.startsBehaviours = startsBehaviours;
+            inLane = outerLane;
+            floor = reached;
+            over();
+            floor = before;
+            everything = outerEverything;
+            Api.back(apiTurn, apiCaller);
+            if (team != null) {
+                team.returned(call.here);
+                if (!wide) {
+                    team.go();
+                }
+            }
+            if (call.done) { // he has gone on and can not be told
+                throw thrown;
+            }
+            call.thrown = thrown;
+            answer(call);
+        }
+    }
+
+    private static void runNow(final Call call) {
         final long began = System.nanoTime();
         if (LaneTrace.ON) call.began = began;
         final Here here = Here.now();
@@ -862,6 +1002,7 @@ public final class Lane {
         here.turn = call.here.turn;
         final boolean startsBehaviours = here.startsBehaviours;
         here.startsBehaviours = call.here.startsBehaviours;
+        final boolean outerPart = HandOver.pause();
         final boolean outerLane = inLane;
         final boolean outerEverything = everything; // for the call its own area is at rest, and goes on after it
         inLane = true;
@@ -885,6 +1026,7 @@ public final class Lane {
         if (isEvent) {
             LaneStats.listened();
         }
+        HandOver.goOn(outerPart);
         TurnState.takeBack(state);
         call.here.startsBehaviours = here.startsBehaviours;
         here.startsBehaviours = startsBehaviours;
@@ -908,6 +1050,9 @@ public final class Lane {
         Api.caller(caller);
         if (!call.done) {
             call.here.served += System.nanoTime() - began;
+            if (call.what != null && ACTIONS.on() && !STEADY.contains(call.what.getClass())) {
+                call.here.speaks = true;
+            }
             answer(call);
         }
         if (!outerLane) {
@@ -958,7 +1103,11 @@ public final class Lane {
             }
             loan.call = null;
             if (next.wanted != null) {
-                reach(next.wanted); // one more, until the same moment
+                try {
+                    reach(next.wanted); // one more, until the same moment
+                } catch (final Throwable thrown) {
+                    next.thrown = thrown;
+                }
                 answer(next);
             } else {
                 run(next);
@@ -1012,12 +1161,7 @@ public final class Lane {
         return othersNanos;
     }
 
-    /** How many events with listeners the main thread has called while areas run. Without those that it has called for others between two of its own turns, while it counts there. */
-    static int heard() {
-        return heard;
-    }
-
-    /** The same with all of them. */
+    /** How many events with listeners the main thread has called while areas run, for itself and for others. */
     public static int heardInAll() {
         return heardInAll;
     }
@@ -1044,10 +1188,9 @@ public final class Lane {
         if (!Areas.isAsking() || Here.onAreaThread()) {
             return false;
         }
-        ++heard;
         ++heardInAll;
         if (inLane) {
-            return false;
+            return HandOver.opens();
         }
         inLane = true;
         ++opened;
@@ -1057,6 +1200,9 @@ public final class Lane {
     }
 
     public static void close() {
+        if (HandOver.closes()) {
+            return;
+        }
         listenerNanos += System.nanoTime() - openedAt;
         if (REACHED.size() > floor) {
             over();
@@ -1086,6 +1232,9 @@ public final class Lane {
     public static void between(final Here here) {
         if (here.ofAreaThread) {
             here.stamp -= Here.STAMPS;
+            if (here.speaks) {
+                endAction(here);
+            }
             here.area.between(here);
             return;
         }
@@ -1101,14 +1250,12 @@ public final class Lane {
 
     private static void serveBetween(final Here here) {
         final long start = System.nanoTime();
-        final int before = heard;
         final long opened = Lane.opened;
         final long nanos = listenerNanos;
         try {
             serveOthers(here);
         } finally {
-            heard = before; // whoever counts wants to know what his own turns do
-            Lane.opened = opened;
+            Lane.opened = opened; // whoever counts wants to know what his own turns do
             listenerNanos = nanos;
             othersNanos += System.nanoTime() - start;
         }

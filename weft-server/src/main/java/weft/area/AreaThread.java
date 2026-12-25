@@ -19,6 +19,8 @@ public final class AreaThread extends TickThread {
     volatile boolean parked;
     /** In {@link Crew#doze}. */
     volatile boolean dozes;
+    /** The {@link Work#id} of the last work that it has been in. */
+    int seen;
     /** The newest {@link Crew#beside} that it has been in. It goes back to any of them when there is a piece. */
     int seenBeside;
 

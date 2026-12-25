@@ -71,6 +71,11 @@ final class Loud {
         this.ownNow = this.pluginsNow = this.callsNow = this.packetsNow = 0.0;
     }
 
+    /** Nobody has counted here yet: a team has run it since it is there, or its land is new. */
+    boolean isUnknown() {
+        return !this.known;
+    }
+
     /** Whether plugins hear anything here that counts. The means come close to nothing, but never get there. */
     boolean isAny() {
         return this.calls > SOME || this.packets > SOME;

@@ -32,6 +32,7 @@ import net.minecraft.util.thread.BlockableEventLoop;
 import org.slf4j.Logger;
 import weft.Switch;
 import weft.Timings;
+import weft.lane.HandOver;
 import weft.lane.Lane;
 import weft.lane.PluginBlocks;
 import weft.lane.PluginTurns;
@@ -429,6 +430,9 @@ public final class PacketRound {
         }
 
         void rethrow() {
+            if (this.thrown != null && OneThread.takes(this.thrown)) {
+                return;
+            }
             if (this.thrown instanceof final Error error) {
                 throw error;
             }
@@ -444,13 +448,20 @@ public final class PacketRound {
         final TurnState state = TurnState.now();
         state.area = area.areaState();
         area.subTicks = Math.max(area.subTicks, area.level.weft$subTicks());
+        HandOver.begin(here);
+        int i = 0;
         try {
-            for (int i = 0; i < area.packets.size(); ++i) {
-                if (!handle(here, area, (Queued)area.packets.get(i).weft$task())) {
+            boolean due = false; // once it is, it stays so: a packet must not overtake one that its player has sent before
+            for (; i < area.packets.size(); ++i) {
+                due = due || HandOver.isDue(here);
+                if (due || !handle(here, area, (Queued)area.packets.get(i).weft$task())) {
                     area.leftPackets.add(area.packets.get(i));
                 }
             }
         } finally {
+            while (++i < area.packets.size()) { // after an error those behind it are still there, and nobody else has them
+                area.leftPackets.add(area.packets.get(i));
+            }
             area.packets.clear();
             state.area = null;
             here.leave();
@@ -517,6 +528,10 @@ public final class PacketRound {
                 if (start == 0L) {
                     start = System.nanoTime();
                     waited = here.waited;
+                }
+                if (HandOver.isDue(here)) {
+                    i = players.size(); // the rest waits for the end of the tick
+                    break;
                 }
                 if (!handle(here, area, packet)) {
                     break; // it stays where it is

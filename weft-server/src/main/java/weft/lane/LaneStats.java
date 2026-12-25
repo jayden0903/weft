@@ -174,6 +174,20 @@ public final class LaneStats {
         loanNanos += nanos;
     }
 
+    private static long actions;
+    private static long actionNanos;
+    private static long actionsLeft;
+
+    /** The rest of a turn for which listeners have run is over, or the main thread waits for it no longer. */
+    static void finishedAction(final long nanos) {
+        ++actions;
+        actionNanos += nanos;
+    }
+
+    static void leftAction() {
+        ++actionsLeft;
+    }
+
     /** All areas rest because code of a plugin uses classes of the server. One time in 256 it is written down who that was. */
     static void exact() {
         if ((++exact & 255L) == 0L) {
@@ -260,6 +274,8 @@ public final class LaneStats {
         lines.add(String.format(Locale.ROOT, "calls %d, a caller waits %.2f us; areas at rest for others %d times, %.2f us each", calls, us(waited, calls), rests, us(rested, rests)));
         lines.add(String.format(Locale.ROOT, "main reached %d areas, waiting %.2f us each; lent %d, %.2f us each; all at rest for server classes in a plugin %d times, for old mirrors %d", reaches, us(reachNanos, reaches), loans, us(loanNanos, loans), exact, stale));
         lines.add(String.format(Locale.ROOT, "whole turns on main %d, menus of other areas %d, parts of a tick with many events %d, packets for channels of plugins %d", TURNS.sumThenReset(), MENUS.sumThenReset(), phases, packets));
+        lines.add(String.format(Locale.ROOT, "%d turns with listeners, the main thread waited %.2f us for the rest of each and left %d of them", actions, us(actionNanos, actions), actionsLeft));
+        actions = actionNanos = actionsLeft = 0L;
         describeHeard(lines);
         EXACT.entrySet().stream().sorted(Comparator.comparingInt(entry -> -entry.getValue())).limit(8).forEach(entry -> lines.add("  uses server classes: " + entry.getKey() + " about " + entry.getValue() * 256 + " times"));
         EXACT.clear();

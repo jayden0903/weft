@@ -15,11 +15,20 @@ import net.minecraft.world.level.Level;
  */
 public final class Witness {
 
+    /** Off: only with {@link Areas#VERIFY}. */
+    private static final weft.Switch SWITCH = weft.Switch.of("areas.watch", true);
+    /** Whether somebody looks at all. For the area threads it costs one look into a table where the server asks for the thread anyway, and what it finds sends the server back to {@link OneThread}. */
+    public static final boolean LOOKS = Areas.VERIFY || SWITCH.enabled() && Areas.ENABLED;
+
     private Witness() {
     }
 
+    private static boolean looks() {
+        return Areas.isRunning() && (Areas.VERIFY || SWITCH.on() && Here.onAreaThread());
+    }
+
     public static void entity(final Entity entity, final String what) {
-        if (Areas.isRunning() && entity.valid) { // before it is in a level it is whoever's who makes it
+        if (looks() && entity.valid) { // before it is in a level it is whoever's who makes it
             area(entity.weft$area, what, entity);
         }
     }
@@ -29,10 +38,10 @@ public final class Witness {
     }
 
     public static void place(@Nullable final Level level, final int chunkX, final int chunkZ, final String what) {
-        if (what.equals("Cannot move entity off-main") && Here.onAreaThread()) {
+        if (!looks() || what.equals("Cannot move entity off-main") && Here.onAreaThread()) {
             return; // a guest until the tick is over. The lists of the chunk have a lock and a version for that
         }
-        if (Areas.isRunning() && level instanceof final ServerLevel server) {
+        if (level instanceof final ServerLevel server) {
             area(server.weft$areas.at(chunkX, chunkZ), what, null);
         }
     }

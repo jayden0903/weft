@@ -148,10 +148,11 @@ public final class Area {
 
     /** The loaded cells. Server thread. */
     final ArrayList<AreaMap.Cell> cells = new ArrayList<>();
+    /** Another one only in {@link #forget}, like all others here that are not final. */
     @Nullable
-    final EntityTickList entities;
+    EntityTickList entities;
     @Nullable
-    final ReferenceList<Entity> tracked;
+    ReferenceList<Entity> tracked;
     @Nullable
     final Tickers tickers;
     @Nullable
@@ -159,11 +160,11 @@ public final class Area {
     @Nullable
     private final LevelTicks<Fluid> fluidTicks;
     @Nullable
-    private final ObjectLinkedOpenHashSet<BlockEventData> blockEvents;
+    private ObjectLinkedOpenHashSet<BlockEventData> blockEvents;
     /** Block events of chunks that do not tick yet. */
     public final ArrayList<BlockEventData> waitingEvents = new ArrayList<>(0);
     @Nullable
-    private final Set<ChunkHolder> changedChunks;
+    private Set<ChunkHolder> changedChunks;
     /**
      * Another number whenever something may have changed that the marks of its players in the {@link TickTable} are made from: where they stand, whether they are spectators, how far away mobs may appear around
      * them, and which mobs are full for them. For whoever runs the area.
@@ -185,12 +186,12 @@ public final class Area {
     @Nullable
     final AreaState caches;
     @Nullable
-    final IdleScan idleScan;
+    private IdleScan idleScan;
     /** What its tracker knows about its players. */
     @Nullable
-    private final ViewTracker view;
+    private ViewTracker view;
     @Nullable
-    private final ChunkShare chunkShare;
+    private ChunkShare chunkShare;
     @Nullable
     private SpawnLoop spawnLoop;
     @Nullable
@@ -402,7 +403,7 @@ public final class Area {
 
     /** Whether plugins hear so many of the turns here that a team would stand still most of the time: then it is measured for each list of turns whether one thread is faster. */
     public boolean isLoud() {
-        return this.loud.calls * Allot.CALL > 0.1 * this.loud.own;
+        return this.loud.calls * weft.lane.HandOver.LEAST > 0.1 * this.loud.own;
     }
 
     /** Whether each kind of work, the tracker, the entities and the players, is compared on its own with a team and without. */
@@ -414,6 +415,33 @@ public final class Area {
     void join(final Area successor) {
         this.successor = successor.current();
         this.successor.loud.join(this.loud);
+    }
+
+    /**
+     * It has joined another one before this tick, and its lists have moved there. Whoever was here and is dead now still points to it, and an item keeps who has thrown it, a plugin what it likes: then
+     * nobody else who was here, and no land, may be kept by that.
+     */
+    void forget() {
+        this.players = List.of();
+        this.forgetOrder();
+        this.connections.clear();
+        this.waitingEvents.clear();
+        this.spawnLoop = null;
+        this.team = null;
+        if (this.ownsLists()) {
+            if (this.entities.weft$cards != null) {
+                this.entities.weft$cards.end();
+            }
+            this.entities = new EntityTickList();
+            this.tracked = new ReferenceList<>(new Entity[0]);
+            this.blockEvents = new ObjectLinkedOpenHashSet<>(0);
+            this.changedChunks = new ReferenceOpenHashSet<>(0);
+            this.caches.players = null;
+            this.caches.landChanged();
+            this.view = null;
+            this.idleScan = null;
+            this.chunkShare = null;
+        }
     }
 
     /** Whether all loaded land in this box belongs to this area. Land that is not loaded belongs to nobody and does not count. */
@@ -704,7 +732,15 @@ public final class Area {
         if (this.gains == null || this.gains.length <= threads) {
             this.gains = this.gains == null ? new TeamGain[threads + 1] : java.util.Arrays.copyOf(this.gains, threads + 1);
         }
-        return this.gains[threads] == null ? this.gains[threads] = new TeamGain() : this.gains[threads];
+        if (this.gains[threads] == null) {
+            this.gains[threads] = new TeamGain();
+            for (final TeamGain other : this.gains) {
+                if (other != null && this.gains[threads].isLike(other)) {
+                    break;
+                }
+            }
+        }
+        return this.gains[threads];
     }
 
     /** In the order in which they began to tick. Server thread at the front. */

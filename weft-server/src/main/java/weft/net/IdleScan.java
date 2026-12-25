@@ -100,5 +100,6 @@ public final class IdleScan {
     /** The tracker is done. */
     public void finish() {
         this.entities = null;
+        this.view = null; // it knows the players of this moment
     }
 }

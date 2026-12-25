@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import weft.Counts;
 import weft.Switch;
 import weft.Timings;
+import weft.lane.HandOver;
 import weft.lane.Lane;
 import weft.lane.LaneStats;
 import weft.lane.PluginTurns;
@@ -126,6 +127,7 @@ public final class AreaRun {
             for (final ServerLevel level : server.getAllLevels()) {
                 final long x15front = Timings.start();
                 guard(level, () -> {
+                    if (Fault.ON) Fault.inArea("front");
                     server.weft$beforeLevel(level);
                     front(level);
                 });
@@ -136,7 +138,8 @@ public final class AreaRun {
             final Area[] areas = sorted(levels);
             trial = null;
             inTrial = false; // also while the others sleep: else HelperGain would wait for the end of a trial for ever
-            final List<Area> crowded = parallel ? takeCrowded(areas, levels) : List.of();
+            FullMachine.next();
+            final List<Area> crowded = parallel && !FullMachine.isFull() ? takeCrowded(areas, levels) : List.of();
             final List<Area> others = new ArrayList<>(Arrays.asList(areas).subList(crowded.size(), areas.length));
             final Area[] loud = Slate.isAnyLoud(levels) ? Allot.takeLoud(others, Crew.parallelism()).toArray(new Area[0]) : NONE; // else the areas themselves are not looked at
             final AreaWork work = new AreaWork(others.toArray(new Area[0]), loud, parallel && UNLOADS.on() ? levels : List.of(), new ChunkWork(ChunkWork.of(levels)), !crowded.isEmpty() && loud.length == 0 && areCheap(others));
@@ -164,6 +167,7 @@ public final class AreaRun {
             Trace.startAreas();
             final long begun = System.nanoTime();
             beside = true;
+            HelperGain.duringTick();
             try {
                 try {
                     work.run();
@@ -171,7 +175,9 @@ public final class AreaRun {
                     Timings.endAreas(work.nanos(), work.longest());
                     LaneStats.areas(System.nanoTime() - begun, Crew.parallelism(), work.nanos());
                     weft.lane.LongWaits.endTick(server.getTickCount());
+                    HandOver.endAreas();
                 }
+                weft.engine.LongTicks.areas(() -> describe(crowded, loud, work.areas));
                 if (parallel) {
                     Tape.handOver(); // and the other way round: what the areas have sent comes before what this thread sends to the same players from now on
                 }
@@ -181,7 +187,7 @@ public final class AreaRun {
                     trial = null;
                 }
                 for (final Area area : crowded) { // everybody together, one after the other. For what the turns can see nothing is different: all areas are still beside each other
-                    final long x15c = Timings.start(); guard(area.level, () -> runCrowded(area)); Timings.end(Timings.Phase.X_CROWDED, x15c);
+                    final long x15c = Timings.start(); guard(area.level, () -> { runCrowded(area); if (Fault.ON) Fault.inArea("crowded"); }); Timings.end(Timings.Phase.X_CROWDED, x15c);
                 }
                 guard(server.overworld(), work::rest);
             } finally {
@@ -204,7 +210,7 @@ public final class AreaRun {
             }
         }
         for (final ServerLevel level : levels) {
-            final long x15e = Timings.start(); guard(level, () -> end(level, hasTimeLeft)); Timings.end(Timings.Phase.X_LEVEL_END, x15e);
+            final long x15e = Timings.start(); guard(level, () -> { if (Fault.ON) Fault.inArea("end"); end(level, hasTimeLeft); }); Timings.end(Timings.Phase.X_LEVEL_END, x15e);
         }
         guard(server.overworld(), AreaRun::arrivals);
         Areas.end();
@@ -224,6 +230,24 @@ public final class AreaRun {
         return CHEAP.on() && trial == null && sum < CHEAP_NANOS;
     }
 
+    /** For {@link weft.engine.LongTicks}: the areas that took more than 5 ms, who ran them and why. */
+    private static String describe(final List<Area> crowded, final Area[] loud, final Area[] others) {
+        final StringBuilder text = new StringBuilder(HelperGain.isTrial() ? " (whole ticks are compared)" : "").append(trial == null ? "" : " (one thread runs what a team could)");
+        text.append(" (").append(FullMachine.percent()).append(" % of the time without a processor").append(FullMachine.isFull() ? ", no team)" : ")");
+        for (final Area area : crowded) {
+            text.append(String.format(java.util.Locale.ROOT, "; a crowd of %d comes next, %s", area.players().size(), area.loud));
+        }
+        for (final Area[] areas : new Area[][] {loud, others}) {
+            for (final Area area : areas) {
+                if (area.cost > 5_000_000L) {
+                    text.append(String.format(java.util.Locale.ROOT, "; %s%d players and %d entities, %.0f ms on thread %d and %.0f ms on %d, %s", areas == loud ? "loud, " : "", area.players().size(), area.entityCount(),
+                        area.took / 1.0E6, area.ranOn, area.tookSecond / 1.0E6, area.secondOn, area.loud));
+                }
+            }
+        }
+        return text.toString();
+    }
+
     private static final Switch CHEAP = Switch.of("areas.cheap", true);
     private static final long CHEAP_NANOS = 25_000L;
 
@@ -231,7 +255,9 @@ public final class AreaRun {
         try {
             task.run();
         } catch (final Throwable thrown) {
-            throw crash(level, thrown);
+            if (!OneThread.takes(thrown)) {
+                throw crash(level, thrown);
+            }
         }
     }
 
@@ -304,17 +330,18 @@ public final class AreaRun {
             final TeamGain gain = first.gain(threads);
             gain.next(first.cost - first.drained);
             // The server thread runs it anyway and nobody waits for it: then each kind of work is compared on its own, see Worth.
-            final boolean onItsOwn = areas.length == 1 && (first.isLoud() || gain.isLow() || gain.isTrial() && HelperGain.isTrial());
+            final boolean onItsOwn = areas.length == 1 && (first.isLoud() || gain.isLow());
             if (onItsOwn) {
                 if ((MinecraftServer.currentTick & 63) == 0) {
                     break; // calls are only counted while areas ask
                 }
             } else {
-                inTrial |= gain.isTrial();
+                final boolean asks = gain.isTrial() && !HelperGain.isTrial(); // while whole ticks are compared a team is used wherever it can be good for something
+                inTrial |= asks;
                 if (first.cost / gain.expected() + Math.max(next, rest / threads) > 0.95 * beside) {
                     break;
                 }
-                if (gain.isTrial() && !gain.wantsTeam()) {
+                if (asks && !gain.wantsTeam()) {
                     trial = first;
                     break;
                 }
@@ -638,6 +665,7 @@ public final class AreaRun {
         here.enter(area);
         area.tape = Tape.here();
         area.loud.begin(here);
+        HandOver.begin(here);
         final TurnState state = Shared.isShared() ? TurnState.now() : null;
         if (state != null) {
             state.area = area.areaState();
@@ -682,6 +710,7 @@ public final class AreaRun {
                 }
             }
             Timings.end(Timings.Phase.X_KEEP, x15w);
+            if (Fault.ON) Fault.inArea(area.crowded ? "plan" : "area");
             area.beginWork(here);
             final long loader = Timings.start();
             area.level.moonrise$getPlayerChunkLoader().weft$tick(area.players());
@@ -703,6 +732,7 @@ public final class AreaRun {
                 area.level.getChunkSource().chunkMap.weft$track(here, area);
             }
             Timings.end(Timings.Phase.TRACKER, tracker);
+            if (Fault.ON) Fault.inArea(area.crowded ? "tracked" : "later");
             final long x15s = Timings.start();
             if (area.crowded && map.isAwake) {
                 Team.soon(area);
@@ -767,6 +797,7 @@ public final class AreaRun {
     /** What Paper does when all levels are done, for the players of the area: its second half. */
     private static void rest(final Here here, final Area area, final boolean early) {
         area.step = Area.CONNECTIONS;
+        if (Fault.ON) Fault.inArea("rest");
         if (!area.connections.isEmpty()) {
             connections(here, area);
         }
@@ -811,6 +842,7 @@ public final class AreaRun {
     /** An area whose turns are over is there for something else once more. */
     static void again(final Here here, final Area area, final Runnable task) {
         Counts.begin();
+        HandOver.begin(here);
         here.enter(area);
         final Tape tape = Tape.here();
         if (area.tape != tape) { // another thread has had it before
@@ -940,10 +972,25 @@ public final class AreaRun {
                 area.ticked += over;
             }
         }
-        for (final Connection connection : left) {
+        connections(here, area, left, 0, seed, ended, byTeam, done);
+        NOT_ENDED.clear();
+        if (area.crowded) {
+            PlayerTurns.over(area, byTeam, System.nanoTime() - began);
+        }
+        Timings.end(Timings.Phase.CONNECTIONS, start);
+    }
+
+    private static void connections(final Here here, final Area area, final List<Connection> connections, final int from, final long seed, final boolean ended, final boolean byTeam, final boolean done) {
+        for (int i = from; i < connections.size(); ++i) {
+            final Connection connection = connections.get(i);
             if (ended && connection.weft$tickedAt == MinecraftServer.currentTick) {
                 ++area.ticked;
                 continue;
+            }
+            if (HandOver.isDue(here)) {
+                final int next = i;
+                HandOver.rest(here, () -> connections(Here.now(), area, connections, next, seed, ended, byTeam, done));
+                return;
             }
             Lane.between(here);
             if (!(connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener) || PluginTurns.isOfPlugin(connection, listener)) {
@@ -970,11 +1017,6 @@ public final class AreaRun {
                 here.turn.end();
             }
         }
-        NOT_ENDED.clear();
-        if (area.crowded) {
-            PlayerTurns.over(area, byTeam, System.nanoTime() - began);
-        }
-        Timings.end(Timings.Phase.CONNECTIONS, start);
     }
 
     /**

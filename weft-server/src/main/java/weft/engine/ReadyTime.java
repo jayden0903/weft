@@ -34,20 +34,31 @@ public final class ReadyTime {
     public long nanos() {
         try {
             this.file.seek(0L);
-            return second(this.buffer, this.file.read(this.buffer));
+            final int length = this.file.read(this.buffer);
+            this.turns = number(this.buffer, length, 2);
+            return number(this.buffer, length, 1);
         } catch (final Exception e) {
             return -1L;
         }
     }
 
-    /** The second of the numbers in the line: time on a processor, time ready without one, number of turns. */
-    static long second(final byte[] line, final int length) {
+    private long turns;
+
+    /** @return how many times the thread had got a processor when {@link #nanos} was asked */
+    public long turns() {
+        return this.turns;
+    }
+
+    /** One of the numbers in the line: 0 is the time on a processor, 1 the time ready without one, 2 the number of turns. */
+    static long number(final byte[] line, final int length, final int index) {
         int i = 0;
-        while (i < length && line[i] != ' ') {
-            ++i;
+        for (int skipped = 0; skipped < index; ++skipped, ++i) {
+            while (i < length && line[i] != ' ') {
+                ++i;
+            }
         }
         long value = -1L;
-        for (++i; i < length && line[i] >= '0' && line[i] <= '9'; ++i) {
+        for (; i < length && line[i] >= '0' && line[i] <= '9'; ++i) {
             value = Math.max(value, 0L) * 10L + line[i] - '0';
         }
         return value;

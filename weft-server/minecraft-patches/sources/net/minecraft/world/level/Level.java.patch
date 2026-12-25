@@ -348,7 +348,7 @@
                  tickingBlockEntity.tick();
                  // Paper start - rewrite chunk system
                  if ((++tickedEntities & 7) == 0) {
-@@ -1488,16 +_,27 @@
+@@ -1488,23 +_,38 @@
              }
          }
          this.blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075
@@ -370,13 +370,15 @@
 +
      public <T extends Entity> void guardEntityTick(Consumer<T> consumerEntity, T entity) {
          try {
++            if (weft.area.Fault.ON) weft.area.Fault.inTurn(entity); // Weft - areas
              consumerEntity.accept(entity);
          } catch (Throwable var6) {
 +            weft.area.Gate.outside(weft.area.Cause.EXCEPTION); // Weft - areas
              // Paper start - Prevent block entity and entity crashes
              final String msg = String.format("Entity threw exception at %s:%s,%s,%s", entity.level().getWorld().getName(), entity.getX(), entity.getY(), entity.getZ());
              MinecraftServer.LOGGER.error(msg, var6);
-@@ -1505,6 +_,8 @@
+             getCraftServer().getPluginManager().callEvent(new com.destroystokyo.paper.event.server.ServerExceptionEvent(new com.destroystokyo.paper.exception.ServerInternalException(msg, var6))); // Paper - ServerExceptionEvent
++            if (!weft.area.OneThread.spares(entity, var6)) // Weft - areas - not if it can be because of the threads
              entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
              // Paper end - Prevent block entity and entity crashes
          }

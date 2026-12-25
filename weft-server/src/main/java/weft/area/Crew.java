@@ -29,10 +29,12 @@ public final class Crew {
 
     private static final int CORES = Defaults.CORES;
     /**
-     * How many threads the server starts besides the main thread, if it starts any, see {@link Defaults}. One processor stays free for the network: measured on 4 virtual processors of an EPYC, a third
+     * How many threads help the main thread at first, if there are any, see {@link Defaults}. One processor stays free for the network: measured on 4 virtual processors of an EPYC, a third
      * thread gave nothing to 60 players far apart (2.02 and 2.08 times as fast) and made a town of 200 slower than no thread at all (1.11 and 0.80).
      */
-    public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Defaults.HELPERS);
+    static final int FIRST = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Defaults.HELPERS);
+    /** So many are there: with areas {@link HelperGain} may take more of them than those that begin. */
+    public static final int THREADS = Weft.SCALE || Weft.AB || !Areas.ENABLED || !Defaults.GAIN.enabled() || Integer.getInteger("weft.threads") != null ? FIRST : Math.max(FIRST, Defaults.most(CORES));
     /**
      * So many of them, with the main thread, work together in one place. Areas far from each other are worth the last core too, but the threads of a team wait for each other: if one of
      * them loses its core to the network, all of them stand still.
@@ -83,7 +85,7 @@ public final class Crew {
         for (final AreaThread thread : started) {
             thread.start();
         }
-        if (started.length != 0) {
+        if (started.length != 0 && !Areas.ENABLED) { // with areas OneThread says it
             LOGGER.info("Weft is using {} threads besides the server thread", threads.length);
         }
     }
@@ -107,9 +109,19 @@ public final class Crew {
         threads = Arrays.copyOf(started, Math.min(count, started.length - Math.min(started.length, SPARES)));
     }
 
+    /** Whether there is nobody but the server thread, now and later. */
+    static boolean isEmpty() {
+        return started.length == 0;
+    }
+
     /** Whether this is the main thread of the crew. */
     public static boolean isOwner() {
         return Thread.currentThread() == owner;
+    }
+
+    /** Number of threads that can take part, with the main thread. */
+    static int most() {
+        return started.length == 0 ? 1 : started.length - SPARES + 1;
     }
 
     /** Number of threads that take part, with the main thread. */
@@ -302,6 +314,13 @@ public final class Crew {
         }
     }
 
+    /** Those that are held stay awake for this long only, unless somebody holds them again. */
+    static void holdFor(final long nanos) {
+        if (isHolding() && kept == 0) {
+            heldUntil = Math.min(System.nanoTime() + nanos - ORIGIN, FOR_EVER - 1L);
+        }
+    }
+
     /** Whether every thread has a core of its own. If not, one that waits awake keeps another one from its work. */
     public static boolean haveOwnCores() {
         return SPIN_NANOS != 0L;
@@ -395,7 +414,18 @@ public final class Crew {
     // ---- of the threads
 
     static void run(final AreaThread thread) {
-        int seen = 0;
+        while (isRunning(thread)) {
+            try {
+                goOn(thread);
+            } catch (final Throwable thrown) { // whoever waits for this thread would wait for ever, and nobody would do its errands any more
+                LOGGER.error("{} has failed", thread.getName(), thrown);
+                OneThread.because("a thread of the tick has failed", null);
+                LockSupport.parkNanos(10_000_000L); // if it is something that comes again and again, the log is not all that is left of the server
+            }
+        }
+    }
+
+    private static void goOn(final AreaThread thread) {
         while (isRunning(thread)) {
             if (thread.index == 0 && errand != null) {
                 runErrand();
@@ -404,28 +434,27 @@ public final class Crew {
                 runAside();
             }
             besideOnce(thread);
-            final int id = workOnce(thread, seen);
-            if (id != seen) {
-                seen = id;
-            } else {
+            final int seen = thread.seen;
+            workOnce(thread, seen);
+            if (seen == thread.seen) {
                 await(thread, seen);
             }
         }
     }
 
     // a method of its own, so that a parked thread holds no reference to the last work (and through it to a world)
-    private static int workOnce(final AreaThread thread, final int seen) {
+    private static void workOnce(final AreaThread thread, final int seen) {
         final Work work = current;
         if (work == null || !takesPart(thread)) {
-            return seen;
+            return;
         }
-        final int id = work.id; // before the work: afterwards the object may already stand for the next one
+        final int id = work.id;
         if (id != seen) {
+            thread.seen = id; // before the work: afterwards the object may already stand for the next one, and one that fails is not tried again
             final long start = Picture.start();
             work.work();
             Picture.end(Picture.Piece.IN, Picture.ON ? kindOf(work) : 0, start);
         }
-        return id;
     }
 
     // for the same reason

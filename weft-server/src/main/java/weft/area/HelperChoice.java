@@ -1,0 +1,313 @@
+package weft.area;
+
+import java.util.Arrays;
+
+/**
+ * How many threads should help the server thread, by what was measured. It tries the next smaller and larger ones, none at all, and from none the one that is good on most machines of this
+ * size, one after the other: soon at first, then less and less often as long as the answer stays the same.
+ *
+ * <p>Fewer threads are right until the contrary is shown. More of them have to be faster in most of the comparisons and not only in the middle, because the ticks of a fight differ by more than what is asked
+ * for. They have to earn what they cost, see {@link #isWorthIt}. And all trials together may cost one percent of the time that ticks take, see {@link #paid}. This class knows no server and no clock: {@link HelperGain} runs the trials.</p>
+ */
+final class HelperChoice {
+
+    /**
+     * What a tick costs in one of two ways that are compared, in nanoseconds.
+     *
+     * @param tick     on the clock, in the middle
+     * @param used     processor time of the server thread and of those that help it, from one tick to the next
+     * @param waited   how long a network thread waits for a processor when it has something to do
+     * @param stopped  how long the system stops the whole server in it because it has used up its part of the machine
+     */
+    record Cost(double tick, double used, double waited, double stopped) {
+    }
+
+    /** More threads have to make a tick faster by so much to be woken, and by so much to stay awake. */
+    private static final double TO_BEGIN = 1.10;
+    private static final double TO_STAY = 1.05;
+    /** The same against none at all: then nobody has to be asked or waited for. */
+    private static final double TO_STAY_AWAKE = 1.08;
+    /** Of 20 comparisons so many have to say that more threads are faster. By chance 15 of 20 do so in 2 of 100 trials, and 14 in 6. */
+    private static final int VOTES_TO_BEGIN = 15;
+    private static final int VOTES_TO_STAY = 14;
+    /** Trials may cost that part of the time that ticks take, and more where they are long: there an answer is worth more. Nanoseconds that they may take in advance. */
+    private static final double SHARE = 0.01;
+    private static final double SHARE_OF_LONG = 0.03;
+    private static final double CREDIT = 100.0E6;
+    /** Milliseconds of processor time that a millisecond of a tick is worth. */
+    private static final double MOST_PRICE = Double.parseDouble(System.getProperty("weft.areas.gain.price", "6"));
+    /** From one tick to the next. */
+    private static final double TICK = 50.0E6;
+    /** So much slower or faster is no accident. */
+    static final double CLEAR = 1.33;
+    /** A tick that could take longer is not tried if there is something nearer to try. */
+    private static final double LONG = 40.0E6;
+
+    /**
+     * Nanoseconds that a tick would take the server thread alone. Below the first one nobody helps, above the second one they may. No player notices whether a tick takes 5 or 3 ms, but on a machine with many
+     * small servers the processor time counts: five players far apart take 5 ms on an EPYC.
+     */
+    private static final double IDLE = 4.5E6;
+    private static final double BUSY = 6.0E6;
+    private static final int CYCLES_TO_REST = 3;
+    /**
+     * The same where there are few processors. A helper takes one there that network threads and the garbage collector use, and the trials alone made a fight with many plugins 6 to 25 % slower on 4 virtual
+     * processors. So nobody is woken before the ticks are so long, for some time after the last ones have joined, that players are about to notice it.
+     */
+    private static final double FEW_IDLE = 20.0E6;
+    private static final double FEW_BUSY = 30.0E6;
+    private static final int FEW_CYCLES_TO_WAKE = 15;
+    /** As long as nobody has measured it: how much faster one more thread makes a tick. */
+    private static final double GUESS = 0.25;
+
+    /**
+     * Nanoseconds. A server whose ticks are so long tries the usual number of threads at once if it has fewer, whatever trials have cost before. It does not get them without a trial: while 100 fighters joined at
+     * the same time three helpers made it half as slow again for 20 seconds. That happens less and less often, and not for some time after a trial in which more threads were clearly slower.
+     */
+    private static final double TOO_LONG = 40.0E6;
+
+    /** More threads that are only so many times as fast have clearly lost: what they do hinders the server thread. */
+    private static final double HINDERS = 0.9;
+
+    /** Ticks between two trials at least, so that what one has changed is over. */
+    private static final int GAP = 60;
+
+    private final int[] numbers;
+    /** Index of the number that is good on most machines of this size. */
+    private final int normal;
+    private final int soon;
+    private final int seldom;
+    /** For each of the numbers: ticks until it is tried again, and how many they were the last time. */
+    private final int[] left;
+    private final int[] pauses;
+    /** So many trials it has lost one after the other. */
+    private final int[] losses;
+    private final boolean few;
+    private int gap;
+    private int blocked;
+    /** Nanoseconds that trials have cost and that are not earned yet. */
+    private double debt;
+    /** For so many ticks players have been coming or going. */
+    private int moving;
+    /** Index of the number that is used. None at first: in a fight with many plugins helpers cost more than they bring, and what they are good for elsewhere shows after some seconds. */
+    private int now;
+    /** How many times as fast as alone a tick is with it. 0: not measured. */
+    private double gain;
+    /** Ticks until long ticks are a reason for a trial again, and how many they were the last time. */
+    private int again;
+    private int againPause;
+    private boolean rests = true; // nobody is there yet
+    private int quiet;
+    private int loud;
+
+    /**
+     * @param numbers of threads that can be chosen, the smallest first, which is 0
+     * @param normal  the one that is good on most machines of this size
+     * @param soon    ticks until the first trials
+     * @param seldom  ticks between two trials at most
+     * @param few     there are few processors
+     */
+    HelperChoice(final int[] numbers, final int normal, final int soon, final int seldom, final boolean few) {
+        this.numbers = numbers;
+        this.normal = Math.max(0, Arrays.binarySearch(numbers, normal));
+        this.soon = soon;
+        this.seldom = seldom;
+        this.left = new int[numbers.length];
+        this.pauses = new int[numbers.length];
+        this.losses = new int[numbers.length];
+        this.few = few;
+        this.againPause = soon;
+        Arrays.fill(this.left, soon);
+        Arrays.fill(this.pauses, soon);
+    }
+
+    /** So many are to help in the next tick. */
+    int helpers() {
+        return this.rests ? 0 : this.numbers[this.now];
+    }
+
+    /** The same if there was enough to do. */
+    int chosen() {
+        return this.numbers[this.now];
+    }
+
+    boolean rests() {
+        return this.rests;
+    }
+
+    double gain() {
+        return this.gain;
+    }
+
+    /** Another 20 ticks are over, and this was the one in the middle. While nothing is tried. {@code calm} as in {@link #next}. */
+    void cycle(final double tick, final boolean mayRest, final boolean calm) {
+        final double alone = tick * (this.rests || this.numbers[this.now] == 0 ? 1.0 : this.gain != 0.0 ? this.gain : 1.0 + GUESS * this.numbers[this.now]);
+        if (this.rests) {
+            this.loud = alone < (this.few ? FEW_BUSY : BUSY) ? 0 : this.few && !calm ? this.loud : this.loud + 1;
+            this.rests = mayRest && this.loud < (this.few ? FEW_CYCLES_TO_WAKE : 1);
+            this.quiet = 0;
+        } else {
+            this.quiet = mayRest && alone < (this.few ? FEW_IDLE : IDLE) ? this.quiet + 1 : 0;
+            this.rests = this.quiet >= CYCLES_TO_REST;
+            this.loud = 0;
+            if (tick > TOO_LONG && this.now < this.normal && this.again <= 0) {
+                this.left[this.normal] = 0;
+                this.gap = 0;
+                this.debt = Math.min(this.debt, CREDIT);
+                this.again = this.againPause;
+                this.againPause = Math.min(this.seldom, 2 * this.againPause);
+            }
+        }
+    }
+
+    /**
+     * Once per tick while nothing is tried.
+     *
+     * @param tick what a tick takes now
+     * @param free nothing else is tried in the areas. If something always is, that is no reason to wait for ever
+     * @param calm so many players are there as some seconds ago. While many join, nobody can say what fewer threads would be like: then nothing is taken away for a while.
+     *             With few processors nothing at all is tried then, they are all at work
+     * @return the number to compare with, or -1
+     */
+    int next(final double tick, final boolean free, final boolean calm) {
+        if (this.rests) {
+            return -1;
+        }
+        for (int i = 0; i < this.left.length; ++i) {
+            --this.left[i];
+        }
+        --this.again;
+        this.debt = Math.max(0.0, this.debt - tick * (tick > LONG / 2.0 ? SHARE_OF_LONG : SHARE));
+        this.moving = calm ? 0 : this.moving + 1;
+        if (--this.gap > 0 || this.debt > CREDIT) {
+            return -1;
+        }
+        int best = -1;
+        for (int i = 0; i < this.numbers.length; ++i) {
+            if (this.left[i] <= 0 && (i > this.now && !this.few || this.moving == 0 || this.moving > 8 * this.soon) && this.mayTry(i, tick) && (best < 0 || this.left[i] < this.left[best] || this.now == 0 && i == this.normal && this.left[i] == this.left[best])) {
+                best = i;
+            }
+        }
+        if (best < 0 || !free && ++this.blocked < this.soon) {
+            return -1;
+        }
+        this.blocked = 0;
+        return this.numbers[best];
+    }
+
+    /** A trial has made the ticks in it so much longer, all together. */
+    void paid(final double nanos) {
+        this.debt += Math.max(0.0, nanos);
+    }
+
+    private boolean mayTry(final int index, final double tick) {
+        if (index == this.now) {
+            return false;
+        } else if (index == this.now - 1 || index == this.now + 1) {
+            return true;
+        } else if (index == 0) { // at worst all threads have been at work all the time
+            return tick * (this.numbers[this.now] + 1) < LONG;
+        }
+        return this.now == 0 && index == this.normal;
+    }
+
+    /**
+     * The other number was compared with the one in use.
+     *
+     * @param votes   of 20 comparisons so many say that the way with more threads is faster
+     * @param clearly whether the server was calm meanwhile, so that a large difference means something
+     */
+    void answer(final int number, final double faster, final int votes, final Cost usual, final Cost other, final boolean clearly) {
+        final int index = Arrays.binarySearch(this.numbers, number);
+        final boolean wins = index > this.now ? votes >= VOTES_TO_BEGIN && isWorthIt(TO_BEGIN, faster, usual, other)
+            : votes < VOTES_TO_STAY || !isWorthIt(index == 0 ? TO_STAY_AWAKE : TO_STAY, 1.0 / faster, other, usual);
+        if (index == 0 || this.now == 0) {
+            this.gain = (index == 0) == wins ? 0.0 : wins ? faster : 1.0 / faster;
+        } else if (wins && this.gain != 0.0) {
+            this.gain *= faster;
+        }
+        if (wins) {
+            this.become(index);
+        } else {
+            this.lose(index, clearly && faster * CLEAR < 1.0);
+            if (index > this.now && faster < HINDERS) {
+                this.again = Math.max(this.again, 16 * this.soon);
+            }
+        }
+    }
+
+    private void become(final int index) {
+        final int before = this.now;
+        this.now = index;
+        if (index > before) {
+            this.againPause = this.soon;
+        }
+        for (int i = 0; i < this.numbers.length; ++i) {
+            if (index < before ? i < before : i > before) { // those on the other side have lost against the one before, or would: under another load
+                this.left[i] = this.pauses[i] = this.soon;
+                this.losses[i] = 0;
+            }
+        }
+        this.left[before] = this.pauses[before] = Math.min(this.seldom, 2 * this.pauses[before]); // longer each time, or the choice goes to and fro for ever
+        this.losses[before] = 1;
+        this.gap = GAP;
+    }
+
+    /** The other number was so slow that the trial was given up. */
+    void lost(final int number, final boolean clearly) {
+        this.lose(Arrays.binarySearch(this.numbers, number), clearly);
+    }
+
+    private void lose(final int index, final boolean clearly) {
+        ++this.losses[index];
+        this.left[index] = this.pauses[index] = Math.min(this.seldom, this.pauses[index] * (clearly ? 4 : 2));
+        if (clearly) { // still fewer threads, or still more, would lose more
+            for (int i = index < this.now ? 0 : index + 1; i < (index < this.now ? index : this.numbers.length); ++i) {
+                this.left[i] = Math.max(this.left[i], this.left[index]);
+            }
+        }
+        if (this.now == 0 && index == this.normal) { // fewer hardly ever win where this many have lost, and in a fight every trial is a loss
+            for (int i = 1; i < index; ++i) {
+                this.left[i] = Math.max(this.left[i], this.left[index]);
+            }
+        }
+        this.gap = GAP;
+    }
+
+    /**
+     * What was measured does not count any more.
+     *
+     * @param more there is more to do than before: more threads are tried at once
+     */
+    void otherLoad(final boolean more) {
+        for (int i = 0; i < this.left.length; ++i) {
+            if (i > this.now && Math.max(this.losses[i], this.now == 0 ? this.losses[this.normal] : 0) >= 2) { // the ticks of a fight differ by that much all the time
+                this.left[i] = Math.min(this.left[i], this.pauses[i] / 2);
+                continue;
+            }
+            this.left[i] = more && i > this.now ? 0 : Math.min(this.left[i], this.soon);
+            this.pauses[i] = Math.max(this.soon, this.pauses[i] / 2);
+        }
+    }
+
+    /**
+     * Whether the way with more threads is worth what it costs. The tick has to be shorter, also with the time in which the whole server was stopped for using too much. An answer to a player waits for
+     * the tick, and it passes the network threads twice: what it gains in the one must not be lost in the other. And there has to be some use for the processor time: on a full machine it is taken from
+     * somebody else.
+     *
+     * @param needed so many times as fast the tick has to be
+     * @param faster so many times as fast it is
+     */
+    static boolean isWorthIt(final double needed, final double faster, final Cost fewer, final Cost more) {
+        final double before = fewer.tick + fewer.stopped;
+        final double after = fewer.tick / faster + more.stopped;
+        if (before < after * needed) {
+            return false;
+        }
+        final double sooner = (before * before - after * after) / (2.0 * TICK); // who comes at any time meets a tick that often and waits for half of it
+        if (2.0 * (more.waited - fewer.waited) > sooner) {
+            return false;
+        }
+        return more.used - fewer.used <= MOST_PRICE * (before - after);
+    }
+}

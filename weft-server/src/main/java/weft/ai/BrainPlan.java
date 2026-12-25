@@ -20,6 +20,7 @@ import weft.Verify;
 import weft.Weft;
 import weft.area.Here;
 import weft.entity.ClassInfo;
+import weft.entity.ForeignDraws;
 
 /**
  * The behaviours of a brain that can start now, one bit each. A villager has about 80 behaviours, and most of them cannot
@@ -407,14 +408,20 @@ public final class BrainPlan<E extends LivingEntity> {
             }
             final BehaviorControl<? super E> behavior = this.all[i];
             if ((this.groups & 1L << group) != 0L && behavior.getStatus() == Behavior.Status.STOPPED) {
+                final long since = ForeignDraws.now();
                 final long random = random(level.random);
                 final long own = random(entity.getRandom());
                 final boolean started = behavior.tryStart(level, entity, gameTime);
                 final boolean drew = random != random(level.random);
                 final boolean drewOwn = own != random(entity.getRandom());
                 final boolean known = brain.weft$bits != null && this.present0 == brain.weft$bits.present0 && this.present1 == brain.weft$bits.present1;
-                Verify.check("brain.plan.skipped", !started && !drew && !drewOwn && known,
-                    () -> behavior.debugString() + " of " + entity + (started ? " started" : " did not start") + (drew ? ", a random number of the level was drawn" : "") + (drewOwn ? ", one of its own was drawn" : "") + (known ? "" : ", its memories changed"));
+                final java.util.function.Supplier<String> detail = () -> behavior.debugString() + " of " + entity + (started ? " started" : " did not start")
+                    + (drew ? ", a random number of the level was drawn" : "") + (drewOwn ? ", one of its own was drawn" : "") + (known ? "" : ", its memories changed");
+                if (!started && !drew && known) {
+                    ForeignDraws.check(since, "brain.plan.skipped", !drewOwn, detail); // all entities share one source of numbers, also with the threads that make land
+                } else {
+                    Verify.check("brain.plan.skipped", false, detail);
+                }
             }
         }
     }

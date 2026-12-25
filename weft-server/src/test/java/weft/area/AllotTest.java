@@ -15,7 +15,7 @@ class AllotTest {
     }
 
     private static void check(final int threads, final Loud[] loads, final boolean... expected) {
-        assertArrayEquals(expected, Allot.ofServerThread(loads, threads));
+        assertArrayEquals(expected, Allot.ofServerThread(loads, threads, weft.lane.HandOver.LEAST));
     }
 
     @Test

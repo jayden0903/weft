@@ -61,6 +61,20 @@ public final class Api {
         turn = outer;
     }
 
+    /** For {@link #back}, after something that has failed in the middle. */
+    static void back(final long turnBefore, final long callerBefore) {
+        turn = turnBefore;
+        caller = callerBefore;
+    }
+
+    static long turn() {
+        return turn;
+    }
+
+    static long caller() {
+        return caller;
+    }
+
     static void nextTurn() {
         turn = ++last; // never 0, which is for what belongs to nobody else
     }

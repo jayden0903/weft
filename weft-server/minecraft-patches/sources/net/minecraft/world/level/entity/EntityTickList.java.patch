@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/entity/EntityTickList.java
 +++ b/net/minecraft/world/level/entity/EntityTickList.java
-@@ -11,18 +_,31 @@
+@@ -11,25 +_,55 @@
  public class EntityTickList {
      private final ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<net.minecraft.world.entity.Entity> entities = new ca.spottedleaf.moonrise.common.list.IteratorSafeOrderedReferenceSet<>(); // Paper - rewrite chunk system
  
@@ -32,9 +32,20 @@
      }
  
      public boolean contains(Entity entity) {
-@@ -30,6 +_,12 @@
+         return this.entities.contains(entity); // Paper - rewrite chunk system
      }
  
++    // Weft start - lane
++    /** @param onServerThread see {@link weft.entity.EntityAhead#forEach} */
++    public void weft$forEach(final Consumer<Entity> entity, @Nullable final java.util.function.Supplier<Consumer<Entity>> onServerThread) {
++        if (onServerThread != null && weft.entity.EntityAhead.SWITCH.on()) {
++            weft.entity.EntityAhead.forEach(this.entities, entity, onServerThread);
++        } else {
++            this.forEach(entity);
++        }
++    }
++    // Weft end - lane
++
      public void forEach(Consumer<Entity> entity) {
 +        // Weft start - read ahead
 +        if (weft.entity.EntityAhead.SWITCH.on()) {
