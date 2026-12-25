@@ -41,6 +41,7 @@
 | On the same server | Paper | **Weft** |
 |---|---|---|
 | 400 players in a town | 6 ticks per second | **20 ticks per second** |
+| 120 players spread out, several tick threads | 4 ticks per second | **20 ticks per second** |
 | PvP with 18 plugins and scripts, most fighters at 20 ticks per second | 65 | **170** |
 | 20 players spread out, CPU of the whole server | 1.0 cores | **0.5 cores** |
 
@@ -50,10 +51,10 @@
 ## Features
 
 - **Your plugins stay as they are.** Drop in ordinary Paper plugins. As on Paper, plugin code runs on the main thread only.
-- **Faster on a single thread.** Weft cuts work that Paper repeats every tick for nothing. All numbers above are with one tick thread.
+- **Faster on a single thread.** Weft cuts work that Paper repeats every tick for nothing. All numbers above are with one tick thread, unless the table says otherwise.
 - **Checked against Paper.** We ran the same scenes on both and compared the world state 910 times, with no differences. Random ticks and natural spawning draw other random numbers, so we compared their odds statistically. [Details](docs/compatibility.md)
 - **Optimizations can be switched off.** Most have a switch of their own. Turn a suspicious one off with `-Dweft.<name>=false`, or all of them with `-Dweft.all=false`.
-- **The main tick on several threads (optional).** With 120 players spread out on 8 vCPUs, 4 threads made ticks another 3 times shorter. Off by default. [How to turn it on](docs/options.md#several-threads-off-by-default)
+- **The main tick on several threads.** On by default with 4 or more processors. Weft starts with one thread, measures whether helpers make ticks shorter, and uses them only while they do. With 120 players spread out on 8 vCPUs, ticks got almost 5 times shorter. [Details](docs/options.md#several-threads)
 
 ## Getting started
 

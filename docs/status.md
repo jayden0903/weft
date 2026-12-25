@@ -1,8 +1,8 @@
 # Status
 
-Beta 3 is out. Finished features are first collected and reviewed together on `next` and move to `main` after the review. The [releases](https://github.com/jayden0903/weft/releases) are built from `main`.
+Beta 4 is out. Finished features are first collected and reviewed together on `next` and move to `main` after the review. The [releases](https://github.com/jayden0903/weft/releases) are built from `main`.
 
-## What is in beta 3
+## What is in beta 4
 
 | Feature | Default |
 |---|---|
@@ -14,27 +14,28 @@ Beta 3 is out. Finished features are first collected and reviewed together on `n
 | Fixes for slow spots on servers with a lot of Skript (2.14.3, 2.16.2) and ProtocolLib (5.4.0) | on |
 | Loading of Java 25 classes | on |
 | Less work for the network threads: packets that no plugin acts on go past it, shortcuts for GrimAC 2.3.74 and ViaVersion 5.13.2 | on |
+| Cheap sending in crowds even if a plugin looks at every packet | on |
 | Compiled Skript triggers (Skript 2.14.3 only) | on |
 | Fix for Skript 2.14.3 sometimes failing to load its aliases | on |
 | Less memory in use, and memory given back when nobody is online | on |
 | Fewer long ticks when chunks load and when many players join or leave | on |
-| The world split into areas that tick on several threads (plugin code stays on the server thread) | off, `-Dweft.areas=true` |
-| One crowded place shared by several threads (needs `-Dweft.areas=true`) | off, `-Dweft.team=true` |
+| The world split into areas that tick on several threads (plugin code stays on the server thread) | on with 4 or more processors, while it makes ticks shorter |
+| One crowded place shared by several threads | the same |
 | Faster startup, and keeping the clock up on virtual servers | off, see the [options](options.md) |
 
 - New chunks are the same as on stock Paper if they are generated in the same order. In a single run on a Mac, overworld generation went from 30 to 311 chunks per second on 1 thread and from 116 to 897 on 4 threads.
-- Several threads help most when players are spread out, a little less in crowds, and not in PvP with many plugins. [Numbers](benchmarks.md#the-tick-on-several-threads-optional-off-by-default)
+- Several threads help most when players are spread out, a little less in crowds, and not in PvP with many plugins. There Weft usually stays with one thread by itself. [Numbers](benchmarks.md#several-threads)
 
 ## Reviews
 
 - **Everything joined together:** each beta got a review of all its changes, and the faults found were fixed. What was checked is in [Compatibility](compatibility.md).
-- **Ticking on several threads:** Reviewed as well, but one difference is not explained yet: on 6 threads, one test scene with plugins that interfere in fights ends differently than on one thread. It stays off by default. While land is still loading, some chunks near a player can also miss random ticks and mob spawns ([details](compatibility.md#checked-for-beta-3)).
-- **Not done yet:** runs of several hours, servers with real players, servers with 16 or more processors, Windows, and processors with two threads per core (only simulated).
+- **Ticking on several threads:** On by default since beta 4, after a review of its own. The test fight that ended differently on 6 threads is explained: the test plugin decided by how many ticks a player had been standing there, and that depends on how fast land loads. One thread differs from itself in the same way. With repeatable decisions, 1, 3, 4 and 6 threads end the same.
+- **Not done yet:** servers with real players, servers with 16 or more processors, Windows, and processors with two threads per core (only simulated).
 
 ## In progress
 
-- Cheaper sending in crowds when a plugin looks at every packet: today that costs about as much as on Paper
-- PvP with 200 fighters on 4 vCPUs
+- PvP with 200 fighters on 4 vCPUs: held in 11 of 16 runs so far
+- Other Minecraft versions, beginning with 1.20.1
 - Crowded places on several cores: about 3 times faster is the limit of the present design, so this needs another one
 
 ## Other branches

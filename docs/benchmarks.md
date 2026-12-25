@@ -1,6 +1,43 @@
 # Benchmarks
 
-All numbers were measured with bots, at night with many mobs. Weft has not been measured yet on a server with many real players. Two values are two runs. Weft ran as it does by default: the main tick on one thread. The comparisons with Paper, Folia and Leaf were made with the first beta. What changed since then is in the next two sections.
+All numbers were measured with bots, at night with many mobs. Weft has not been measured yet on a server with many real players. Two values are two runs. Unless a table says otherwise, the main tick ran on one thread, which was the default up to beta 3. The large comparison with Paper, Folia and Leaf was made with the first beta. What changed since then is in the next sections.
+
+## Beta 4
+
+EPYC 7003, 26 December 2026, on two equal servers at the same time, then swapped. The values are in the order of the pairs. Weft ran without any options. The tables were measured with builds shortly before the last one. What changed since then are repairs, and that helpers begin earlier with 4 to 7 processors. Short checks afterwards: 170 and 200 fighters were held in both of two runs (95% of the answers within 0.10 / 0.20 seconds with 200), 120 players spread out took 18.2 ms per tick on 8 vCPUs (one run), and 27.2 / 31.4 ms on 4 vCPUs with the final build.
+
+### Several threads
+
+On by default since beta 4 with 4 or more processors.
+
+| Average tick | Paper | One thread (`-Dweft.parallel=false`) | **Beta 4** |
+|---|---|---|---|
+| 120 players spread out, 4 vCPUs | 259 / 253 ms | – | **29.0 / 30.7 ms** |
+| The same, other pairs | – | 74.4 / 70.9 ms | **32.1 / 34.1 ms** |
+| 120 players spread out, 8 vCPUs | 280 / 326 ms | – | **15.8 / 15.4 ms** |
+| The same, other pairs | – | 72.8 / 75.7 ms | **15.3 / 15.9 ms** |
+| 100 players in a town, 8 vCPUs | – | 8.2 / 9.2 ms | **6.4 / 5.3 ms** |
+| 400 players in a town, 8 vCPUs | – | 18.8 / 19.3 ms | **15.5 / 15.5 ms** |
+| PvP with 18 plugins and scripts, 100 fighters, 8 vCPUs | – | **11.1 / 9.3 / 10.0 / 10.1 ms** | 11.4 / 9.5 / 10.5 / 10.4 ms |
+
+- **120 players spread out:** beta 4 held 20 ticks per second in all 8 runs, one thread 12.7 to 13.6, Paper 2.8 to 3.7. Paper was far beyond its limit here, so do not read this as a general factor: with 20 players it is about 3 times. These rows ran with a 5 GB heap, and Paper had 4.2 GB of it in use.
+- **While 120 players join on 4 processors** ticks stay long for a while: 10 to 16 ticks per second, and 20 only 56 and 61 seconds after the first player (two runs of the final build; 119 of the 120 were there after 24 seconds). Helpers began after 13 and 18 seconds. Without the rule that they begin at once when players are far apart, helpers began after 69 and 73 seconds, and 20 ticks per second were reached after 68 and 72. With 8 processors, 20 were reached 5 to 20 seconds after the last one had joined.
+- **In PvP with many plugins helpers bring nothing**, and trying them costs a little: the average tick was 2 to 5% longer in all four pairs. `one-thread=true` avoids that.
+- **In towns the slowest ticks can get longer.** With 400 players p99 was 35.8 / 29.9 ms instead of 26.3 / 29.3, and the longest tick 68 / 66 ms instead of 34 / 34.
+
+### Against beta 3, 4 vCPUs
+
+| | Beta 3 | **Beta 4** |
+|---|---|---|
+| 20 players spread out, average tick | 15.8 / 15.4 / 14.4 / 15.5 ms | 15.7 / 14.6 / 14.1 / 15.0 ms |
+| 100 players in a town, average tick | 8.4 / 7.8 ms | 8.2 / 8.7 ms |
+| PvP with 18 plugins and scripts, 200 fighters, 95% of the answers within | 1.28 / 1.03 s | **0.09 / 0.25 s** |
+| The same, memory in use after a collection (earlier build) | 2.75 / 2.50 GB | **1.27 / 1.10 GB** |
+| 250 players in a town and a plugin that sees every packet, network threads (earlier build) | 1.64 / 1.57 cores | **0.68 / 0.68 cores** |
+| 100 players join the PvP field, longest tick (six runs) | 212 to 391 ms | 199 to 351 ms |
+
+- **PvP: 170 fighters were held in all 16 runs, 200 in 11 of 16.** "Held" means 20 ticks per second and 95% of the answers within 0.25 seconds. In the other five runs it was 0.26 to 0.43 seconds, still at 20 ticks per second. All 4 processors are full then, and the bots run on them too.
+- **400 players in a town and a plugin that sees every packet** (Mac, one run each): the network threads took 0.66 cores, beta 3 and Paper's code 1.42.
 
 ## Beta 3 against beta 2
 
@@ -98,9 +135,9 @@ The tick times leave out the work between two ticks. That is why Paper has fewer
 
 167 chunks per second is all that five players flying at this speed need, so it is not Weft's limit.
 
-## The tick on several threads (optional, off by default)
+## A fixed number of tick threads (beta 3 and older)
 
-With `-Dweft.areas=true -Dweft.team=true`, several threads share the main tick. Average tick on the EPYC server with all 8 vCPUs, two runs each. The two rows for the town are from the changes in beta 3, the others from the first beta.
+Before beta 4 the number of threads was fixed by hand and did not change by itself. Average tick on the EPYC server with all 8 vCPUs, two runs each. The two rows for the town are from the changes in beta 3, the others from the first beta.
 
 | | 1 thread | 2 threads | 4 threads | 8 threads |
 |---|---|---|---|---|
@@ -118,7 +155,7 @@ With `-Dweft.areas=true -Dweft.team=true`, several threads share the main tick. 
 - **Ticks over new land:** Folia's are shorter (p95 4 ms, Weft 13 ms). With only 8 cores Paper's are as well (6 ms), but it makes less than half as many chunks.
 - **Many players joining at once:** Since beta 2, land appears later, because world generation steps back for the main thread. With 100 players joining within 20 seconds, 90% of it was there after 44 / 44 seconds instead of 38 / 42 in the first beta.
 - **100 spread-out players leaving at once:** The last ones stay in the world for up to about 2 seconds longer. With the first beta, the 4 and 5 GB heaps were nearly full for a moment, so give such a server more memory.
-- **Plugins that look at every packet:** Weft then sends no cheaper than Paper. With 400 players in a town and a plugin that counts all packets, the network threads took 1.46 cores, Paper's code 1.36, and Weft without that plugin's handlers 0.56 (Mac, one run each, beta 2). GrimAC 2.3.74 and ViaVersion 5.13.2 are known to Weft and do not cost this.
+- **PvP with many plugins on 8 or more processors:** 2 to 5% slower than with `one-thread=true`, because Weft now and then tries whether helper threads are worth it.
 
 **Memory is no longer on this list.** Beta 2 holds less than Paper: with 100 players in a town 357 MB instead of 534 MB (Mac, one run each). An empty server on the EPYC took 0.62 / 0.63 GB, Paper 0.97 / 1.87 GB, both with `-Xms128M -Xmx4G`. With `-Xms` equal to `-Xmx`, nothing is given back.
 

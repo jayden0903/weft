@@ -11,18 +11,23 @@ Most optimizations have a switch of their own.
 | `-Dweft.<name>=false` | Turns off one optimization |
 | `-Dweft.all=false` | Turns off all of them (if even the random numbers have to match Paper) |
 
-## Several threads (off by default)
+## Several threads
+
+With 4 or more processors, Weft may tick the world on several threads. It starts with the main thread alone. When ticks get long, it tries helper threads for a moment and keeps them only if ticks become shorter. The console says at the start how many threads there can be, and `/weft areas` says how many are in use.
+
+**Back to one thread:** write `one-thread=true` into `config/weft.properties` and restart. The server creates this file when it starts with several threads.
 
 | Option | What it does |
 |---|---|
-| `-Dweft.areas=true` | Splits the world into areas, one for each group of players far from the others, and ticks them on several threads |
-| `-Dweft.team=true` | Also shares one crowded place between the threads (needs `-Dweft.areas=true`) |
-| `-Dweft.threads=<n>` | Number of helper threads beside the main thread. Default: 2 on 4 processors, 3 on 5 to 8, 5 on more |
+| `-Dweft.parallel=false` | One tick thread, like `one-thread=true` in `config/weft.properties` |
+| `-Dweft.areas=true` | Several threads with fewer than 4 processors as well |
+| `-Dweft.team=false` | Only places far from each other are shared between the threads, not one crowded place |
+| `-Dweft.threads=<n>` | At most this many helper threads beside the main thread. Default: 2 with 4 processors, 3 with 5 to 7, 5 with 8 or more |
 
-On a server with 8 vCPUs, 4 threads made the average tick 3.2 times shorter with 120 spread-out players (measured with an earlier version), 2.0 to 2.2 times with 400 players in a town and 2.1 to 2.2 times with 100. In PvP with many plugins they brought next to nothing. [All numbers](benchmarks.md#the-tick-on-several-threads-optional-off-by-default)
-
-- Plugin code stays on the main thread. Listeners can hear the events of different areas in another order than on Paper, so try it with your plugins first.
-- More threads are not always better. On that server, 8 threads were slower than 4 in crowds.
+- **It helps most when players are spread out.** With 120 of them, ticks were 2.1 to 2.3 times shorter on 4 vCPUs and almost 5 times on 8. In PvP with many plugins it brings nothing, and Weft usually stays with one thread there. [All numbers](benchmarks.md#several-threads)
+- **When helpers start:** with 8 or more processors when ticks take over 6 ms, with 4 to 7 over 30 ms. If most players are in one place, 4 to 7 processors also wait until nobody has joined for a while, because trying helpers in a crowd costs a lot there.
+- **Plugin code stays on the main thread**, one listener at a time. While helpers are at work, listeners can hear the events of places far from each other in another order than on Paper. If a plugin behaves oddly, try `one-thread=true` first.
+- **If something goes wrong** on several threads, Weft says so in the console and goes on with one thread until the next restart. If a single mob or block throws an exception, Weft first looks for 100 ticks whether the same happens on one thread too, because then the threads are not the reason.
 - Nobody has measured a server with 16 or more processors yet.
 
 ## Shortcuts for network plugins (on by default)
