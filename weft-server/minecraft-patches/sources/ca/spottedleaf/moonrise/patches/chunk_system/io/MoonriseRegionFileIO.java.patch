@@ -46,6 +46,14 @@
          final ChunkIOTask task = taskController.chunkTasks.compute(CoordinateUtils.getChunkKey(chunkX, chunkZ),
              (final long keyInMap, final ChunkIOTask taskRunning) -> {
                  if (taskRunning == null || taskRunning.failedWrite) {
+@@ -781,6 +_,7 @@
+                 // need to add to waiters here, because the regionfile thread will use compute() to lock and check for cancellations
+                 if (!running.inProgressRead.addToAsyncWaiters(onComplete)) {
+                     callbackInfo.data = running.inProgressRead.value;
++                    running.inProgressRead.weft$found = true; // Weft - load through
+                     callbackInfo.throwable = running.inProgressRead.throwable;
+                     callbackInfo.completeNow = true;
+                     return running;
 @@ -1018,7 +_,10 @@
              }
          }
@@ -57,6 +65,42 @@
              this.inProgressWrite = write;
              synchronized (this) {
                  this.allPendingWrites.add(write);
+@@ -1149,12 +_,35 @@
+                 return;
+             }
+ 
++            // Weft start - load through
++            if (throwable == null && weft.save.LoadThrough.SWITCH.on()) {
++                this.weft$finishRead(compoundTag);
++                return;
++            }
++            // Weft end - load through
+             this.finishRead(compoundTag, throwable);
+             if (!this.tryAbortWrite()) {
+                 this.scheduleWriteCompress();
+             }
+         }
+ 
++        // Weft start - load through
++        private void weft$finishRead(final CompoundTag compoundTag) {
++            final InProgressRead read = this.inProgressRead;
++            final BiConsumer<CompoundTag, Throwable> last = read.weft$completeButLast(this, compoundTag);
++            final boolean gone = this.tryAbortWrite(); // out of the table: nobody finds the read from here on, and who has found it before has said so under the lock of the table
++            if (!gone) {
++                this.scheduleWriteCompress();
++            } else {
++                read.value = null;
++            }
++            if (last != null) {
++                weft.save.LoadThrough.hand(() -> read.weft$accept(this, last, gone && !read.weft$found ? compoundTag : compoundTag.copy()));
++            }
++            weft.worldgen.GiveWay.rest(); // Weft - generation gives way to the tick
++        }
++        // Weft end - load through
++
+         private void finishRead(final CompoundTag compoundTag, final Throwable throwable) {
+             this.inProgressRead.complete(this, compoundTag, throwable);
+         }
 @@ -1170,7 +_,8 @@
                  this.currentTask = task;
              }
@@ -83,6 +127,36 @@
                  LOGGER.error("Failed to write chunk data for task: " + this.toString(), thr);
              }
  
+@@ -1333,6 +_,29 @@
+                 return this.callbacks.remove(callback);
+             }
+ 
++            // Weft start - load through
++            /** Somebody has come after the end of the read and has taken the value. Under the lock of the table of tasks. */
++            private boolean weft$found;
++
++            /** {@link #complete}, but the last one who waits is left to the caller. Null if nobody waits. */
++            private BiConsumer<CompoundTag, Throwable> weft$completeButLast(final ChunkIOTask task, final CompoundTag value) {
++                this.value = value;
++                BiConsumer<CompoundTag, Throwable> consumer = this.callbacks.pollOrBlockAdds();
++                for (BiConsumer<CompoundTag, Throwable> next; consumer != null && (next = this.callbacks.pollOrBlockAdds()) != null; consumer = next) {
++                    this.weft$accept(task, consumer, value.copy());
++                }
++                return consumer;
++            }
++
++            private void weft$accept(final ChunkIOTask task, final BiConsumer<CompoundTag, Throwable> consumer, final CompoundTag value) {
++                try {
++                    consumer.accept(value, null);
++                } catch (final Throwable thr) {
++                    LOGGER.error("Callback " + ConcurrentUtil.genericToString(consumer) + " failed to handle chunk data (read) for task " + task.toString(), thr);
++                }
++            }
++            // Weft end - load through
++
+             public void complete(final ChunkIOTask task, final CompoundTag value, final Throwable throwable) {
+                 this.value = value;
+                 this.throwable = throwable;
 @@ -1359,7 +_,12 @@
  
              private final PrioritisedExecutor.PrioritisedTask writeTask;

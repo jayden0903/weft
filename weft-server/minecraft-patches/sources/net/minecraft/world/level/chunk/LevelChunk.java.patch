@@ -25,10 +25,12 @@
      // Paper end - rewrite chunk system
      // Paper start - get block chunk optimisation
      private static final BlockState AIR_BLOCKSTATE = Blocks.AIR.defaultBlockState();
-@@ -127,6 +_,158 @@
+@@ -127,6 +_,160 @@
      }
      // Paper end - get block chunk optimisation
  
++    /** A packet with what is in the chunk was made by its constructor, as {@code World.refreshChunk} and plugins do it that have written into the chunk in ways of their own. {@link weft.net.ChunkShare} looks at all of it then. */
++    public volatile boolean weft$readByOthers; // Weft - share chunk data between players
 +    // Weft start - tick table
 +    /** These belong to {@link weft.world.TickTable}: the row of this chunk or -1, up to when its ticks are counted, and what is known about spawn attempts here. */
 +    public int weft$row = -1;

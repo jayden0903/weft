@@ -8,7 +8,7 @@
              Path path1 = Files.createTempFile(path, player.getStringUUID() + "-", ".dat");
              NbtIo.writeCompressed(compoundTag, path1);
              Path path2 = path.resolve(player.getStringUUID() + ".dat");
-@@ -47,6 +_,20 @@
+@@ -47,6 +_,24 @@
          }
      }
  
@@ -23,6 +23,10 @@
 +            LOGGER.warn("Failed to save player data for {}", player.getScoreboardName(), var7); // Paper - Print exception
 +            return null;
 +        }
++    }
++
++    public Path weft$file(java.util.UUID player) {
++        return this.playerDir.toPath().resolve(player + ".dat");
 +    }
 +    // Weft end - files of players on a thread of their own
 +

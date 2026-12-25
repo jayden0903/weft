@@ -84,6 +84,14 @@ public final class WrittenText {
         mark(text, new WrittenText(said, text));
     }
 
+    /** The copy says the same as the text, so it has the same bytes as long as nobody changes it. */
+    static void follow(final MutableComponent text, final MutableComponent copy) {
+        final WrittenText written = of(text);
+        if (written != null && !written.changed && SWITCH.on()) {
+            mark(copy, new WrittenText(written.said, copy));
+        }
+    }
+
     private static void mark(final MutableComponent text, final WrittenText written) {
         text.weft$written = written;
         final List<Component> parts = text.getSiblings();

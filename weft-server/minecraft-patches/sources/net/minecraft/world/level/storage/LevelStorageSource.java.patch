@@ -1,0 +1,60 @@
+--- a/net/minecraft/world/level/storage/LevelStorageSource.java
++++ b/net/minecraft/world/level/storage/LevelStorageSource.java
+@@ -501,6 +_,7 @@
+ 
+         private Dynamic<?> getDataTag(boolean useFallback) throws IOException {
+             this.checkLock();
++            weft.save.PlayerFiles.await(this.levelDirectory.dataFile()); // Weft - level.dat of an autosave on a thread of its own
+             return LevelStorageSource.readLevelDataTagFixed(
+                 useFallback ? this.levelDirectory.oldDataFile() : this.levelDirectory.dataFile(), LevelStorageSource.this.fixerUpper
+             );
+@@ -517,8 +_,20 @@
+             this.saveLevelData(compoundTag1);
+         }
+ 
++        // Weft start - level.dat of an autosave on a thread of its own
++        /** {@link #saveDataTag} for the autosave: the values are those of now, the file comes a little later. */
++        public void weft$saveDataTagLater(RegistryAccess registries, WorldData serverConfiguration, @Nullable CompoundTag hostPlayerNBT) {
++            CompoundTag compoundTag = new CompoundTag();
++            compoundTag.put("Data", serverConfiguration.createTag(registries, hostPlayerNBT));
++            if (!weft.save.LevelData.save(this.levelDirectory.path(), this.levelDirectory.dataFile(), this.levelDirectory.oldDataFile(), compoundTag)) {
++                this.saveLevelData(compoundTag);
++            }
++        }
++        // Weft end - level.dat of an autosave on a thread of its own
++
+         private void saveLevelData(CompoundTag tag) {
+             Path path = this.levelDirectory.path();
++            weft.save.PlayerFiles.await(this.levelDirectory.dataFile()); // Weft - level.dat of an autosave on a thread of its own
+ 
+             try {
+                 Path path1 = Files.createTempFile(path, "level", ".dat");
+@@ -599,6 +_,7 @@
+ 
+         private void modifyLevelDataWithoutDatafix(Consumer<CompoundTag> modifier) throws IOException {
+             this.checkLock();
++            weft.save.PlayerFiles.await(this.levelDirectory.dataFile()); // Weft - level.dat of an autosave on a thread of its own
+             CompoundTag levelDataTagRaw = LevelStorageSource.readLevelDataTagRaw(this.levelDirectory.dataFile());
+             modifier.accept(levelDataTagRaw.getCompound("Data"));
+             this.saveLevelData(levelDataTagRaw);
+@@ -606,6 +_,7 @@
+ 
+         public long makeWorldBackup() throws IOException {
+             this.checkLock();
++            weft.save.PlayerFiles.await(this.levelDirectory.dataFile()); // Weft - level.dat of an autosave on a thread of its own
+             String string = LocalDateTime.now().format(LevelStorageSource.FORMATTER) + "_" + this.levelId;
+             Path backupPath = LevelStorageSource.this.getBackupPath();
+ 
+@@ -645,10 +_,12 @@
+ 
+         @Override
+         public void close() throws IOException {
++            weft.save.PlayerFiles.await(this.levelDirectory.dataFile()); // Weft - level.dat of an autosave on a thread of its own
+             this.lock.close();
+         }
+ 
+         public boolean restoreLevelDataFromOld() {
++            weft.save.PlayerFiles.await(this.levelDirectory.dataFile()); // Weft - level.dat of an autosave on a thread of its own
+             return Util.safeReplaceOrMoveFile(
+                 this.levelDirectory.dataFile(), this.levelDirectory.oldDataFile(), this.levelDirectory.corruptedDataFile(LocalDateTime.now()), true
+             );

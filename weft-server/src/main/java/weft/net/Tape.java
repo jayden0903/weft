@@ -50,6 +50,8 @@ import weft.team.Team;
 public final class Tape {
 
     public static final Switch SWITCH = Switch.of("tape", true);
+    /** Packets of which the server makes one for each player, all with the same content. */
+    private static final Switch OWN = Switch.of("tape.digging", true);
 
     /** The one of the main thread. */
     public static final Tape MAIN = new Tape(0);
@@ -281,7 +283,10 @@ public final class Tape {
                 final int number = numbers.number(listener.player);
                 if (number >= 0 && audience.contains(number) && roster.players[number] == listener) {
                     left = without(audience, number);
-                    listener.send(shared.object(listener.connection));
+                    final TapeConnection own = roster.connections[number];
+                    if (own == null || !own.answer(listener, shared, roster.injections != null && roster.injections.isQuiet(packet, about))) {
+                        listener.send(shared.object(listener.connection));
+                    }
                 }
             }
         }
@@ -308,6 +313,16 @@ public final class Tape {
             this.write(roster, shared, left);
         }
         return true;
+    }
+
+    private static final Switch ITSELF = Switch.of("tape.itself", true);
+
+    /** A packet about a player goes to himself, after the others have got it from the tracker. False if the caller has to do it. */
+    public static boolean toItself(final PlayerNumbers numbers, final Packet<?> packet, final ServerPlayer player) {
+        final Tape tape = ITSELF.on() && ticking ? here() : null;
+        final int number = tape == null || player.connection == null ? -1 : numbers.number(player);
+        return number >= 0 && numbers.isCurrent(number, player.connection) && numbers.connections()[number] == player.connection
+            && tape.broadcast(numbers, packet, Audience.only(number), player);
     }
 
     private void write(final Roster roster, final SharedPacket packet, final Audience audience) {
@@ -350,7 +365,6 @@ public final class Tape {
         }
         return this.broadcast(numbers, packet, Audience.of(bits));
     }
-
     /** Whether one object can stand for the packets that the server makes for each of these players. Not if a plugin with ProtocolLib wants to see them: what it writes into one is meant for one player. */
     public static boolean mayStandForAll(final PlayerNumbers numbers, final Packet<?> packet) {
         return mayStandForAll(numbers.roster().injections, packet);
@@ -358,6 +372,32 @@ public final class Tape {
 
     static boolean mayStandForAll(@Nullable final weft.compat.protocollib.Injections injections, final Packet<?> packet) {
         return injections == null || injections.ignores(packet);
+    }
+
+    /**
+     * The same for a packet of which the server makes one for each of these players but one, as for the cracks in a block that somebody digs.
+     *
+     * @param except the entity that does not get it. Who does not see the player {@code source} does not get it either
+     * @return false if nobody has got it, also if everybody needs one of his own, see {@link #mayStandForAll}
+     */
+    public static boolean sendOwn(final ServerLevel level, final ServerPlayer[] players, final int except, @Nullable final Player source, final java.util.function.Supplier<Packet<?>> packet) {
+        final Tape tape = OWN.on() && SWITCH.on() ? here() : null;
+        if (tape == null || TapeStrip.now() == null && !tape.isOpen()) {
+            return false;
+        }
+        final PlayerNumbers numbers = level.getChunkSource().chunkMap.weft$numbers;
+        final Packet<?> made = packet.get();
+        if (!mayStandForAll(numbers, made)) {
+            return false;
+        }
+        final ServerPlayerConnection[] connections = numbers.connections();
+        final long[] bits = new long[connections.length >> 6];
+        for (final ServerPlayer player : players) {
+            if (player.getId() != except && (source == null || player.weft$canSee(source)) && !numbers.add(player, connections, bits)) {
+                return false;
+            }
+        }
+        return tape.broadcast(numbers, made, Audience.of(bits), true);
     }
 
     /** The same for everybody near a place, with the conditions of {@code PlayerList.broadcast}. */
@@ -427,7 +467,7 @@ public final class Tape {
     }
 
     /** Whether all these players can be told with one object that an entity comes into their sight, see {@link weft.compat.protocollib.Injections#shares}. */
-    public static boolean shares(final PlayerNumbers numbers, final net.minecraft.network.protocol.game.ClientboundBundlePacket packet, final List<ServerPlayer> players) {
+    public static boolean shares(final PlayerNumbers numbers, final net.minecraft.network.protocol.game.ClientboundBundlePacket packet, final net.minecraft.world.entity.Entity about, final List<ServerPlayer> players) {
         final TapeStrip strip = TapeStrip.now();
         if (strip != null && !strip.knows(numbers)) {
             return false;
@@ -437,7 +477,13 @@ public final class Tape {
             return true;
         }
         final Audience audience = numbers.audience(players);
-        return audience != null && audience.words() <= roster.players.length >> 6 && roster.injections.shares(packet, audience, ticking, strip != null);
+        return audience != null && audience.words() <= roster.players.length >> 6 && roster.injections.shares(packet, about, audience, ticking, strip != null);
+    }
+
+    /** Whether ProtocolLib is there, but does nothing with a bundle that shows this entity to these players, see {@link weft.compat.protocollib.Injections#isQuiet}. The server thread, for what goes out at once. */
+    public static boolean isQuiet(final PlayerNumbers numbers, final Packet<?> packet, final net.minecraft.world.entity.Entity about, @Nullable final Audience audience) {
+        final Roster roster = TapeStrip.now() == null && audience != null ? numbers.roster() : null;
+        return roster != null && roster.injections != null && audience.words() <= roster.players.length >> 6 && roster.injections.isQuiet(packet, about);
     }
     // Weft end - quiet
 

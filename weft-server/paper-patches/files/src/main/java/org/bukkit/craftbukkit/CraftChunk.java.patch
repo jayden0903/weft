@@ -76,7 +76,7 @@
          // Paper end - Add getChunkSnapshot includeLightData parameter
          ChunkAccess chunk = this.getHandle(ChunkStatus.FULL);
  
-@@ -354,11 +_,13 @@
+@@ -354,16 +_,18 @@
  
      @Override
      public PersistentDataContainer getPersistentDataContainer() {
@@ -86,7 +86,14 @@
  
      @Override
      public LoadLevel getLoadLevel() {
+-        net.minecraft.world.level.chunk.LevelChunk chunk = this.worldServer.getChunkIfLoaded(this.getX(), this.getZ());
 +        weft.lane.Api.chunk(this.worldServer, this.x, this.z); // Weft - lane
-         net.minecraft.world.level.chunk.LevelChunk chunk = this.worldServer.getChunkIfLoaded(this.getX(), this.getZ());
++        net.minecraft.world.level.chunk.LevelChunk chunk = this.worldServer.weft$chunk(this.getX(), this.getZ()); // Weft - loaded chunks
          if (chunk == null) {
              return LoadLevel.UNLOADED;
+         }
+-        return LoadLevel.values()[chunk.getFullStatus().ordinal()];
++        return weft.world.LoadedChunks.level(chunk); // Weft - loaded chunks
+     }
+ 
+     @Override

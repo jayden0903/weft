@@ -30,8 +30,9 @@
  
      @Override
      public Date getDateAwarded(String criteria) {
+-        CriterionProgress criterion = this.handle.getCriterion(criteria);
 +        weft.lane.Api.stamped(this.weft$stamp); // Weft - lane
-         CriterionProgress criterion = this.handle.getCriterion(criteria);
++        CriterionProgress criterion = this.handle.weft$look(criteria); // Weft - nothing achieved yet
          return (criterion == null) ? null : criterion.getObtained() == null ? null : Date.from(criterion.getObtained()); // Paper - fix NPE if criterion isn't obtained
      }
  

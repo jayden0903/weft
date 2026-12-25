@@ -140,6 +140,36 @@ public final class Door {
         return injection != null && injection.isUnmarked() && injection.library.whoListens(injection.manager, injection.library.type(packets)) == ProtocolLib.NOBODY;
     }
 
+    /** The same for this packet, which is going to take that way. */
+    public boolean letsPast(final Channel seen, final Packet<?> packet) {
+        if (!this.letsPast(seen, packet.getClass())) {
+            return false;
+        }
+        final Injection injection = this.injection;
+        if (packet instanceof final ClientboundBundlePacket bundle && PairingRound.SWITCH.on() && injection.library.whoListens(injection.manager, bundle) != ProtocolLib.NOBODY) {
+            return false;
+        }
+        if (Weft.VERIFY) {
+            injection.verifyNobody(packet);
+        }
+        return true;
+    }
+
+    /** The same for a packet whose listeners are known to do nothing with it. */
+    public boolean letsQuietPast(final Channel seen, final Packet<?> packet) {
+        if (this.isOpen(seen) || !SINGLE.on() || !ProtocolLib.SWITCH.on() || !this.playing) {
+            return false;
+        }
+        final Injection injection = this.injection(seen);
+        if (injection == null || !injection.isUnmarked()) {
+            return false;
+        }
+        if (Weft.VERIFY) {
+            injection.verifyNobody(packet);
+        }
+        return true;
+    }
+
     /** The same for a flush, with which ProtocolLib never has anything to do. */
     @Nullable
     public Injection pastFlush(final Channel seen) {

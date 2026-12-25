@@ -53,7 +53,8 @@ public final class Activation {
     private double resets; // what the clock does not count: other ranges, wider players
     private int settings; // a hash of these
     private int length; // players for whom there is room
-    private double[] boxes = {}; // minX, minZ, maxX, maxZ per player, for each type
+    private double[] boxes = {}; // minX, minZ, maxX, maxZ per player
+    private final double[] ranges = new double[TYPES]; // around these boxes, for each type
     private double[] heights = {}; // minY, maxY per player
     private int[] chunks = {}; // minX, minZ, maxX, maxZ per player, where Paper looks for entities
 
@@ -70,7 +71,7 @@ public final class Activation {
         final SpigotWorldConfig config = level.spigotConfig;
         if (this.length < players.size()) {
             this.length = players.size() + 8;
-            this.boxes = new double[TYPES * BOX * this.length];
+            this.boxes = new double[BOX * this.length];
             this.heights = new double[2 * this.length];
             this.chunks = new int[CHUNKS * this.length];
         }
@@ -85,6 +86,10 @@ public final class Activation {
             final AABB box = player.getBoundingBox();
             final int index = this.players++;
             settings = (settings * 31 + player.getId()) * 31 + Float.floatToIntBits((float)(box.maxX - box.minX));
+            this.boxes[BOX * index] = box.minX;
+            this.boxes[BOX * index + 1] = box.minZ;
+            this.boxes[BOX * index + 2] = box.maxX;
+            this.boxes[BOX * index + 3] = box.maxZ;
             this.heights[2 * index] = box.minY - height;
             this.heights[2 * index + 1] = box.maxY + height;
             if (Mth.floor(box.minY - height - 2.0) >> 4 > level.getMinSectionY() || Mth.floor(box.maxY + height + 2.0) >> 4 < level.getMaxSectionY()) {
@@ -106,17 +111,7 @@ public final class Activation {
                 case MISC -> config.miscActivationRange;
             });
             settings = settings * 31 + range;
-            int to = type * BOX * this.length;
-            for (final Player player : players) {
-                if (config.ignoreSpectatorActivation && player.isSpectator()) {
-                    continue;
-                }
-                final AABB box = player.getBoundingBox().inflate(range, 0.0, range); // as Paper, also if the range is negative
-                this.boxes[to++] = box.minX;
-                this.boxes[to++] = box.minZ;
-                this.boxes[to++] = box.maxX;
-                this.boxes[to++] = box.maxZ;
-            }
+            this.ranges[type] = range;
         }
         for (final Player player : players) {
             player.activatedTick = MinecraftServer.currentTick;
@@ -198,28 +193,37 @@ public final class Activation {
         Verify.check("lazyactivation.far", left <= 0.0 || !(closest < left), () -> entity + " is " + closest + " out of range, not " + left);
     }
 
-    /** Where the box around the player for this kind of entity is. */
-    private int box(final Entity entity, final int player) {
-        return BOX * ((entity.defaultActivationState ? ALWAYS : entity.activationType.ordinal()) * this.length + player);
+    /** How far around the box of a player it counts for this kind of entity. */
+    private double range(final Entity entity) {
+        return this.ranges[entity.defaultActivationState ? ALWAYS : entity.activationType.ordinal()];
     }
 
     private boolean isNear(final Entity entity, final AABB box, final int player) {
-        final int i = this.box(entity, player);
-        final double[] boxes = this.boxes;
         final int chunkX = Mth.floor((box.minX + box.maxX) * 0.5) >> 4;
         final int chunkZ = Mth.floor((box.minZ + box.maxZ) * 0.5) >> 4;
-        return box.minX < boxes[i + 2] && box.maxX > boxes[i] && box.minZ < boxes[i + 3] && box.maxZ > boxes[i + 1]
+        final double range = this.range(entity);
+        return box.minX < this.end(player, 0, range) && box.maxX > this.begin(player, 0, range) && box.minZ < this.end(player, 1, range) && box.maxZ > this.begin(player, 1, range)
             && box.minY < this.heights[2 * player + 1] && box.maxY > this.heights[2 * player]
             // a big box can reach farther than the chunks where Paper looks for its entity
             && chunkX >= this.chunks[CHUNKS * player] && chunkX <= this.chunks[CHUNKS * player + 2]
             && chunkZ >= this.chunks[CHUNKS * player + 1] && chunkZ <= this.chunks[CHUNKS * player + 3];
     }
 
+    /** Where the range of a player begins, in x or z (0 or 1). A negative range turns the box around, as in {@link AABB#inflate}. */
+    private double begin(final int player, final int axis, final double range) {
+        final int i = BOX * player + axis;
+        return range >= 0.0 ? this.boxes[i] - range : Math.min(this.boxes[i] - range, this.boxes[i + 2] + range);
+    }
+
+    private double end(final int player, final int axis, final double range) {
+        final int i = BOX * player + axis;
+        return range >= 0.0 ? this.boxes[i + 2] + range : Math.max(this.boxes[i] - range, this.boxes[i + 2] + range);
+    }
+
     /** How far the box is away from the range of the player in x or z. Not positive if it is not outside in any of them. */
     private double gap(final Entity entity, final AABB box, final int player) {
-        final int i = this.box(entity, player);
-        final double[] boxes = this.boxes;
-        return Math.max(Math.max(boxes[i] - box.maxX, box.minX - boxes[i + 2]), Math.max(boxes[i + 1] - box.maxZ, box.minZ - boxes[i + 3]));
+        final double range = this.range(entity);
+        return Math.max(Math.max(this.begin(player, 0, range) - box.maxX, box.minX - this.end(player, 0, range)), Math.max(this.begin(player, 1, range) - box.maxZ, box.minZ - this.end(player, 1, range)));
     }
 
     /** What Paper's search does to the entities, which are left as they are. */

@@ -43,6 +43,22 @@ public final class LightData {
         final BitSet skyMask, final BitSet blockMask, final BitSet emptySkyMask, final BitSet emptyBlockMask,
         final List<byte[]> skyUpdates, final List<byte[]> blockUpdates
     ) {
+        return collect(pos, engine, skyLight, blockLight, skyMask, blockMask, emptySkyMask, emptyBlockMask, skyUpdates, blockUpdates, false);
+    }
+
+    /** {@link #collect} for all sections, with the arrays of the chunk itself. */
+    public static boolean collectLent(
+        final ChunkPos pos, final LevelLightEngine engine, final BitSet skyMask, final BitSet blockMask, final BitSet emptySkyMask, final BitSet emptyBlockMask,
+        final List<byte[]> skyUpdates, final List<byte[]> blockUpdates
+    ) {
+        return collect(pos, engine, null, null, skyMask, blockMask, emptySkyMask, emptyBlockMask, skyUpdates, blockUpdates, true);
+    }
+
+    private static boolean collect(
+        final ChunkPos pos, final LevelLightEngine engine, @Nullable final BitSet skyLight, @Nullable final BitSet blockLight,
+        final BitSet skyMask, final BitSet blockMask, final BitSet emptySkyMask, final BitSet emptyBlockMask,
+        final List<byte[]> skyUpdates, final List<byte[]> blockUpdates, final boolean lent
+    ) {
         if (!isServerEngine(engine)) {
             return false;
         }
@@ -53,10 +69,10 @@ public final class LightData {
             return true;
         }
         if (light.hasSkyLight() && hasSky(chunk)) {
-            collect(chunk.starlight$getSkyNibbles(), sections, skyLight, skyMask, emptySkyMask, skyUpdates);
+            collect(chunk.starlight$getSkyNibbles(), sections, skyLight, skyMask, emptySkyMask, skyUpdates, lent);
         }
         if (light.hasBlockLight()) {
-            collect(chunk.starlight$getBlockNibbles(), sections, blockLight, blockMask, emptyBlockMask, blockUpdates);
+            collect(chunk.starlight$getBlockNibbles(), sections, blockLight, blockMask, emptyBlockMask, blockUpdates, lent);
         }
         return true;
     }
@@ -76,13 +92,13 @@ public final class LightData {
 
     private static void collect(
         final SWMRNibbleArray[] nibbles, final int sections, @Nullable final BitSet include,
-        final BitSet mask, final BitSet emptyMask, final List<byte[]> updates
+        final BitSet mask, final BitSet emptyMask, final List<byte[]> updates, final boolean lent
     ) {
         for (int i = 0; i < sections; ++i) {
             if (include != null && !include.get(i)) {
                 continue;
             }
-            final DataLayer data = nibbles[i].toVanillaNibble(); // a copy already
+            final DataLayer data = lent ? nibbles[i].weft$lentNibble() : nibbles[i].toVanillaNibble(); // that one is a copy already
             if (data == null) {
                 continue;
             }

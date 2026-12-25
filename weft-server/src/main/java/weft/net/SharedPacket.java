@@ -75,6 +75,8 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import weft.Switch;
 import weft.Verify;
+import weft.Weft;
+import weft.text.OwnText;
 
 /** A packet that several players get, encoded by the event loop that needs it first. */
 final class SharedPacket {
@@ -103,6 +105,7 @@ final class SharedPacket {
         DataComponents.CUSTOM_MODEL_DATA, DataComponents.MAX_DAMAGE, DataComponents.HIDE_TOOLTIP
     ));
     private static final Switch LANGUAGES = Switch.of("tapetexts", true);
+    private static final Switch OWN_TEXTS = Switch.of("tape.owntexts", true);
     /**
      * Packets whose bytes depend on their content and on the language of the player, because the server translates text for him.
      * Many players have the same one.
@@ -208,12 +211,64 @@ final class SharedPacket {
         if (!this.ownObjects) {
             return this.packet;
         }
+        if (this.packet.getClass() == ClientboundBlockDestructionPacket.class) { // cracks that go away have the progress -1, which would come back from the bytes as 255
+            final ClientboundBlockDestructionPacket cracks = (ClientboundBlockDestructionPacket) this.packet;
+            return new ClientboundBlockDestructionPacket(cracks.getId(), cracks.getPos(), cracks.getProgress());
+        }
+        if (OWN_TEXTS.on()) {
+            final Packet<?> own = own(this.packet);
+            if (own != null) {
+                if (Weft.VERIFY) {
+                    this.verifyOwn(own, connection);
+                }
+                return own;
+            }
+        }
         try {
             PacketEncoder.weft$setLanguage(null); // it is translated after the plugins have seen it, as always
             return copy(this.packet, connection.weft$playProtocol);
         } catch (final Exception e) {
             return this.packet; // it cannot be encoded, and the pipeline knows what to do then
         }
+    }
+
+    /** A new packet that says the same, with a text that nothing else has. Null for all but texts that {@link OwnText} can copy. */
+    @Nullable
+    private static Packet<?> own(final Packet<?> packet) {
+        if (packet instanceof final ClientboundSystemChatPacket chat) {
+            final Component text = OwnText.of(chat.content());
+            return text == null ? null : new ClientboundSystemChatPacket(text, chat.overlay());
+        }
+        if (packet instanceof final ClientboundSetActionBarTextPacket bar) {
+            final Component text = OwnText.of(bar.text());
+            return text == null ? null : new ClientboundSetActionBarTextPacket(text);
+        }
+        if (packet instanceof final ClientboundSetTitleTextPacket title) {
+            final Component text = OwnText.of(title.text());
+            return text == null ? null : new ClientboundSetTitleTextPacket(text);
+        }
+        if (packet instanceof final ClientboundSetSubtitleTextPacket title) {
+            final Component text = OwnText.of(title.text());
+            return text == null ? null : new ClientboundSetSubtitleTextPacket(text);
+        }
+        if (packet.getClass() == ClientboundSetTitlesAnimationPacket.class) {
+            final ClientboundSetTitlesAnimationPacket times = (ClientboundSetTitlesAnimationPacket) packet;
+            return new ClientboundSetTitlesAnimationPacket(times.getFadeIn(), times.getStay(), times.getFadeOut());
+        }
+        return null;
+    }
+
+    /** Verify mode: whether it has the bytes of the shared one, and no part of its text. */
+    private void verifyOwn(final Packet<?> own, final Connection connection) {
+        Verify.check("tape.owntexts", own != this.packet && Arrays.equals(bytes(own, connection), bytes(this.packet, connection)), () -> own + " instead of " + this.packet);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static byte[] bytes(final Packet<?> packet, final Connection connection) {
+        PacketEncoder.weft$setLanguage(null);
+        final ByteBuf buffer = Unpooled.buffer();
+        ((StreamCodec) connection.weft$playProtocol.codec()).encode(buffer, packet);
+        return ByteBufUtil.getBytes(buffer);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

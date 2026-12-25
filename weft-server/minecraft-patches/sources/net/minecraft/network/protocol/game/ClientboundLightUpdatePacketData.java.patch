@@ -16,7 +16,7 @@
          for (int i = 0; i < lightEngine.getLightSectionCount(); i++) {
              if (skyLight == null || skyLight.get(i)) {
                  this.prepareSectionData(chunkPos, lightEngine, LightLayer.SKY, i, this.skyYMask, this.emptySkyYMask, this.skyUpdates);
-@@ -50,6 +_,24 @@
+@@ -50,6 +_,40 @@
          this.skyUpdates = buffer.readList(DATA_LAYER_STREAM_CODEC);
          this.blockUpdates = buffer.readList(DATA_LAYER_STREAM_CODEC);
      }
@@ -31,6 +31,22 @@
 +        this.blockUpdates = Lists.newArrayList();
 +        other.skyUpdates.forEach(data -> this.skyUpdates.add(data.clone()));
 +        other.blockUpdates.forEach(data -> this.blockUpdates.add(data.clone()));
++    }
++
++    private ClientboundLightUpdatePacketData() {
++        this.skyYMask = new BitSet();
++        this.blockYMask = new BitSet();
++        this.emptySkyYMask = new BitSet();
++        this.emptyBlockYMask = new BitSet();
++        this.skyUpdates = Lists.newArrayList();
++        this.blockUpdates = Lists.newArrayList();
++    }
++
++    /** All light of a chunk. Its arrays belong to the chunk, nobody may write into them. Null if this is not the server's own light engine. */
++    @Nullable
++    public static ClientboundLightUpdatePacketData weft$lent(ChunkPos chunkPos, LevelLightEngine lightEngine) {
++        ClientboundLightUpdatePacketData data = new ClientboundLightUpdatePacketData();
++        return weft.net.LightData.collectLent(chunkPos, lightEngine, data.skyYMask, data.blockYMask, data.emptySkyYMask, data.emptyBlockYMask, data.skyUpdates, data.blockUpdates) ? data : null;
 +    }
 +
 +    /** Nothing in the copy belongs to this one. */

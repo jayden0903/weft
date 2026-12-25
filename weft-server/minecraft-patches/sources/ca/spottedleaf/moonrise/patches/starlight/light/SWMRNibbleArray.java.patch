@@ -1,11 +1,11 @@
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/SWMRNibbleArray.java
-@@ -147,6 +_,30 @@
+@@ -147,6 +_,48 @@
          }
      }
  
 +    // Weft start - lent sections
-+    private boolean weft$lent; // storageVisible also belongs to somebody who saves it. Only with the monitor
++    private boolean weft$lent; // storageVisible also belongs to somebody who saves it or sends it to players. Only with the monitor
 +
 +    /** The visible data stays as it is from now on, the next change replaces the array. */
 +    public void weft$lend(final weft.world.LentSection to, final boolean sky) {
@@ -13,6 +13,24 @@
 +            final byte[] data = this.storageVisible;
 +            this.weft$lent = data != null;
 +            to.light(sky, data, this.stateVisible);
++        }
++    }
++
++    /** {@link #toVanillaNibble} without a copy: whoever gets it only reads, and the next change replaces the array. */
++    public DataLayer weft$lentNibble() {
++        synchronized (this) {
++            switch (this.stateVisible) {
++                case INIT_STATE_HIDDEN:
++                case INIT_STATE_NULL:
++                    return null;
++                case INIT_STATE_UNINIT:
++                    return new DataLayer();
++                case INIT_STATE_INIT:
++                    this.weft$lent = true;
++                    return new DataLayer(this.storageVisible);
++                default:
++                    throw new IllegalStateException();
++            }
 +        }
 +    }
 +

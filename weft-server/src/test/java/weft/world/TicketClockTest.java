@@ -71,4 +71,86 @@ class TicketClockTest {
             assertTrue(visits > 20 && visits < 1500, visits + " visits in 5000 ticks");
         }
     }
+
+    /**
+     * Many chunks of one region, against Paper's loop over a map of its own: the chunks of a tick come in the same order, and what is left stays in the same order too. That order decides
+     * in which order chunks lose their level and are unloaded.
+     */
+    @Test
+    void chunksComeInTheOrderOfPapersLoop() {
+        int together = 0, shorter = 0;
+        for (long seed = 0; seed < 60; ++seed) {
+            final SplittableRandom random = new SplittableRandom(seed);
+            final Long2IntOpenHashMap section = TicketClock.create();
+            final Long2IntOpenHashMap paper = new Long2IntOpenHashMap();
+            final Map<Long, SortedArraySet<Ticket<?>>> tickets = new HashMap<>();
+            final Map<Long, Map<Integer, Long>> countdown = new HashMap<>();
+            for (int tick = 0; tick < 600; ++tick) {
+                for (int i = random.nextInt(12) == 0 ? random.nextInt(1, 60) : 0; i > 0; --i) {
+                    final long chunk = random.nextInt(16) | (long) random.nextInt(16) << 32; // with 0, which the map treats differently
+                    final int key = random.nextInt(3);
+                    if (countdown.computeIfAbsent(chunk, c -> new HashMap<>()).containsKey(key)) {
+                        continue;
+                    }
+                    final long delay = random.nextInt(4) == 0 ? 1 + random.nextInt(90) : 20 + 20 * random.nextInt(3);
+                    final Ticket<Integer> ticket = new Ticket<>(TYPE, 33, key);
+                    ticket.moonrise$setRemoveDelay(delay);
+                    tickets.computeIfAbsent(chunk, c -> SortedArraySet.create(4)).add(ticket);
+                    section.addTo(chunk, 1);
+                    paper.addTo(chunk, 1);
+                    TicketClock.add(section, ticket, chunk);
+                    countdown.get(chunk).put(key, delay);
+                }
+                final List<Long> expected = new java.util.ArrayList<>();
+                for (final Iterator<it.unimi.dsi.fastutil.longs.Long2IntMap.Entry> iterator = paper.long2IntEntrySet().fastIterator(); iterator.hasNext();) {
+                    final it.unimi.dsi.fastutil.longs.Long2IntMap.Entry entry = iterator.next();
+                    final Map<Integer, Long> left = countdown.get(entry.getLongKey());
+                    final int before = left.size();
+                    left.replaceAll((key, delay) -> delay - 1L);
+                    left.values().removeIf(delay -> delay <= 0L);
+                    if (left.size() == before) {
+                        continue;
+                    }
+                    expected.add(entry.getLongKey());
+                    if (left.isEmpty()) {
+                        iterator.remove();
+                    } else {
+                        entry.setValue(left.size());
+                    }
+                }
+                final Predicate<Ticket<?>> expired = TicketClock.tick(section, null, null);
+                final List<Long> visited = new java.util.ArrayList<>();
+                if (expired != null) {
+                    if (!TicketClock.isShort(section, expired)) {
+                        // as the server does then
+                        for (final Iterator<it.unimi.dsi.fastutil.longs.Long2IntMap.Entry> iterator = section.long2IntEntrySet().fastIterator(); iterator.hasNext();) {
+                            final it.unimi.dsi.fastutil.longs.Long2IntMap.Entry entry = iterator.next();
+                            final long chunk = entry.getLongKey();
+                            final int gone = TicketClock.expire(section, TicketClock.due(section, expired, chunk), tickets.get(chunk));
+                            if (gone != 0) {
+                                visited.add(chunk);
+                                if (entry.getIntValue() == gone) {
+                                    iterator.remove();
+                                } else {
+                                    entry.setValue(entry.getIntValue() - gone);
+                                }
+                            }
+                        }
+                    } else {
+                        ++shorter;
+                        TicketClock.forEachDue(section, (chunk, due) -> {
+                            visited.add(chunk);
+                            return TicketClock.expire(section, due, tickets.get(chunk));
+                        });
+                    }
+                }
+                together += expected.size() > 1 ? 1 : 0;
+                final String where = "seed " + seed + ", tick " + tick;
+                assertEquals(expected, visited, where);
+                assertEquals(List.copyOf(paper.keySet()), List.copyOf(section.keySet()), where);
+                assertEquals(paper, section, where);
+            }
+        }
+        assertTrue(together > 500 && shorter > 500, together + " ticks with several chunks, " + shorter + " by the short way");
+    }
 }

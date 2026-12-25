@@ -444,7 +444,7 @@
              this.entity = entity;
              this.range = range;
              this.lastSectionPos = SectionPos.of(entity);
-@@ -1183,11 +_,122 @@
+@@ -1183,11 +_,126 @@
          }
  
          public void broadcast(Packet<?> packet) {
@@ -452,7 +452,11 @@
 +            // Weft start - tape
 +            if (weft.net.Tape.SWITCH.on()) {
 +                final weft.net.Tape tape = weft.net.Tape.here();
-+                if (tape != null && tape.broadcast(ChunkMap.this.weft$numbers, packet, this.weft$audience(), this.entity)) return; // Weft - quiet
++                if (tape != null) {
++                    weft.net.Audience audience = this.weft$audience();
++                    if (audience == null && weft.net.PlayerNumbers.FOREIGN.on()) audience = ChunkMap.this.weft$numbers.audienceOf(this.seenBy); // a plugin has put its own set there
++                    if (tape.broadcast(ChunkMap.this.weft$numbers, packet, audience, this.entity)) return; // Weft - quiet
++                }
 +            } else
 +            // Weft end - tape
 +            if (weft.net.TrackerBatch.broadcast(packet, this.seenBy)) return; // Weft - one task per player for tracker packets

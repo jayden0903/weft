@@ -1,6 +1,23 @@
 --- a/net/minecraft/util/SortedArraySet.java
 +++ b/net/minecraft/util/SortedArraySet.java
-@@ -75,6 +_,18 @@
+@@ -13,6 +_,8 @@
+     private final Comparator<T> comparator;
+     T[] contents;
+     int size;
++    /** Of each ticket its {@code weft$order}. Null if these are no tickets. */
++    @Nullable private long[] weft$orders; // Weft - ticket order
+ 
+     // Paper start - rewrite chunk system
+     @Override
+@@ -40,6 +_,7 @@
+         for (; i < len; ++i) {
+             final T curr = backingArray[i];
+             if (!filter.test(curr)) { // if test throws we're screwed
++                if (this.weft$orders != null) { this.weft$orders[lastIndex] = this.weft$orders[i]; } // Weft - ticket order
+                 backingArray[lastIndex++] = curr;
+             }
+         }
+@@ -75,12 +_,25 @@
          }
      }
  
@@ -19,3 +36,52 @@
      @Override
      public final SortedArraySet<T> moonrise$copy() {
          final SortedArraySet<T> ret = SortedArraySet.create(this.comparator, 0);
+ 
+         ret.size = this.size;
+         ret.contents = Arrays.copyOf(this.contents, this.size);
++        ret.weft$orders = this.weft$orders == null ? null : Arrays.copyOf(this.weft$orders, this.size); // Weft - ticket order
+ 
+         return ret;
+     }
+@@ -121,6 +_,7 @@
+     }
+ 
+     private int findIndex(T object) {
++        if (this.weft$orders != null && object instanceof net.minecraft.server.level.Ticket) { return weft.world.TicketOrder.find(this.contents, this.weft$orders, this.size, object, this.comparator); } // Weft - ticket order
+         return Arrays.binarySearch(this.contents, 0, this.size, object, this.comparator);
+     }
+ 
+@@ -151,6 +_,7 @@
+             Object[] objects = new Object[size];
+             System.arraycopy(this.contents, 0, objects, 0, this.size);
+             this.contents = (T[])castRawArray(objects);
++            if (this.weft$orders != null) { this.weft$orders = Arrays.copyOf(this.weft$orders, size); } // Weft - ticket order
+         }
+     }
+ 
+@@ -160,6 +_,17 @@
+             System.arraycopy(this.contents, index, this.contents, index + 1, this.size - index);
+         }
+ 
++        // Weft start - ticket order
++        if (element instanceof final net.minecraft.server.level.Ticket<?> ticket) {
++            if (this.weft$orders == null) {
++                this.weft$orders = new long[this.contents.length]; // all that are in it are tickets, so this is the first one
++            }
++            if (index != this.size) {
++                System.arraycopy(this.weft$orders, index, this.weft$orders, index + 1, this.size - index);
++            }
++            this.weft$orders[index] = ticket.weft$order;
++        }
++        // Weft end - ticket order
+         this.contents[index] = element;
+         this.size++;
+     }
+@@ -168,6 +_,7 @@
+         this.size--;
+         if (index != this.size) {
+             System.arraycopy(this.contents, index + 1, this.contents, index, this.size - index);
++            if (this.weft$orders != null) { System.arraycopy(this.weft$orders, index + 1, this.weft$orders, index, this.size - index); } // Weft - ticket order
+         }
+ 
+         this.contents[this.size] = null;

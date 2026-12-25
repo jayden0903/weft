@@ -77,10 +77,10 @@
 +    }
 +
 +    /**
-+     * By the thread that may write to this container. The data stays as it is from now on, for any thread, see {@link weft.world.LentSection}. With the
++     * By the thread that may write to this container. The data stays as it is from now on, for any thread, see {@link weft.world.LentSection} and {@link weft.net.ChunkShare}. With the
 +     * lock, because plugins write on other threads with it: otherwise such a write goes on into the data that was just lent, or takes the mark away.
 +     */
-+    final synchronized PalettedContainer.Data<T> weft$lend() {
++    public final synchronized PalettedContainer.Data<T> weft$lend() {
 +        this.weft$lent |= WEFT_LENT;
 +        return this.data;
 +    }

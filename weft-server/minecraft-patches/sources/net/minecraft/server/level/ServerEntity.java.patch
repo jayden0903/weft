@@ -211,7 +211,7 @@
      private void handleMinecartPosRot(NewMinecartBehavior behavior, byte yRot, byte xRot, boolean dirty) {
          this.sendDirtyEntityData();
          if (behavior.lerpSteps.isEmpty()) {
-@@ -307,10 +_,42 @@
+@@ -307,10 +_,50 @@
          player.connection.send(new ClientboundRemoveEntitiesPacket(this.entity.getId()));
      }
  
@@ -227,11 +227,19 @@
 +                this.addPairing(player);
 +            }
 +        }
-+        if (players.size() > 1) {
++        if (!players.isEmpty()) {
 +            final List<Packet<? super ClientGamePacketListener>> list = new ArrayList<>();
 +            this.sendPairingData(players.get(0), list::add); // the same for all of them, nobody sees himself
 +            final ClientboundBundlePacket packet = new ClientboundBundlePacket(list);
-+            if (weft.net.Tape.shares(numbers, packet, players) && (weft.net.TapeStrip.show(this.weft$tracker, this.entity, numbers, players, packet) || weft.net.Tape.here().broadcast(numbers, packet, numbers.audience(players), true, this.entity))) { // Weft - quiet
++            if (players.size() == 1) { // past the listeners of ProtocolLib if they do nothing with it
++                final ServerPlayer player = players.get(0);
++                final weft.net.Audience audience = numbers.audience(players);
++                if (!weft.net.TapeStrip.show(this.weft$tracker, this.entity, numbers, players, packet)
++                    && !(weft.net.Tape.isQuiet(numbers, packet, this.entity, audience) && weft.net.Tape.here().broadcast(numbers, packet, audience, false, this.entity))) player.connection.send(packet);
++                this.entity.startSeenByPlayer(player);
++                return;
++            }
++            if (weft.net.Tape.shares(numbers, packet, this.entity, players) && (weft.net.TapeStrip.show(this.weft$tracker, this.entity, numbers, players, packet) || weft.net.Tape.here().broadcast(numbers, packet, numbers.audience(players), true, this.entity))) { // Weft - quiet
 +                for (final ServerPlayer player : players) {
 +                    this.entity.startSeenByPlayer(player);
 +                }
@@ -255,3 +263,11 @@
          this.entity.startSeenByPlayer(player);
      }
  
+@@ -425,6 +_,7 @@
+     private void broadcastAndSend(Packet<?> packet) {
+         this.broadcast.accept(packet);
+         if (this.entity instanceof ServerPlayer) {
++            if (!weft.net.Tape.toItself(this.level.getChunkSource().chunkMap.weft$numbers, packet, (ServerPlayer)this.entity)) // Weft - tape
+             ((ServerPlayer)this.entity).connection.send(packet);
+         }
+     }

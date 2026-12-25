@@ -1,0 +1,11 @@
+--- a/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java
++++ b/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java
+@@ -433,7 +_,7 @@
+                         reader.skipWhitespace();
+                         map.put(resourceLocation, advancementProgress -> {
+                             for (Entry<String, Predicate<CriterionProgress>> entry : map1.entrySet()) {
+-                                CriterionProgress criterion = advancementProgress.getCriterion(entry.getKey());
++                                CriterionProgress criterion = advancementProgress.weft$look(entry.getKey()); // Weft - nothing achieved yet
+                                 if (criterion == null || !entry.getValue().test(criterion)) {
+                                     return false;
+                                 }

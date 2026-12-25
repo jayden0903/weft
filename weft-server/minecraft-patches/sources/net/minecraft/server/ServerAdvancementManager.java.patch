@@ -1,0 +1,10 @@
+--- a/net/minecraft/server/ServerAdvancementManager.java
++++ b/net/minecraft/server/ServerAdvancementManager.java
+@@ -55,6 +_,7 @@
+         }
+ 
+         this.tree = advancementTree;
++        weft.player.FreshProgress.forget(); // Weft - nothing achieved yet
+     }
+ 
+     private void validate(ResourceLocation location, Advancement advancement) {

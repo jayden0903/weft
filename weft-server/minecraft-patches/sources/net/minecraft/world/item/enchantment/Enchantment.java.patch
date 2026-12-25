@@ -1,5 +1,22 @@
 --- a/net/minecraft/world/item/enchantment/Enchantment.java
 +++ b/net/minecraft/world/item/enchantment/Enchantment.java
+@@ -126,6 +_,16 @@
+     }
+ 
+     public boolean matchingSlot(EquipmentSlot slot) {
++        // Weft start - enchantment kinds - without a stream
++        if (weft.entity.EnchantmentKinds.SWITCH.on()) {
++            for (final EquipmentSlotGroup group : this.definition.slots()) {
++                if (group.test(slot)) {
++                    return true;
++                }
++            }
++            return false;
++        }
++        // Weft end - enchantment kinds
+         return this.definition.slots().stream().anyMatch(equipmentSlotGroup -> equipmentSlotGroup.test(slot));
+     }
+ 
 @@ -194,10 +_,8 @@
      }
  

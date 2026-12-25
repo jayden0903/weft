@@ -97,3 +97,21 @@
          boolean flag = false;
          AdvancementProgress orStartProgress = this.getOrStartProgress(advancement);
          boolean isDone = orStartProgress.isDone();
+@@ -237,7 +_,7 @@
+         AdvancementProgress orStartProgress = this.getOrStartProgress(advancement);
+         if (!orStartProgress.isDone()) {
+             for (Entry<String, Criterion<?>> entry : advancement.value().criteria().entrySet()) {
+-                CriterionProgress criterion = orStartProgress.getCriterion(entry.getKey());
++                CriterionProgress criterion = orStartProgress.weft$look(entry.getKey()); // Weft - nothing achieved yet
+                 if (criterion != null && !criterion.isDone()) {
+                     this.registerListener(advancement, entry.getKey(), entry.getValue());
+                 }
+@@ -253,7 +_,7 @@
+         AdvancementProgress orStartProgress = this.getOrStartProgress(advancement);
+ 
+         for (Entry<String, Criterion<?>> entry : advancement.value().criteria().entrySet()) {
+-            CriterionProgress criterion = orStartProgress.getCriterion(entry.getKey());
++            CriterionProgress criterion = orStartProgress.weft$look(entry.getKey()); // Weft - nothing achieved yet
+             if (criterion != null && (criterion.isDone() || orStartProgress.isDone())) {
+                 this.removeListener(advancement, entry.getKey(), entry.getValue());
+             }

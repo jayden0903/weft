@@ -1,5 +1,13 @@
 --- a/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
+@@ -78,6 +_,7 @@
+     }
+ 
+     public void startConfiguration() {
++        weft.player.JoinChunks.expect(this.server, this.gameProfile.getId()); // Weft - chunks for who joins
+         this.send(new ClientboundCustomPayloadPacket(new BrandPayload(this.server.getServerModName())));
+         ServerLinks serverLinks = this.server.serverLinks();
+         // CraftBukkit start
 @@ -135,6 +_,11 @@
          if (this.synchronizeRegistriesTask == null) {
              throw new IllegalStateException("Unexpected response from client: received pack selection, but no negotiation ongoing");

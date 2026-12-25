@@ -39,7 +39,15 @@ public final class HugePages {
     private static final int MADV_COLLAPSE = 25; // what is there already, since Linux 6.1. Before, the kernel's own thread does it slowly
     private static final int[] PAUSES = {0, 60, 120, 300, 600}; // seconds, then the last one again and again
 
+    private static boolean again;
+
     private HugePages() {
+    }
+
+    /** The heap was given back and grows again: looks a minute from now, and then as after the start. */
+    static synchronized void again() {
+        again = true;
+        HugePages.class.notifyAll();
     }
 
     /** One private piece of memory without a file. */
@@ -79,7 +87,18 @@ public final class HugePages {
             final int small = Function.getFunction("c", "getpagesize").invokeInt(new Object[0]);
             final LongOpenHashSet done = new LongOpenHashSet(); // blocks that have been handled and are still in memory
             for (int round = 0; ; ++round) {
-                Thread.sleep(PAUSES[Math.min(round, PAUSES.length - 1)] * 1000L);
+                synchronized (HugePages.class) {
+                    final long until = System.nanoTime() + PAUSES[Math.min(round, PAUSES.length - 1)] * 1_000_000_000L;
+                    for (long left; !again && (left = until - System.nanoTime()) > 0L; ) {
+                        HugePages.class.wait(left / 1_000_000L + 1L);
+                    }
+                    if (again) { // what was handled may have been given back and be new memory now
+                        again = false;
+                        done.clear();
+                        round = 0;
+                        continue;
+                    }
+                }
                 final long start = System.nanoTime();
                 long asked = 0L;
                 long made = 0L;

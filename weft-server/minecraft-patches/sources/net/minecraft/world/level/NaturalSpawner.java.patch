@@ -69,6 +69,20 @@
          ServerLevel level, StructureManager structureManager, ChunkGenerator generator, MobCategory category, MobSpawnSettings.SpawnerData data, BlockPos pos
      ) {
          return mobsAt(level, structureManager, generator, category, pos, null).unwrap().contains(data);
+@@ -437,6 +_,13 @@
+     public static boolean isInNetherFortressBounds(BlockPos pos, ServerLevel level, MobCategory category, StructureManager structureManager) {
+         if (category == MobCategory.MONSTER && level.getBlockState(pos.below()).is(Blocks.NETHER_BRICKS)) {
+             Structure structure = structureManager.registryAccess().lookupOrThrow(Registries.STRUCTURE).getValue(BuiltinStructures.FORTRESS);
++            // Weft start - structure starts
++            if (structure != null && structureManager.level == level && weft.world.StructureStarts.SWITCH.on()) {
++                return level.weft$structureStarts.isInside(
++                    structure, level.getChunk(pos.getX() >> 4, pos.getZ() >> 4, net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_REFERENCES).getReferencesForStructure(structure), pos, false
++                );
++            }
++            // Weft end - structure starts
+             return structure != null && structureManager.getStructureAt(pos, structure).isValid();
+         } else {
+             return false;
 @@ -584,7 +_,7 @@
          private EntityType<?> lastCheckedType;
          private double lastCharge;

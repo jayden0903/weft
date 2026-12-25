@@ -18,6 +18,8 @@ public final class Together {
     private final Seat seat = Seat.take();
     /** Of the triggers that call functions of scripts, or null. */
     private final Still calls;
+    /** Events for which a note has to have been right before the note of all takes it in. */
+    private static final int LASTS = 2;
     /** Times that the notes could not be put together, one after the other. */
     private int failed;
 
@@ -66,11 +68,9 @@ public final class Together {
         final Sight sight = Sight.of(null, player, null, event);
         try {
             for (long left = nothing; left != 0L; left &= left - 1L) {
-                final Note note = this.of[Long.numberOfTrailingZeros(left)].note(player);
-                if (note == null || note.answer != Note.NOTHING || note.epoch != sight.epoch || note.ask(player) != Note.NOTHING) { // the last: a trigger that came after it may have done something
+                if (!addTo(sight, this.of[Long.numberOfTrailingZeros(left)].note(player), player)) {
                     return;
                 }
-                sight.add(note);
             }
             final Note[] notes = Note.room(player, this.seat.place);
             Note note = this.seat.note(notes);
@@ -88,7 +88,58 @@ public final class Together {
         }
     }
 
+    /** False if the note is not right any more: a trigger that came after it has done something. What is written then would say that it is right with what is there now. */
+    private static boolean addTo(final Sight sight, final Note note, final ServerPlayer player) {
+        if (note == null || note.answer != Note.NOTHING || note.epoch != sight.epoch || note.ask(player) != Note.NOTHING) {
+            return false;
+        }
+        sight.add(note);
+        return true;
+    }
+
+    /**
+     * The note of all is still right, but some of the others have nothing to do either.
+     *
+     * @param nothing the triggers that were asked just now and would do nothing
+     */
+    public void add(final Event event, final long nothing) {
+        final ServerPlayer player = player(event);
+        final Note all = player == null || this.failed >= 64 && (++this.failed & 63) != 0 ? null : this.seat.note(player.weft$notes);
+        if (all == null || all.over || all.answer != Note.NOTHING) {
+            return;
+        }
+        long more = 0L;
+        for (long left = nothing & ~all.triggers; left != 0L; left &= left - 1L) {
+            final Note note = this.of[Long.numberOfTrailingZeros(left)].note(player);
+            if (note != null && note.lasted >= LASTS && note.answer == Note.NOTHING && note.epoch == all.epoch) { // one that changes all the time would only take the others with it
+                more |= left & -left;
+            }
+        }
+        if (more == 0L) {
+            return;
+        }
+        final Sight sight = Sight.of(null, player, null, event);
+        try {
+            if (!addTo(sight, all, player)) {
+                return;
+            }
+            for (long left = more; left != 0L; left &= left - 1L) {
+                if (!addTo(sight, this.of[Long.numberOfTrailingZeros(left)].note(player), player)) {
+                    return;
+                }
+            }
+            all.triggers |= more;
+            sight.write(all, Note.NOTHING);
+            this.failed = 0;
+        } catch (final Sight.Stop stop) {
+            ++this.failed;
+        } finally {
+            sight.over();
+        }
+    }
+
     /** Whether the trigger can be left out. With -Dweft.verify=true it runs nevertheless and must not do anything. */
     public boolean leaves(final int trigger) {
         return !Weft.VERIFY || this.of[trigger].isNothing();
-    }}
+    }
+}

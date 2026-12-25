@@ -140,6 +140,19 @@ final class TapeReader {
         this.touched.clear();
     }
 
+    /** One packet for one of the connections that is on no tape, and flushes it. */
+    void deliver(final TapeConnection connection, final SharedPacket packet) {
+        ++this.drain;
+        try {
+            connection.deliver(packet, false);
+            connection.end();
+            connection.flushAnswer();
+        } catch (final Throwable e) {
+            connection.fail(e);
+        }
+        this.touched.clear();
+    }
+
     private void deliver(final Tape.Segment segment, final int index) {
         final Roster roster = segment.rosters[index];
         if (roster != this.roster) {

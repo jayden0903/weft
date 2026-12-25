@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray;
 import java.util.ArrayList;
@@ -275,5 +276,29 @@ class LentSectionTest {
         for (int at = 0; at < 256; ++at) {
             section.states.getAndSetUnchecked(at & 15, y, at >> 4, state);
         }
+    }
+
+    /** What players get sent is the array of the chunk itself, and stays as it was when the light changes. */
+    @Test
+    void lightForPlayers() {
+        final SWMRNibbleArray light = new SWMRNibbleArray();
+        assertTrue(light.weft$lentNibble().isEmpty());
+        light.set(5, 7);
+        light.updateVisible();
+        final byte[] lent = light.weft$lentNibble().getData();
+        assertSame(lent, light.weft$lentNibble().getData());
+        final byte[] before = lent.clone();
+        light.set(5, 3);
+        light.set(4000, 15);
+        assertArrayEquals(before, lent);
+        light.updateVisible();
+        assertArrayEquals(before, lent);
+        assertEquals(3, light.getVisible(5));
+        assertEquals(15, light.getVisible(4000));
+        final byte[] now = light.toVanillaNibble().getData();
+        assertArrayEquals(now, light.weft$lentNibble().getData());
+        light.setNull();
+        light.updateVisible();
+        assertNull(light.weft$lentNibble());
     }
 }

@@ -45,7 +45,10 @@ public final class Crowd {
     /** A cell with more entities or obstacles than its bits can count. Stays like that, nobody knows any more how many there are. */
     private static final short OVERFLOWN = -1;
 
-    private final short[] counts = new short[BRICKS * 64];
+    /** For a level in which no such entity has been yet, as often in the Nether and the End and in the worlds of small games. Nobody writes to it. */
+    private static final short[] NOBODY = new short[BRICKS * 64];
+    /** Not volatile: only who comes into the level at this moment can be missed by another thread. */
+    private short[] counts = NOBODY;
     /** As long as there is one nothing is known. */
     private int giants;
     private static final VarHandle GIANTS;
@@ -64,7 +67,16 @@ public final class Crowd {
         if (entity.weft$classInfo.pushable() || entity.moonrise$isHardColliding()) {
             final AABB box = entity.getBoundingBox();
             entity.weft$crowd = this;
+            if (this.counts == NOBODY) {
+                this.open();
+            }
             this.enter(entity, cell(box.minX), cell(box.minY), cell(box.minZ), cell(box.maxX), cell(box.maxY), cell(box.maxZ));
+        }
+    }
+
+    private synchronized void open() {
+        if (this.counts == NOBODY) {
+            this.counts = new short[NOBODY.length];
         }
     }
 

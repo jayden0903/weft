@@ -1,0 +1,24 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/GenericDataLoadTask.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/GenericDataLoadTask.java
+@@ -273,7 +_,7 @@
+                 if (GenericDataLoadTask.this.processOffMain != null) {
+                     this.offMainTask.data = compoundTag;
+                     this.offMainTask.throwable = throwable;
+-                    GenericDataLoadTask.this.processOffMain.queue();
++                    weft.save.LoadThrough.next(GenericDataLoadTask.this.processOffMain); // Weft - load through
+                     return;
+                 } else {
+                     // no off-main task, so go straight to main
+@@ -308,7 +_,11 @@
+                 // cancelled
+                 return;
+             }
+-            final TaskResult<OnMain, Throwable> newData = GenericDataLoadTask.this.runOffMain(this.data, this.throwable);
++            // Weft start - load through
++            final CompoundTag data = this.data;
++            this.data = null; // the task lives on until everything of the chunk is there
++            final TaskResult<OnMain, Throwable> newData = GenericDataLoadTask.this.runOffMain(data, this.throwable);
++            // Weft end - load through
+ 
+             if (GenericDataLoadTask.this.stageAndReferenceCount.get() == STAGE_CANCELLED) {
+                 // don't try to schedule further

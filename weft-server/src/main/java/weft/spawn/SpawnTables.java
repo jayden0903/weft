@@ -31,6 +31,9 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSpawnOverride;
 import net.minecraft.world.level.levelgen.structure.structures.NetherFortressStructure;
 import org.bukkit.craftbukkit.generator.CustomChunkGenerator;
+import weft.Switch;
+import weft.Verify;
+import weft.Weft;
 import weft.ai.StateFacts;
 import weft.entity.ClassInfo;
 
@@ -95,6 +98,10 @@ public final class SpawnTables {
     private boolean listsKnown;
     private boolean costsKnown;
 
+    private static final Switch ROUND = Switch.of("spawntables.round", true);
+    /** So many ticks takes a round over all inputs. */
+    private static final int TURNS = 16;
+    private int turn;
     private int next; // of inputs, during a check
     private boolean same;
 
@@ -147,10 +154,61 @@ public final class SpawnTables {
             || this.biomes.size() != this.biomeHolders.size() || this.structures.size() != this.structureHolders.size()) {
             return false;
         }
+        if (ROUND.on()) {
+            final boolean same = this.isPartCurrent();
+            if (Weft.VERIFY && same) {
+                Verify.check("spawntables.round", this.isAllCurrent(), () -> "somebody has exchanged the spawns of a biome, a structure or a type");
+            }
+            return same;
+        }
+        return this.isAllCurrent();
+    }
+
+    private boolean isAllCurrent() {
         this.next = 0;
         this.same = true;
         this.visitInputs(input -> this.same &= this.inputs[this.next++] == input);
         return this.same;
+    }
+
+    /**
+     * The generator and the tags in every tick, because both can change by themselves. Nothing in the server or in its API writes the others once it runs. So for a plugin that does it by
+     * reflection there is only a slow round over them.
+     */
+    private boolean isPartCurrent() {
+        final Object[] inputs = this.inputs;
+        if (inputs[0] != this.level.getChunkSource().getGenerator()) {
+            return false;
+        }
+        int next = inputs.length - this.biomesWithFish.size();
+        final int fixed = next;
+        for (final Holder<Biome> biome : this.biomesWithFish) {
+            if (inputs[next++] != (Object)biome.is(BiomeTags.REDUCED_WATER_AMBIENT_SPAWNS)) {
+                return false;
+            }
+        }
+        this.turn = this.turn + 1 & TURNS - 1;
+        for (int i = 1 + this.turn; i < fixed; i += TURNS) {
+            if (inputs[i] != this.input(i - 1)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** One of {@link #visitInputs}, counted from the first biome. */
+    private Object input(int index) {
+        final int biomes = 2 * this.biomeHolders.size();
+        if (index < biomes) {
+            final MobSpawnSettings settings = this.biomeHolders.get(index >> 1).value().getMobSettings();
+            return (index & 1) == 0 ? settings.weft$spawners() : settings.weft$spawnCosts();
+        }
+        index -= biomes;
+        if (index < this.structureHolders.size()) {
+            return this.structureHolders.get(index).value().spawnOverrides();
+        }
+        index -= this.structureHolders.size();
+        return index < this.listArray.length ? this.listArray[index].unwrap() : SpawnPlacements.weft$rules(this.typeArray[index - this.listArray.length]);
     }
 
     // a config reload writes into the same objects, so these two are compared by value

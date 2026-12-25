@@ -27,15 +27,19 @@ import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
+import net.minecraft.ChatFormatting;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.CompressionEncoder;
 import net.minecraft.network.Connection;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.AfterAll;
@@ -44,6 +48,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -399,6 +404,36 @@ class TapeConnectionTest {
         }
     }
 
+    /** The answer to a player's own packet is flushed once, as in Paper, also if it was made between two ticks and a handler waits for it. */
+    @Test
+    void anAnswerIsFlushedOnce() throws Exception {
+        final int[] flushes = {0};
+        try (Player player = new Player(new Plugin() {
+            @Override
+            void packet(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+                promise.addListener(future -> {
+                });
+                context.write(packet, promise);
+            }
+
+            @Override
+            public void flush(final ChannelHandlerContext context) throws Exception {
+                ++flushes[0];
+                super.flush(context);
+            }
+        })) {
+            send(List.of(player), 1);
+            assertEquals(List.of(1), player.received(1));
+            for (final boolean news : new boolean[] {false, true}) {
+                final SharedPacket shared = new SharedPacket(packet(2), true, news);
+                final int before = loops.next().submit(() -> flushes[0]).get(10, TimeUnit.SECONDS);
+                loops.next().submit(() -> player.tape.reader.deliver(player.tape, shared)).get(10, TimeUnit.SECONDS);
+                assertEquals(List.of(2), player.received(1));
+                assertEquals(before + 1, loops.next().submit(() -> flushes[0]).get(10, TimeUnit.SECONDS));
+            }
+        }
+    }
+
     private static class Watcher extends Plugin implements PacketWatcher {
 
         int answer = IGNORES;
@@ -599,6 +634,74 @@ class TapeConnectionTest {
         assertFalse(Pass.ignores(watcher, Unpooled.wrappedBuffer(new byte[] {(byte) 134, 0, 1}))); // six, written longer than it has to be
         assertFalse(Pass.ignores(watcher, Unpooled.wrappedBuffer(new byte[] {(byte) 134, (byte) 128, 0, 1})));
         assertFalse(Pass.ignores(watcher, Unpooled.wrappedBuffer(new byte[] {5, -1, -1, -1, -1, -1, 1})));
+    }
+
+    private static String line(final ClientboundSystemChatPacket packet) {
+        return packet.content().getString() + packet.content().getStyle().getColor();
+    }
+
+    /** What has arrived there, a text as it is and the others by their entity. */
+    private static List<String> read(final Player player, final int expected) throws IOException {
+        final List<String> read = new ArrayList<>();
+        final DataInputStream in = new DataInputStream(player.client.getInputStream());
+        while (read.size() < expected) {
+            final byte[] packet = new byte[in.readUnsignedByte()];
+            in.readFully(packet);
+            assertEquals(0, packet[0]); // not compressed
+            final Object found = play.codec().decode(Unpooled.wrappedBuffer(packet, 1, packet.length - 1));
+            read.add(found instanceof final ClientboundSystemChatPacket chat ? line(chat) : String.valueOf(((ClientboundRemoveEntitiesPacket) found).getEntityIds().getInt(0)));
+        }
+        return read;
+    }
+
+    /**
+     * One packet of the server for several players, one after the other. A plugin changes what it sees of one of them, another plugin looks only at what a second one gets, and the third has none.
+     * Nobody else gets the change, also not the same player the next time, and everything stays in order and is flushed.
+     */
+    @Test
+    void aPluginChangesWhatOnePlayerGets() throws Exception {
+        try (Player changed = new Player(null); Player watched = new Player(null); Player plain = new Player(new PassesOn())) {
+            final List<Object> seen = new ArrayList<>();
+            for (final Player player : List.of(changed, watched)) {
+                player.connection.channel.pipeline().addBefore("packet_handler", "objects", new ChannelOutboundHandlerAdapter() {
+                    @Override
+                    public void write(final ChannelHandlerContext context, final Object message, final ChannelPromise promise) throws Exception {
+                        if (message instanceof final ClientboundSystemChatPacket chat) {
+                            seen.add(chat);
+                            if (player == changed) {
+                                ((MutableComponent) chat.content()).withStyle(ChatFormatting.BLUE);
+                                chat.content().getSiblings().add(Component.literal("!"));
+                            }
+                        }
+                        super.write(context, message, promise);
+                    }
+                });
+            }
+            final ClientboundSystemChatPacket packet = new ClientboundSystemChatPacket(Component.literal("hp ").append("20"), true);
+            final SharedPacket shared = new SharedPacket(packet, true);
+            final List<Player> players = List.of(changed, watched, plain);
+            for (int round = 0; round < 3; ++round) {
+                send(players, true, 1, 2);
+                for (final Player player : players) {
+                    loops.next().submit(() -> player.tape.reader.deliver(player.tape, shared)).get(10, TimeUnit.SECONDS);
+                }
+                send(players, 3);
+                assertEquals(List.of("1", "2", "hp 20!blue", "3"), read(changed, 4));
+                assertEquals(List.of("1", "2", "hp 20null", "3"), read(watched, 4));
+                assertEquals(List.of("1", "2", "hp 20null", "3"), read(plain, 4));
+            }
+            loops.next().submit(() -> plain.tape.reader.deliver(plain.tape, shared)).get(10, TimeUnit.SECONDS);
+            assertEquals(List.of("hp 20null"), read(plain, 1)); // nobody else has flushed it
+            assertEquals("hp 20null", line(packet));
+            assertEquals(6, seen.size());
+            for (int i = 0; i < seen.size(); ++i) {
+                assertNotSame(packet, seen.get(i));
+                for (int k = 0; k < i; ++k) {
+                    assertNotSame(seen.get(k), seen.get(i));
+                    assertNotSame(((ClientboundSystemChatPacket) seen.get(k)).content(), ((ClientboundSystemChatPacket) seen.get(i)).content());
+                }
+            }
+        }
     }
 
     /** A handler passes on a copy and frees the packet, however often somebody has retained it. */

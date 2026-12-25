@@ -23,11 +23,12 @@
          // Paper end
          this.heightmaps = new CompoundTag();
  
-@@ -51,12 +_,14 @@
+@@ -51,12 +_,15 @@
              }
          }
  
 +        if (sharedBuffer != null) { this.buffer = sharedBuffer; } else { // Weft - share chunk data between players
++        levelChunk.weft$readByOthers = true; // Weft - share chunk data between players
          this.buffer = new byte[calculateChunkSize(levelChunk)];
          // Paper start - Anti-Xray - Add chunk packet info
          if (chunkPacketInfo != null) {

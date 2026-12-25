@@ -1,0 +1,39 @@
+--- a/net/minecraft/world/phys/shapes/ArrayVoxelShape.java
++++ b/net/minecraft/world/phys/shapes/ArrayVoxelShape.java
+@@ -7,9 +_,9 @@
+ import net.minecraft.core.Direction;
+ 
+ public class ArrayVoxelShape extends VoxelShape {
+-    private final DoubleList xs;
+-    private final DoubleList ys;
+-    private final DoubleList zs;
++    private DoubleList xs; // Weft - shared shapes - not final
++    private DoubleList ys;
++    private DoubleList zs;
+ 
+     protected ArrayVoxelShape(DiscreteVoxelShape shape, double[] xs, double[] ys, double[] zs) {
+         this(
+@@ -36,6 +_,23 @@
+         }
+         ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)this).moonrise$initCache(); // Paper - optimise collisions
+     }
++
++    // Weft start - shared shapes
++    @Override
++    public void weft$takeOver(final VoxelShape same) {
++        super.weft$takeOver(same);
++        final ArrayVoxelShape other = (ArrayVoxelShape)same;
++        this.xs = other.xs;
++        this.ys = other.ys;
++        this.zs = other.zs;
++    }
++
++    @Override
++    public boolean weft$sameLists(final VoxelShape other) {
++        return other instanceof ArrayVoxelShape array && this.xs.getClass() == array.xs.getClass() && this.ys.getClass() == array.ys.getClass() && this.zs.getClass() == array.zs.getClass()
++            && this.xs.equals(array.xs) && this.ys.equals(array.ys) && this.zs.equals(array.zs);
++    }
++    // Weft end - shared shapes
+ 
+     @Override
+     public DoubleList getCoords(Direction.Axis axis) {

@@ -79,6 +79,7 @@ public final class AreaRun {
     private static final Switch SAVES = Switch.of("areas.saves", true);
     /** Off: the server thread goes to every connection of a crowded area once more when the turns of its player are over. */
     private static final Switch END = Switch.of("crowd.end", true);
+    private static final Switch ORDER = Switch.of("areas.order", true);
     /** Off: chunks that nobody holds any more are unloaded when the areas are done. */
     private static final Switch UNLOADS = Switch.of("areas.unloads", true);
     /** For measurements: the tables and gates work as with several threads although there is only one, so that {@code -Dweft.ab} shows what that costs. */
@@ -134,7 +135,7 @@ public final class AreaRun {
             final List<Area> crowded = parallel ? takeCrowded(areas, levels) : List.of();
             final List<Area> others = new ArrayList<>(Arrays.asList(areas).subList(crowded.size(), areas.length));
             final Area[] loud = Slate.isAnyLoud(levels) ? Allot.takeLoud(others, Crew.parallelism()).toArray(new Area[0]) : NONE; // else the areas themselves are not looked at
-            final AreaWork work = new AreaWork(others.toArray(new Area[0]), loud, parallel && UNLOADS.on() ? levels : List.of(), new ChunkWork(levels.stream().filter(ChunkWork::isOn).toList()));
+            final AreaWork work = new AreaWork(others.toArray(new Area[0]), loud, parallel && UNLOADS.on() ? levels : List.of(), new ChunkWork(ChunkWork.of(levels)));
             final boolean shares = !SLEEP.on() || others.size() + Math.min(1, loud.length) > 1;
             if (shares != shared) {
                 shared = shares;
@@ -421,12 +422,14 @@ public final class AreaRun {
     private static void takeConnections(final Area area) {
         final List<ServerPlayer> players = area.players;
         if (players.isEmpty() || area == area.level.weft$areas.nowhere()) {
+            area.forgetOrder();
             return;
         }
         int last = 0;
         boolean sorted = true;
+        final ServerPlayer[] inOrder = ORDER.on() ? area.inOrder(players) : null; // as they were sorted in the last tick
         for (int i = 0; i < players.size(); ++i) {
-            final ServerPlayer player = players.get(i);
+            final ServerPlayer player = inOrder == null ? players.get(i) : inOrder[i];
             final ServerGamePacketListenerImpl listener = player.connection;
             if (listener == null || listener.player != player || player.isRemoved() || player.weft$area == null || player.weft$area.current() != area) {
                 continue;
@@ -441,6 +444,9 @@ public final class AreaRun {
         }
         if (!sorted) {
             area.connections.sort(Comparator.comparingInt(connection -> connection.weft$place));
+            if (ORDER.on() && area.connections.size() == players.size()) {
+                area.keepOrder(players);
+            }
         }
     }
 

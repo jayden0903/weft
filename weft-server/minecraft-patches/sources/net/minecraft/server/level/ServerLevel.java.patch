@@ -26,15 +26,17 @@
      volatile boolean isUpdatingNavigations;
      protected final Raids raids;
      private final ObjectLinkedOpenHashSet<BlockEventData> blockEvents = new ObjectLinkedOpenHashSet<>();
-@@ -203,7 +_,7 @@
+@@ -203,8 +_,9 @@
      private final List<CustomSpawner> customSpawners;
      @Nullable
      private EndDragonFight dragonFight;
 -    final Int2ObjectMap<EnderDragonPart> dragonParts = new Int2ObjectOpenHashMap<>();
 +    private Int2ObjectOpenHashMap<EnderDragonPart> dragonParts = new Int2ObjectOpenHashMap<>();
      private final StructureManager structureManager;
++    public final weft.world.StructureStarts weft$structureStarts = new weft.world.StructureStarts(this); // Weft - structure starts
      private final StructureCheck structureCheck;
      private final boolean tickTime;
+     private final RandomSequences randomSequences;
 @@ -220,6 +_,14 @@
          return this.chunkSource.getChunkAtIfLoadedImmediately(x, z); // Paper - Use getChunkIfLoadedImmediately
      }
@@ -766,6 +768,15 @@
              passengerEntity.setOldPosAndRot();
              passengerEntity.tickCount++;
              passengerEntity.totalEntityAge++; // Paper - age-like counter for all entities
+@@ -1334,7 +_,7 @@
+             ServerLevel serverLevel1 = this;
+             this.serverLevelData.setWorldBorder(serverLevel1.getWorldBorder().createSettings());
+             this.serverLevelData.setCustomBossEvents(this.server.getCustomBossEvents().save(this.registryAccess()));
+-            this.levelStorageAccess.saveDataTag(this.server.registryAccess(), this.serverLevelData, this.server.getPlayerList().getSingleplayerData());
++            this.levelStorageAccess.weft$saveDataTagLater(this.server.registryAccess(), this.serverLevelData, this.server.getPlayerList().getSingleplayerData()); // Weft - level.dat of an autosave on a thread of its own
+         }
+         // CraftBukkit end
+     }
 @@ -1427,7 +_,7 @@
      public List<ServerPlayer> getPlayers(Predicate<? super ServerPlayer> predicate, int maxResults) {
          List<ServerPlayer> list = Lists.newArrayList();
@@ -807,7 +818,7 @@
              if (captureDrops != null && entity instanceof net.minecraft.world.entity.item.ItemEntity) {
                  captureDrops.add((net.minecraft.world.entity.item.ItemEntity) entity);
                  return true;
-@@ -1606,6 +_,18 @@
+@@ -1606,6 +_,19 @@
                  .callEvent();
          }
          // Paper end - Add BlockBreakProgressUpdateEvent
@@ -815,6 +826,7 @@
 +        final ServerPlayer[] receivers = weft.entity.PlayerIndex.RECEIVERS.on() && this.server.getPlayerList().getPlayers() instanceof weft.entity.OnlinePlayers online
 +            ? this.weft$receivers(online, pos.getX(), pos.getY(), pos.getZ(), 32.0) : null;
 +        if (receivers != null) {
++            if (receivers.length > 1 && weft.net.Tape.sendOwn(this, receivers, breakerId, breakerPlayer, () -> new ClientboundBlockDestructionPacket(breakerId, pos, progress))) return; // Weft - tape
 +            for (final ServerPlayer receiver : receivers) {
 +                if (receiver.getId() != breakerId && (breakerPlayer == null || receiver.weft$canSee(breakerPlayer))) {
 +                    receiver.connection.send(new ClientboundBlockDestructionPacket(breakerId, pos, progress));

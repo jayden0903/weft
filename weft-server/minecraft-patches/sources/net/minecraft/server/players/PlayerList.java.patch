@@ -9,6 +9,14 @@
      private final Map<UUID, ServerPlayer> playersByUUID = Maps.newHashMap();
      private final UserBanList bans = new UserBanList(USERBANLIST_FILE);
      private final IpBanList ipBans = new IpBanList(IPBANLIST_FILE);
+@@ -241,6 +_,7 @@
+         player.setPosRaw(loc.getX(), loc.getY(), loc.getZ());
+         player.setRot(loc.getYaw(), loc.getPitch());
+         // Paper end - set raw so we aren't fully joined to the world
++        weft.player.JoinChunks.placed(player.getUUID(), serverLevel, loc.getX(), loc.getZ()); // Weft - chunks for who joins
+         // Spigot end
+         // LOGGER.info( // CraftBukkit - Moved message to after join
+         //     "{}[{}] logged in with entity id {} at ({}, {}, {})",
 @@ -480,9 +_,32 @@
          return optional;
      }

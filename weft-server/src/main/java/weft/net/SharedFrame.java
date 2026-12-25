@@ -43,6 +43,12 @@ public final class SharedFrame {
         this.locale = locale;
     }
 
+    /** How many bytes it keeps. */
+    int size() {
+        final Encoded encoded = this.encoded;
+        return encoded == null ? 0 : encoded.bytes.length;
+    }
+
     /** On the event loop. Null if the packet has to take the normal path. */
     @Nullable
     private byte[] bytes(final Channel channel, final StockPipeline pipeline) throws Exception {

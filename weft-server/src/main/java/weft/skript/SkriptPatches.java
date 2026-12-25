@@ -38,6 +38,9 @@ public final class SkriptPatches {
     /** Finished names of variables per place in a script, and where the tree has their values. */
     public static final Switch NAMES = item("names");
 
+    /** The aliases are loaded without the faults of two threads at the start, see {@link AliasLoad}. No speed, a repair, and only for 2.14.3: later releases load them on the server thread. */
+    public static final Switch START = item("start");
+
     /** Global variables that were found before are read without a lock. */
     public static final Switch READS = item("reads");
     /** Giving a variable the value that it has already does nothing. */
@@ -54,6 +57,8 @@ public final class SkriptPatches {
     public static final Switch SEND = item("send");
     /** Triggers and loops over players are left out while they would do nothing, see {@link weft.skript.compile.Still}. */
     public static final Switch STILL = partOfCode("still");
+    /** Fewer questions for that: the joined one only before a trigger that it could leave out, and a trigger that has nothing to do either joins it. */
+    public static final Switch STILL_JOIN = partOfCode("still.join");
     /** What a script asks of a block is only worked out once for every kind of block, see {@link weft.skript.compile.BlockTest}. */
     public static final Switch BLOCKS = partOfCode("blocks");
     /** Loops over the players around a place only ask the server for players, and all players are only listed again when somebody has come or gone. */
@@ -70,9 +75,9 @@ public final class SkriptPatches {
     /** More parts of scripts that are code themselves, see {@link weft.skript.compile.Values}. A part of {@link #COMPILED}, looked at when the code is made. */
     public static final Switch MORE = item("parts");
 
-    private static final List<Switch> ITEMS = List.of(MATCH, SAVE, QUEUE, CACHES, NAMES, READS, SAME, NEAR, DISPATCH, TEXT, ITEMS_READ, SEND, COMPILED, STILL, BLOCKS, ITEMS_KEPT, SIDEBAR, ANSWERS, MORE);
+    private static final List<Switch> ITEMS = List.of(START, MATCH, SAVE, QUEUE, CACHES, NAMES, READS, SAME, NEAR, DISPATCH, TEXT, ITEMS_READ, SEND, COMPILED, STILL, STILL_JOIN, BLOCKS, ITEMS_KEPT, SIDEBAR, ANSWERS, MORE);
     /** Those of them that only do something in the version {@link #COMPILED} is for. */
-    private static final Set<Switch> FOR_ONE_VERSION = Set.of(TEXT, ITEMS_READ, SEND, COMPILED, STILL, BLOCKS, ITEMS_KEPT, SIDEBAR, ANSWERS, MORE);
+    private static final Set<Switch> FOR_ONE_VERSION = Set.of(START, TEXT, ITEMS_READ, SEND, COMPILED, STILL, STILL_JOIN, BLOCKS, ITEMS_KEPT, SIDEBAR, ANSWERS, MORE);
 
     /** These change for {@link #COMPILED} alone, so only in the version it is for. */
     static final Set<String> FOR_CODE = Set.of("ch/njol/skript/lang/Trigger", "ch/njol/skript/lang/LoopSection", "ch/njol/skript/sections/SecLoop",
@@ -84,12 +89,15 @@ public final class SkriptPatches {
         "ch/njol/skript/util/chat/ChatMessages", "ch/njol/util/StringUtils", "org/skriptlang/skript/bukkit/base/types/SlotClassInfo$SlotNameHandler",
         "org/skriptlang/skript/bukkit/misc/expressions/ExprTextOf", "org/skriptlang/skript/common/properties/conditions/PropCondContains");
 
+    /** These change for {@link #START} alone, and only in the version that loads the aliases beside the server thread at the start. */
+    private static final Set<String> FOR_START = Set.of("ch/njol/skript/aliases/Aliases", "ch/njol/skript/entity/EntityData$EntityDataInfo", "ch/njol/skript/localization/Noun");
+
     private SkriptPatches() {
     }
 
     /** Whether this class stays as it is in this version. */
     static boolean leavesOut(final String version, final String name) {
-        return !compiles(version) && (FOR_CODE.contains(name) || FOR_EFFECTS.contains(name));
+        return !compiles(version) && (FOR_CODE.contains(name) || FOR_EFFECTS.contains(name) || FOR_START.contains(name));
     }
 
     private static Switch item(final String name) {
@@ -151,7 +159,7 @@ public final class SkriptPatches {
         Names.keepEmptyEnd = !version.startsWith("2.14.");
         final Map<String, byte[]> out = new HashMap<>();
         for (final String name : Sums.CHANGED) {
-            if (leavesOut(version, name) || FOR_CODE.contains(name) && !COMPILED.enabled()) {
+            if (leavesOut(version, name) || FOR_CODE.contains(name) && !COMPILED.enabled() || FOR_START.contains(name) && !START.enabled()) {
                 continue;
             }
             final byte[] template;

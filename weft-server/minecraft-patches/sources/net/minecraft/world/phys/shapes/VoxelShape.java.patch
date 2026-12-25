@@ -1,5 +1,14 @@
 --- a/net/minecraft/world/phys/shapes/VoxelShape.java
 +++ b/net/minecraft/world/phys/shapes/VoxelShape.java
+@@ -16,7 +_,7 @@
+ import net.minecraft.world.phys.Vec3;
+ 
+ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape { // Paper - optimise collisions
+-    public final DiscreteVoxelShape shape; // Paper - optimise collisions - public
++    public DiscreteVoxelShape shape; // Paper - optimise collisions - public // Weft - shared shapes - not final, see weft$takeOver
+     @Nullable
+     private VoxelShape[] faces;
+ 
 @@ -125,6 +_,7 @@
              );
              this.cachedBounds = this.singleAABBRepresentation;
@@ -16,3 +25,64 @@
          cache[direction.ordinal()] = ret;
  
          return ret;
+@@ -433,6 +_,60 @@
+         );
+     }
+     // Paper end - optimise collisions
++
++    // Weft start - shared shapes
++    public final boolean weft$hasAllFaces() {
++        if (this.isEmpty || this == Shapes.block()) {
++            return true;
++        }
++        if (this.faces == null || this.faceShapeClampedCache == null) {
++            return false;
++        }
++        for (int i = 0; i < 6; ++i) {
++            if (this.faces[i] == null || this.faceShapeClampedCache[i] == null) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    public final void weft$replaceFaces(final java.util.function.UnaryOperator<VoxelShape> by) {
++        if (this.isEmpty || this == Shapes.block()) {
++            return; // has none, see getFaceShape
++        }
++        final VoxelShape[] faces = new VoxelShape[6];
++        final VoxelShape[] clamped = new VoxelShape[6];
++        for (int i = 0; i < 6; ++i) {
++            faces[i] = by.apply(this.faces[i]);
++            clamped[i] = by.apply(this.faceShapeClampedCache[i]);
++        }
++        java.lang.invoke.VarHandle.releaseFence(); // other threads may use the shape
++        this.faces = faces;
++        this.faceShapeClampedCache = java.util.Arrays.equals(faces, clamped) ? faces : clamped;
++    }
++
++    /** Uses the insides of a shape with the same content instead of its own. Other threads may use both meanwhile, they find the same in the old and the new ones. */
++    public void weft$takeOver(final VoxelShape same) {
++        java.lang.invoke.VarHandle.releaseFence();
++        this.shape = same.shape;
++        this.cachedShapeData = same.cachedShapeData;
++        this.rootCoordinatesX = same.rootCoordinatesX;
++        this.rootCoordinatesY = same.rootCoordinatesY;
++        this.rootCoordinatesZ = same.rootCoordinatesZ;
++        this.singleAABBRepresentation = same.singleAABBRepresentation;
++        this.cachedBounds = same.cachedBounds;
++        this.cachedToAABBs = same.cachedToAABBs;
++        if (same.weft$hasAllFaces()) { // or both would fill in the same array
++            this.faces = same.faces;
++            this.faceShapeClampedCache = same.faceShapeClampedCache;
++        }
++    }
++
++    /** Whether {@link #getCoords} gives the same kinds of lists, which decides how shapes are joined. */
++    public boolean weft$sameLists(final VoxelShape other) {
++        return true;
++    }
++    // Weft end - shared shapes
+ 
+     protected VoxelShape(DiscreteVoxelShape shape) {
+         this.shape = shape;

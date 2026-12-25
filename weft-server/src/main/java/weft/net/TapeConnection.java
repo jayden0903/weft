@@ -9,14 +9,18 @@ import javax.annotation.Nullable;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.slf4j.LoggerFactory;
 import weft.Switch;
 import weft.Weft;
+import weft.area.Here;
+import weft.lane.PluginChannels;
 
 /** What the {@link Tape} has to know about one connection. */
 public final class TapeConnection {
 
     private static final Switch GROUPS = Switch.of("tapegroups", true);
+    private static final Switch ANSWERS = Switch.of("tape.answers", true);
 
     final Connection connection;
     final Channel channel;
@@ -185,7 +189,37 @@ public final class TapeConnection {
         }
     }
 
+    /**
+     * For what this player gets as an answer to his own packet: after everything that was sent to him before, and flushed at once, as with {@code connection.send}. The event loop finds
+     * out whether somebody needs an object of the packet, and only then makes one that nobody else has. Otherwise he gets the same bytes as the others.
+     *
+     * @param quiet whether ProtocolLib has listeners that are known to do nothing with it
+     * @return false if the caller has to send him a packet
+     */
+    boolean answer(final ServerGamePacketListenerImpl listener, final SharedPacket packet, final boolean quiet) {
+        final Channel seen = this.connection.channel;
+        if (!ANSWERS.on() || seen != this.seen || !this.isReady() || listener.processedDisconnect || listener.weft$sendsWithoutFlush() || !this.connection.weft$sendsAtOnce()
+            || this.injection != null && !(quiet ? this.connection.weft$door.letsQuietPast(seen, packet.packet) : this.connection.weft$door.letsPast(seen, packet.packet))) {
+            return false;
+        }
+        final LazySend order = this.connection.weft$lazySend;
+        final int number = Weft.VERIFY && Here.owns(listener.player) && !PluginChannels.isAhead() ? order.numberFor(this.injection != null) : 0;
+        order.execute(this.channel, null, true, () -> {
+            order.writtenIfNumbered(number);
+            this.reader.deliver(this, packet);
+        });
+        return true;
+    }
+
     // ---- event loop
+
+    /** After {@link #answer}. */
+    void flushAnswer() {
+        if (this.takes != NOTHING) {
+            this.dirty = false;
+            this.out.flush();
+        }
+    }
 
     private void begin() {
         this.drain = this.reader.drain;
@@ -253,6 +287,11 @@ public final class TapeConnection {
 
     /** Any other packet. */
     void deliver(final SharedPacket packet) {
+        this.deliver(packet, packet.news);
+    }
+
+    /** @param news whether it has to be flushed at once if a handler waits for it. Not if everything is flushed directly behind it, as with an answer. */
+    void deliver(final SharedPacket packet, final boolean news) {
         ++this.connection.weft$sentByLoop;
         if (this.drain != this.reader.drain) {
             this.begin();
@@ -261,7 +300,7 @@ public final class TapeConnection {
             return;
         }
         this.finish();
-        this.news = packet.news;
+        this.news = news;
         final SharedPacket[] parts = this.takes == PACKETS ? null : packet.parts(this.pipeline);
         if (parts != null) {
             for (final SharedPacket part : parts) {

@@ -1,0 +1,19 @@
+--- a/ca/spottedleaf/dataconverter/minecraft/versions/V1451.java
++++ b/ca/spottedleaf/dataconverter/minecraft/versions/V1451.java
+@@ -3,7 +_,6 @@
+ import ca.spottedleaf.dataconverter.converters.DataConverter;
+ import ca.spottedleaf.dataconverter.converters.datatypes.DataHook;
+ import ca.spottedleaf.dataconverter.minecraft.MCVersions;
+-import ca.spottedleaf.dataconverter.minecraft.converters.chunk.ConverterFlattenChunk;
+ import ca.spottedleaf.dataconverter.minecraft.converters.helpers.HelperBlockFlatteningV1450;
+ import ca.spottedleaf.dataconverter.minecraft.converters.helpers.HelperItemNameV102;
+ import ca.spottedleaf.dataconverter.minecraft.converters.itemstack.ConverterFlattenItemStack;
+@@ -44,7 +_,7 @@
+         MCTypeRegistry.TILE_ENTITY.addWalker(VERSION, 0, "minecraft:trapped_chest", new DataWalkerItemLists("Items"));
+ 
+         // V1
+-        MCTypeRegistry.CHUNK.addStructureConverter(new ConverterFlattenChunk());
++        MCTypeRegistry.CHUNK.addStructureConverter(weft.save.OldBlocks.chunkConverter()); // Weft - names of old blocks
+ 
+         MCTypeRegistry.CHUNK.addStructureWalker(VERSION, 1, (final MapType<String> data, final long fromVersion, final long toVersion) -> {
+             final MapType<String> level = data.getMap("Level");

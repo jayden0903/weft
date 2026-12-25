@@ -1,0 +1,11 @@
+--- a/net/minecraft/advancements/critereon/PlayerPredicate.java
++++ b/net/minecraft/advancements/critereon/PlayerPredicate.java
+@@ -141,7 +_,7 @@
+         @Override
+         public boolean test(AdvancementProgress progress) {
+             for (Entry<String> entry : this.criterions.object2BooleanEntrySet()) {
+-                CriterionProgress criterion = progress.getCriterion(entry.getKey());
++                CriterionProgress criterion = progress.weft$look(entry.getKey()); // Weft - nothing achieved yet
+                 if (criterion == null || criterion.isDone() != entry.getBooleanValue()) {
+                     return false;
+                 }

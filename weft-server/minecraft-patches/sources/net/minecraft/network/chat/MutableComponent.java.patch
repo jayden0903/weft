@@ -20,3 +20,20 @@
          this.style = style;
          return this;
      }
+@@ -96,6 +_,16 @@
+     public boolean equals(Object other) {
+         // Paper start - make AdventureComponent equivalent
+         if (other instanceof io.papermc.paper.adventure.AdventureComponent adventureComponent) {
++            // Weft start - wrapped text - the tracker compares the text on a display with its default
++            final int answer = weft.text.WrappedText.SWITCH.on() && weft.text.WrappedText.REVERSE.on() ? weft.text.WrappedText.compare(adventureComponent.adventure$component(), this) : weft.text.WrappedText.UNKNOWN;
++            if (answer != weft.text.WrappedText.UNKNOWN && !weft.Weft.VERIFY) {
++                return answer == weft.text.WrappedText.EQUAL;
++            }
++            if (answer != weft.text.WrappedText.UNKNOWN) {
++                final boolean equal = this.equals(adventureComponent.deepConverted());
++                weft.Verify.check("wrappedtext.reverse", equal == (answer == weft.text.WrappedText.EQUAL), () -> this + " and " + adventureComponent.adventure$component() + " equal: " + equal);
++            }
++            // Weft end - wrapped text
+             other = adventureComponent.deepConverted();
+         }
+         // Paper end - make AdventureComponent equivalent

@@ -13,7 +13,10 @@ import weft.Switch;
 /**
  * More generation threads than Paper would start, which rest while a tick runs. Between two ticks every processor may generate; during a tick only as many threads as there are
  * real cores left beside the main thread, because two threads on the halves of one core slow each other down, and no priority changes that. A thread rests after a
- * chunk's noise, when it holds nothing that others wait for, and not longer than one tick should take.
+ * step or after loading one, when it holds nothing that others wait for, and not longer than one tick should take.
+ *
+ * <p>If the server thread does not get its processor nevertheless (the compiler, the network and the garbage collector want one too, and rented processors are often halves without saying so), more of them
+ * rest, all but one if need be: see {@link #ends}.</p>
  */
 public final class GiveWay {
 
@@ -24,9 +27,24 @@ public final class GiveWay {
     private static final long LONGEST = 50_000_000L;
     private static final int CORES = cores();
     private static final int IN_TICK = Math.max(1, CORES - 1);
+    /** More threads rest while the server thread is short of processor time. */
+    private static final Switch SHORT = Switch.of("gen.giveway.short", true);
+    /** A tick below this length is no reason. */
+    private static final long LONG_TICK = 25_000_000L;
+    /** Windows counts the processor time of a thread in whole clock interrupts of 15.6 ms, so a difference of two readings may be too small by one of them. */
+    private static final long GRAIN = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows") ? 16_000_000L : 0L;
+    private static final java.lang.management.ThreadMXBean TIMES = java.lang.management.ManagementFactory.getThreadMXBean();
+    private static final boolean HAS_TIMES = TIMES.isCurrentThreadCpuTimeSupported() && TIMES.isThreadCpuTimeEnabled();
     private static final java.util.concurrent.atomic.AtomicInteger RESTED = new java.util.concurrent.atomic.AtomicInteger();
 
     private static volatile boolean ticking;
+    /** How many more threads rest. */
+    private static volatile int more;
+    // server thread
+    private static float shortage;
+    private static long startWall;
+    private static long startOwn;
+    private static long waitedFor;
     private static final Set<Thread> RESTING = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private GiveWay() {
@@ -45,9 +63,39 @@ public final class GiveWay {
     public static void tick(final boolean starts) {
         if (!starts) {
             wake();
+            ends();
         } else if (SWITCH.on()) {
+            if (HAS_TIMES && SHORT.on()) {
+                waitedFor = 0L;
+                startOwn = TIMES.getCurrentThreadCpuTime();
+                startWall = System.nanoTime();
+            }
             ticking = true;
         }
+    }
+
+    /**
+     * A long tick in which the server thread did not run for a quarter of the time, although it had nothing to wait for. A single one (a pause of the garbage collector) counts only for
+     * the next tick; ten good ones make up for one bad one.
+     */
+    private static void ends() {
+        if (startWall == 0L) {
+            return;
+        }
+        final long wall = System.nanoTime() - startWall - waitedFor;
+        startWall = 0L;
+        if (isShort(wall, TIMES.getCurrentThreadCpuTime() - startOwn, GRAIN)) {
+            shortage = Math.min(shortage + 1.0F, ca.spottedleaf.moonrise.common.util.MoonriseCommon.WORKER_POOL.getCoreThreads().length);
+        } else if (shortage > 0.0F) {
+            shortage = Math.max(0.0F, shortage - 0.1F);
+        } else {
+            return;
+        }
+        more = (int) shortage;
+    }
+
+    static boolean isShort(final long wall, final long own, final long grain) {
+        return wall >= LONG_TICK && wall - own - grain > wall / 4L;
     }
 
     /** Main thread, before it waits for a chunk in the middle of a tick. Returns what {@link #waited} needs. */
@@ -55,12 +103,14 @@ public final class GiveWay {
         final boolean before = ticking;
         if (before) {
             wake();
+            waitedFor -= System.nanoTime();
         }
         return before;
     }
 
     public static void waited(final boolean before) {
         if (before) {
+            waitedFor += System.nanoTime();
             ticking = true;
         }
     }
@@ -72,13 +122,14 @@ public final class GiveWay {
         }
     }
 
-    /** A generation thread between two chunks, holding nothing. */
-    static void rest() {
-        if (!ticking) {
+    /** A generation thread between two chunks, holding nothing. Never the server thread itself: it would wait for its own tick to end, until the time is up. */
+    public static void rest() {
+        if (!ticking || ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
             return;
         }
         // as many as are more than the cores beside the tick; counted, because the names of the threads change when their number is set again
-        final int most = ca.spottedleaf.moonrise.common.util.MoonriseCommon.WORKER_POOL.getCoreThreads().length - IN_TICK;
+        final int threads = ca.spottedleaf.moonrise.common.util.MoonriseCommon.WORKER_POOL.getCoreThreads().length;
+        final int most = Math.min(threads - 1, Math.max(0, threads - IN_TICK) + more);
         if (most <= 0) {
             return;
         }

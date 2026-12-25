@@ -30,6 +30,32 @@
          }
  
          this.addChangedStatuses(changedFullStatus);
+@@ -151,6 +_,25 @@
+         return ret;
+     }
+ 
++    // Weft start - loaded chunks
++    /** What {@code World.getLoadedChunks()} returns, in the order of {@link #getOldChunkHolders()}. */
++    public org.bukkit.Chunk[] weft$loadedChunks() {
++        org.bukkit.Chunk[] ret = new org.bukkit.Chunk[this.world.getChunkSource().getFullChunksCount() + 16];
++        int count = 0;
++        for (final Iterator<NewChunkHolder> iterator = this.chunkHolders.valueIterator(); iterator.hasNext();) {
++            final NewChunkHolder holder = iterator.next();
++            if (!holder.isFullChunkReady()) {
++                continue;
++            }
++            if (count == ret.length) {
++                ret = java.util.Arrays.copyOf(ret, count * 2);
++            }
++            ret[count++] = new org.bukkit.craftbukkit.CraftChunk(this.world, holder.chunkX, holder.chunkZ);
++        }
++        return java.util.Arrays.copyOf(ret, count);
++    }
++    // Weft end - loaded chunks
++
+     public List<NewChunkHolder> getChunkHolders() {
+         final List<NewChunkHolder> ret = new ArrayList<>(this.chunkHolders.size() + 1);
+         for (final Iterator<NewChunkHolder> iterator = this.chunkHolders.valueIterator(); iterator.hasNext();) {
 @@ -234,7 +_,7 @@
          final long currentTick = this.currentTick;
          final long maxSaveTime = currentTick - Math.max(1L, PlatformHooks.get().configAutoSaveInterval(this.world));
@@ -259,7 +285,7 @@
                  CoordinateUtils.getChunkX(sectionKey) << sectionShift,
                  CoordinateUtils.getChunkZ(sectionKey) << sectionShift
              );
-@@ -765,18 +_,27 @@
+@@ -765,18 +_,44 @@
                      // lost to some race
                      continue;
                  }
@@ -270,6 +296,23 @@
 +                }
 +                // Weft end - ticket clock
  
++                // Weft start - ticket clock
++                if (weft.world.TicketClock.isShort(chunkToExpireCount, weftExpireNow)) {
++                    weft.world.TicketClock.forEachDue(chunkToExpireCount, (final long chunkKey, final java.util.List<Ticket<?>> weftDue) -> {
++                        final SortedArraySet<Ticket<?>> tickets = this.tickets.get(chunkKey);
++                        final int levelBefore = getTicketLevelAt(tickets);
++                        final int gone = weft.world.TicketClock.expire(chunkToExpireCount, weftDue, tickets);
++                        final int levelAfter = getTicketLevelAt(tickets);
++                        if (tickets.isEmpty()) {
++                            this.tickets.remove(chunkKey);
++                        }
++                        if (levelBefore != levelAfter) {
++                            this.updateTicketLevel(chunkKey, levelAfter);
++                        }
++                        return gone;
++                    });
++                } else
++                // Weft end - ticket clock
                  for (final Iterator<Long2IntMap.Entry> iterator1 = chunkToExpireCount.long2IntEntrySet().fastIterator(); iterator1.hasNext();) {
                      final Long2IntMap.Entry entry = iterator1.next();
  
@@ -477,6 +520,71 @@
      }
  
      public enum TicketOperationType {
+@@ -1300,11 +_,64 @@
+     }
+ 
+     public void performTicketUpdates(final Collection<TicketOperation<?, ?>> operations) {
++        if (weft$ONE_LOCK.on() && operations.size() > 1) { this.weft$performTicketUpdates(operations); return; } // Weft - one lock for a player's tickets
+         for (final TicketOperation<?, ?> operation : operations) {
+             this.processTicketOp(operation);
+         }
+     }
+ 
++    // Weft start - one lock for a player's tickets
++    private static final weft.Switch weft$ONE_LOCK = weft.Switch.of("tickets.onelock", true);
++
++    /** The same operations in the same order. The lock is given back only where the next chunk belongs to another one. */
++    private void weft$performTicketUpdates(final Collection<TicketOperation<?, ?>> operations) {
++        final int shift = this.taskScheduler.getChunkSystemLockShift();
++        ReentrantAreaLock.Node ticketLock = null;
++        int lockedX = 0;
++        int lockedZ = 0;
++        try {
++            for (final TicketOperation<?, ?> operation : operations) {
++                final int chunkX = CoordinateUtils.getChunkX(operation.chunkCoord);
++                final int chunkZ = CoordinateUtils.getChunkZ(operation.chunkCoord);
++                if (ticketLock == null || chunkX >> shift != lockedX || chunkZ >> shift != lockedZ) {
++                    if (ticketLock != null) {
++                        final ReentrantAreaLock.Node before = ticketLock;
++                        ticketLock = null;
++                        weft.lane.Locks.unlock(this.ticketLockArea, before);
++                    }
++                    ticketLock = weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ);
++                    lockedX = chunkX >> shift;
++                    lockedZ = chunkZ >> shift;
++                }
++                if (weft.Weft.VERIFY) weft.Verify.check("tickets.onelock", this.ticketLockArea.isHeldByCurrentThread(chunkX, chunkZ), operation::toString);
++                this.weft$processLocked(operation);
++            }
++        } finally {
++            if (ticketLock != null) {
++                weft.lane.Locks.unlock(this.ticketLockArea, ticketLock);
++            }
++        }
++    }
++
++    /** As {@link #processTicketOp}, the caller has the lock. */
++    private <T, V> void weft$processLocked(final TicketOperation<T, V> operation) {
++        final long chunk = operation.chunkCoord;
++        switch (operation.op) {
++            case ADD -> this.addTicketAtLevel(operation.ticketType, chunk, operation.ticketLevel, operation.identifier, false);
++            case REMOVE -> this.removeTicketAtLevel(operation.ticketType, chunk, operation.ticketLevel, operation.identifier, false);
++            case ADD_IF_REMOVED -> {
++                if (this.removeTicketAtLevel(operation.ticketType2, chunk, operation.ticketLevel2, operation.identifier2, false)) {
++                    this.addTicketAtLevel(operation.ticketType, chunk, operation.ticketLevel, operation.identifier, false);
++                }
++            }
++            case ADD_AND_REMOVE -> {
++                this.addTicketAtLevel(operation.ticketType, chunk, operation.ticketLevel, operation.identifier, false);
++                this.removeTicketAtLevel(operation.ticketType2, chunk, operation.ticketLevel2, operation.identifier2, false);
++            }
++        }
++    }
++    // Weft end - one lock for a player's tickets
++
+     private final ThreadLocal<Boolean> BLOCK_TICKET_UPDATES = ThreadLocal.withInitial(() -> {
+         return Boolean.FALSE;
+     });
 @@ -1319,10 +_,42 @@
          BLOCK_TICKET_UPDATES.set(before);
      }

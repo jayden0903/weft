@@ -47,6 +47,18 @@
      }
      // Paper end - rewrite chunk system
  
+@@ -24,7 +_,11 @@
+         this.type = type;
+         this.ticketLevel = ticketLevel;
+         this.key = key;
++        this.weft$order = weft.world.TicketOrder.of(type, ticketLevel, key); // Weft - ticket order
+     }
++
++    /** A smaller one comes before in {@link #compareTo}. */
++    public final long weft$order; // Weft - ticket order
+ 
+     @Override
+     public int compareTo(Ticket<?> other) {
 @@ -53,7 +_,7 @@
  
      @Override

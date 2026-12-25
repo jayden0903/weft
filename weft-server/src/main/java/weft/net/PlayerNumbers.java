@@ -3,10 +3,14 @@ package weft.net;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerPlayerConnection;
+import weft.Switch;
 import weft.Weft;
+import weft.area.Here;
+import weft.team.Team;
 
 /**
  * Gives the players of one level the numbers that an {@link Audience} is made of. All areas of the level use the same numbers, so what is
@@ -16,6 +20,8 @@ import weft.Weft;
  * players of an array still finds them when it is sent.</p>
  */
 public final class PlayerNumbers {
+
+    public static final Switch FOREIGN = Switch.of("tape.foreign", true);
 
     private volatile ServerPlayerConnection[] connections = new ServerPlayerConnection[64];
     private volatile ServerPlayer[] players = new ServerPlayer[64];
@@ -149,7 +155,18 @@ public final class PlayerNumbers {
         return Audience.of(bits);
     }
 
-    boolean add(final ServerPlayer player, final ServerPlayerConnection[] connections, final long[] bits) {
+    /** The same for the viewers of an entity in a set of a plugin, which has to be read each time. Null too if there are not several, or not on the server thread. */
+    @Nullable
+    public Audience audienceOf(final Set<ServerPlayerConnection> viewers) {
+        if (viewers.size() < 2 || !Here.onServerThread() || Team.isRunning() || TapeStrip.isOpen()) {
+            return null;
+        }
+        final long[] bits = new long[this.words()];
+        return this.numbers(viewers, bits) ? Audience.of(bits) : null;
+    }
+
+    /** Writes the number of the player into the bit set, which has a bit for each of {@link #connections()}. False if he has none, or not this connection. */
+    public boolean add(final ServerPlayer player, final ServerPlayerConnection[] connections, final long[] bits) {
         final int number = this.number(player);
         if (number < 0 || number >= connections.length || player.connection == null || connections[number] != player.connection) {
             return false;

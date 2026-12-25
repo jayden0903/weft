@@ -5,6 +5,7 @@ import ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskSchedule
 import ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder;
 import ca.spottedleaf.moonrise.patches.chunk_system.scheduling.task.ChunkFullTask;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.AABB;
@@ -56,6 +57,17 @@ public final class ChunkWork {
     /** Main thread at the front: whether this tick does it beside the areas. */
     static boolean isOn(final ServerLevel level) {
         return SWITCH.on() && level.weft$areas.isDivided();
+    }
+
+    /** The levels of these for which it is on. */
+    static List<ServerLevel> of(final List<ServerLevel> levels) {
+        final List<ServerLevel> on = new ArrayList<>(levels.size());
+        for (final ServerLevel level : levels) {
+            if (isOn(level)) {
+                on.add(level);
+            }
+        }
+        return on;
     }
 
     /** Main thread while areas run, between two of its own. */

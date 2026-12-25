@@ -6,12 +6,14 @@ public final class Sums {
     /** The changed classes. */
     public static final String[] CHANGED = {
         "ch/njol/skript/SkriptEventHandler",
+        "ch/njol/skript/aliases/Aliases",
         "ch/njol/skript/aliases/ItemType",
         "ch/njol/skript/classes/data/JavaClasses$NumberParser",
         "ch/njol/skript/effects/EffActionBar",
         "ch/njol/skript/effects/EffBroadcast",
         "ch/njol/skript/effects/EffMessage",
         "ch/njol/skript/effects/EffSendTitle",
+        "ch/njol/skript/entity/EntityData$EntityDataInfo",
         "ch/njol/skript/entity/SimpleEntityData",
         "ch/njol/skript/expressions/ExprEntities",
         "ch/njol/skript/expressions/ExprLore",
@@ -22,6 +24,7 @@ public final class Sums {
         "ch/njol/skript/lang/Variable",
         "ch/njol/skript/lang/VariableString",
         "ch/njol/skript/lang/function/ScriptFunction",
+        "ch/njol/skript/localization/Noun",
         "ch/njol/skript/registrations/Classes",
         "ch/njol/skript/sections/SecLoop",
         "ch/njol/skript/util/chat/ChatMessages",
@@ -51,6 +54,7 @@ public final class Sums {
                 d20b6a3bbedc4dae ch/njol/skript/Skript
                 bbff09498e7de1b4 ch/njol/skript/SkriptConfig
                 8c57caeeeb677104 ch/njol/skript/SkriptEventHandler
+                cf10e274240e8ce0 ch/njol/skript/aliases/Aliases
                 6596c032fca8d182 ch/njol/skript/aliases/ItemData
                 4d746e4a2ab2701f ch/njol/skript/aliases/ItemType
                 abee1d71083ad9f6 ch/njol/skript/bukkitutil/HealthUtils
@@ -87,6 +91,7 @@ public final class Sums {
                 529f8083b8a7db72 ch/njol/skript/effects/EffReturn
                 e1031d4e4e554d85 ch/njol/skript/effects/EffSendTitle
                 80beb2dbb27fd700 ch/njol/skript/entity/EntityData
+                efb5d18a0a1860c2 ch/njol/skript/entity/EntityData$EntityDataInfo
                 469dea1d8d35f4dd ch/njol/skript/entity/SimpleEntityData
                 c93d692fa4ab1594 ch/njol/skript/entity/SimpleEntityData$SimpleEntityDataInfo
                 c236861ed216f8ca ch/njol/skript/events/EvtMove
@@ -159,6 +164,9 @@ public final class Sums {
                 a74d102d9ecbc5b5 ch/njol/skript/lang/util/SimpleExpression
                 f3f98e08dad217c1 ch/njol/skript/lang/util/SimpleLiteral
                 8951e9f307fb8432 ch/njol/skript/literals/LitAt
+                f429d773f04fd36c ch/njol/skript/localization/Language
+                1b7ddf94bbf5dacd ch/njol/skript/localization/Message
+                98d0af2d56aeeec8 ch/njol/skript/localization/Noun
                 a4affed8ecab67a0 ch/njol/skript/registrations/Classes
                 6a4a0bb4db9518c1 ch/njol/skript/sections/SecConditional
                 a644b495368351eb ch/njol/skript/sections/SecLoop
@@ -242,6 +250,7 @@ public final class Sums {
                 0e9c221456602968 ch/njol/skript/config/Config
                 4a26ed03bcdd988e ch/njol/skript/config/Option
                 b85f80e7f2a0371e ch/njol/skript/entity/EntityData
+                efb5d18a0a1860c2 ch/njol/skript/entity/EntityData$EntityDataInfo
                 d79bb9f403895637 ch/njol/skript/entity/SimpleEntityData
                 27ae4d4d50ac6eea ch/njol/skript/entity/SimpleEntityData$SimpleEntityDataInfo
                 af175cca99da1fc7 ch/njol/skript/expressions/ExprEntities
@@ -261,6 +270,8 @@ public final class Sums {
                 03d4dbb33bad11a4 ch/njol/skript/lang/function/Functions
                 30160657b42161ae ch/njol/skript/lang/function/ScriptFunction
                 9c0692d12f2089c9 ch/njol/skript/lang/function/SimpleJavaFunction
+                f29c888883ed831d ch/njol/skript/localization/Language
+                fa10215b799c4654 ch/njol/skript/localization/Message
                 bac8f80de12d2329 ch/njol/skript/registrations/Classes
                 0f6255f07acd98c9 ch/njol/skript/structures/StructVariables
                 1bbc85e258692449 ch/njol/skript/structures/StructVariables$DefaultVariables

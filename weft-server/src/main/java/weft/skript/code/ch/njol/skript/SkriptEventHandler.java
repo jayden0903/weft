@@ -66,7 +66,7 @@ public final class SkriptEventHandler {
                 continue;
             }
             final long bit = 1L << i;
-            if (nothing != 0L && ran) {
+            if (nothing != 0L && ran && ((nothing & bit) != 0L || !SkriptPatches.STILL_JOIN.on())) {
                 // the trigger before may have changed something
                 nothing = still.nothing(event);
                 ran = false;
@@ -75,11 +75,19 @@ public final class SkriptEventHandler {
                 continue;
             }
             if (!of.check(event)) {
+                if (Weft.VERIFY) {
+                    Still.over(); // it does not run at all
+                }
                 continue;
             }
-            if (still != null && still.still(i) != null && (nothing & bit) == 0L && still.still(i).nothing(event)) {
-                asked |= bit;
-                continue;
+            if (still != null && still.still(i) != null && (nothing & bit) == 0L) {
+                if (still.still(i).nothing(event)) {
+                    asked |= bit;
+                    continue;
+                }
+                if (Weft.VERIFY && Still.isAsked()) { // it runs, and must not do anything
+                    asked |= bit;
+                }
             }
             ran = true;
             if (of.canExecuteAsynchronously()) {
@@ -92,8 +100,12 @@ public final class SkriptEventHandler {
                 }
             }
         }
-        if (asked != 0L && !together) {
-            still.join(event, asked);
+        if (asked != 0L) {
+            if (!together) {
+                still.join(event, asked);
+            } else if (nothing != 0L && SkriptPatches.STILL_JOIN.on()) {
+                still.add(event, asked);
+            }
         }
     }
 

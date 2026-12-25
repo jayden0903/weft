@@ -57,6 +57,19 @@
  
          // Paper start - rewrite chunk system
          private boolean isConditionallyFullOpaque;
+@@ -475,6 +_,12 @@
+         private VoxelShape constantCollisionShape;
+ 
+         private static void initCaches(final VoxelShape shape, final boolean neighbours) {
++            // Weft start - shared shapes
++            if (weft.state.SharedShapes.SWITCH.enabled()) {
++                weft.state.SharedShapes.fill(shape, neighbours);
++                return;
++            }
++            // Weft end - shared shapes
+             ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)shape).moonrise$isFullBlock();
+             ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)shape).moonrise$occludesFullBlock();
+             shape.toAabbs();
 @@ -553,8 +_,15 @@
          private org.bukkit.craftbukkit.block.data.CraftBlockData cachedCraftBlockData;
  

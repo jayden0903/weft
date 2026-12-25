@@ -44,7 +44,7 @@
 +        try {
 +            this.weft$run();
 +        } finally {
-+            if (this.toStatus == ChunkStatus.NOISE) {
++            if (this.toStatus == ChunkStatus.NOISE || this.toStatus == ChunkStatus.BIOMES) { // steps without neighbours
 +                weft.worldgen.GenPipe.afterNoise();
 +            }
 +        }
@@ -67,3 +67,12 @@
          this.complete(newChunk, null);
      }
  
+@@ -173,7 +_,7 @@
+         }
+         if (this.isEmptyTask()) {
+             if (this.generateTask.cancel()) {
+-                this.run();
++                this.weft$run(); // Weft - generation threads give way to the tick: this can be the server thread, and it is in the middle of something
+             }
+         } else {
+             this.generateTask.queue();

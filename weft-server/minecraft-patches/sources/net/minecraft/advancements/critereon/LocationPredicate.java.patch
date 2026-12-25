@@ -1,11 +1,13 @@
 --- a/net/minecraft/advancements/critereon/LocationPredicate.java
 +++ b/net/minecraft/advancements/critereon/LocationPredicate.java
-@@ -49,7 +_,7 @@
+@@ -49,8 +_,8 @@
          } else {
              BlockPos blockPos = BlockPos.containing(x, y, z);
              boolean isLoaded = level.isLoaded(blockPos);
 -            return (!this.biomes.isPresent() || isLoaded && this.biomes.get().contains(level.getBiome(blockPos)))
+-                && (!this.structures.isPresent() || isLoaded && level.structureManager().getStructureWithPieceAt(blockPos, this.structures.get()).isValid())
 +            return (!this.biomes.isPresent() || isLoaded && this.biomes.get().contains(weft.player.BiomeMemo.getBiome(level, blockPos))) // Weft - one biome for all conditions
-                 && (!this.structures.isPresent() || isLoaded && level.structureManager().getStructureWithPieceAt(blockPos, this.structures.get()).isValid())
++                && (!this.structures.isPresent() || isLoaded && (weft.world.StructureStarts.SWITCH.on() ? level.weft$structureStarts.isInside(this.structures.get()::contains, blockPos) : level.structureManager().getStructureWithPieceAt(blockPos, this.structures.get()).isValid())) // Weft - structure starts
                  && (!this.smokey.isPresent() || isLoaded && this.smokey.get() == CampfireBlock.isSmokeyPos(level, blockPos))
                  && (!this.light.isPresent() || this.light.get().matches(level, blockPos))
+                 && (!this.block.isPresent() || this.block.get().matches(level, blockPos))

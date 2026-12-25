@@ -33,7 +33,11 @@ replaced	weft/worldgen/Decoration	plans	volatile, a longer copy under the lock o
 safe	weft/worldgen/Decoration	structures	volatile, two who ask at the same time make the same. The arrays in it are never changed
 main	weft/worldgen/ChunkOrder	seen	only the server thread, at the front of a tick
 replaced	weft/worldgen/ChunkOrder	centres	volatile: the server thread puts a new array there at the front, generation threads read it
-main	weft/worldgen/GiveWay	ticking	volatile: only the server thread changes it, at both ends of a tick and around a wait for a chunk
+main	weft/worldgen/GiveWay	ticking|more|shortage|startWall|startOwn|waitedFor	only the server thread changes them, at both ends of a tick and around a wait for a chunk; the two that others read are volatile
+safe	weft/world/StructureStarts	known|asked	for several threads; what is kept never changes
+main	weft/world/StructureStarts	arrived|loading	chunks come and loads end on the server thread, tick() once per tick
+safe	weft/world/StructureStarts$Known	boxes|used	the boxes are only filled while it is made; when it was asked for last may be a little wrong
+main	weft/player/JoinChunks	*	logging in and being placed, the file is read elsewhere and comes back as a task
 safe	weft/worldgen/GiveWay	RESTING	a set for several threads, each puts in and takes out itself
 turn	weft/worldgen/NewChunkLight|weft/worldgen/LightRows	*	a ThreadLocal: each thread that lights chunks has one, and empties it after each chunk
 tool	weft/worldgen/NewChunkLight$Recorder	*	verify mode, made for one chunk
@@ -137,6 +141,8 @@ main	weft/world/ChunkPreview	running	one loop at a time, off while several areas
 area	weft/world/BlockEntityAhead|weft/world/ChunkPreview|weft/world/ChunkPreview$*|weft/world/Hazard|weft/world/RandomTicks|weft/world/RowChanges|weft/world/RowTries|weft/world/TickPlan|weft/world/SleepingBlockEntities	*	belongs to one loop over chunks or block entities, and so to one area. ChunkPreview does not run beside another one, see running
 main	weft/world/ChunkGrid	*	the chunk system writes it on the server thread. The page of a chunk can be read at any time, a chunk is finished before it is in there
 locked	weft/world/TicketClock	*	under the ticket lock of its region
+area	weft/world/LoaderStages|weft/world/NearestChunks|weft/world/SentChunks	*	part of the chunk loader of one player: whoever may use that may use them
+area	weft/world/SentPlayers	*	part of a ChunkHolder, written where Paper writes its list, in the same order: a place first, then the size
 tool	weft/world/TickTableCheck|weft/world/IdleBlockEntities	*	only counts in the verify mode
 
 # ---- blocks
@@ -279,6 +285,7 @@ main	weft/net/TrackerPass	running|eyes|passes|entitiesSeen|later|besides|finishe
 safe	weft/net/TrackerPass	closed|failure|woken	volatile, or atomic
 turn	weft/net/TrackerPass$Eye	*	of its thread
 locked	weft/net/ChunkShare|weft/net/ChunkShare$*	*	entry() is synchronized. What is known of a chunk is written by the one thread that has claimed it in this pass, and read after ready, which is volatile
+safe	ItemEnchantments	weft$kinds	whoever asks works out the same from enchantments that never change; one write says what is known and what it is, and a lost one is only done again
 main	weft/net/JoinQueue|weft/net/JoinQueue$*|weft/net/TrackerBatch|weft/net/ViewTracker|weft/net/ViewerState|weft/net/IdleScan|weft/net/ChunkShare|weft/net/ChunkShare$*|weft/net/RegistryCache	*	joins, tracker and chunk sending: the server thread alone
 area	weft/net/IdleTracking|weft/net/TrackedViewers	weft$*	belongs to the entity. weft$foreign is only ever set to true; weft$broadcasts counts in the verify mode
 main	weft/net/JoinWarmup	running	the server thread starts and ends it
@@ -509,6 +516,7 @@ turn	weft/compat/grim/readcode/*	*	of one wrapper, which the thread that reads t
 turn	weft/net/Pass	past	of one connection, on its event loop
 safe	weft/net/ItemBytes	ENTRIES|turn	records that say of which text they were made. Whoever fills a place writes a whole one; an update of turn that is lost only takes another place
 tool	weft/net/NetCost	ids	for the comparison inside one server
+safe	weft/skript/AliasLoad	running	volatile, written by the server thread when Skript is enabled, when aliases are reloaded and after it has waited. A value that is lost only means that nobody waits
 start	weft/skript/Names	keepEmptyEnd	before the first class of Skript is defined
 safe	weft/skript/Changes	waiting	volatile, written together with the queue of changes under the lock of weft$lastChange
 locked	weft/skript/Changes	*	counted under Skript's lock for global variables. Whoever reads a value without the lock looks at the count again afterwards
@@ -573,3 +581,4 @@ turn	weft/save/SaveFlow$Load	packer|pack	of the thread that makes the NBT. Other
 turn	weft/save/SaveFlow$Pack	*	filled by who schedules the save, handed over by the queue of the executor, emptied by the one thread that runs it
 area	weft/world/SectionMasks	*	as PalettedContainer$Data, which has it: written under the monitor of the container. until is volatile, written last and read first
 locked	weft/world/OneValue	shared	replaced as a whole under the lock of the class, never written into; volatile
+safe	net/minecraft/world/phys/shapes/ArrayVoxelShape	xs|ys|zs	weft.state.SharedShapes, while the server starts or loads its data again: replaced by lists with the same numbers of a shape that has been there for longer. It makes no difference which of the two somebody reads

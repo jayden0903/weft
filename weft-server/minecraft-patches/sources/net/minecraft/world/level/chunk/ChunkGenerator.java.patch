@@ -35,3 +35,18 @@
              limitedRegion.saveEntities();
              limitedRegion.breakLink();
          }
+@@ -497,6 +_,14 @@
+             Structure structure = entry.getKey();
+             StructureSpawnOverride structureSpawnOverride = structure.spawnOverrides().get(category);
+             if (structureSpawnOverride != null) {
++                // Weft start - structure starts
++                if (structureManager.level instanceof final net.minecraft.server.level.ServerLevel server && weft.world.StructureStarts.SWITCH.on()) {
++                    if (server.weft$structureStarts.isInside(structure, entry.getValue(), pos, structureSpawnOverride.boundingBox() == StructureSpawnOverride.BoundingBoxType.PIECE)) {
++                        return structureSpawnOverride.spawns();
++                    }
++                    continue;
++                }
++                // Weft end - structure starts
+                 MutableBoolean mutableBoolean = new MutableBoolean(false);
+                 Predicate<StructureStart> predicate = structureSpawnOverride.boundingBox() == StructureSpawnOverride.BoundingBoxType.PIECE
+                     ? structureStart -> structureManager.structureHasPieceAt(pos, structureStart)

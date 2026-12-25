@@ -685,4 +685,46 @@ public final class Area {
     public String toString() {
         return (this.level == null ? "" : WorldUtil.getWorldName(this.level)) + "#" + this.id;
     }
+
+    // ---- the order of the connections, which hardly ever changes
+
+    /** The players of the list as they were when they were sorted last, and the same in the order of their connections. */
+    private ServerPlayer[] sortedPlayers = NOBODY;
+    private ServerPlayer[] sortedInOrder = NOBODY;
+    private static final ServerPlayer[] NOBODY = {};
+
+    /** The players of this list in the order of their connections in the last tick, or null if these are others. Somebody can have another connection since, so it has to be checked. */
+    @Nullable
+    ServerPlayer[] inOrder(final List<ServerPlayer> players) {
+        final ServerPlayer[] before = this.sortedPlayers;
+        final int size = players.size();
+        if (before.length != size) {
+            this.forgetOrder();
+            return null;
+        }
+        for (int i = 0; i < size; ++i) {
+            if (before[i] != players.get(i)) {
+                this.forgetOrder();
+                return null;
+            }
+        }
+        return this.sortedInOrder;
+    }
+
+    /** Others are here now, or nobody: who has left the server must not be kept by this. */
+    void forgetOrder() {
+        if (this.sortedPlayers.length != 0) {
+            this.sortedPlayers = NOBODY;
+            this.sortedInOrder = NOBODY;
+        }
+    }
+
+    /** {@link #connections} are sorted, and all players of the list are in it. */
+    void keepOrder(final List<ServerPlayer> players) {
+        this.sortedPlayers = players.toArray(ServerPlayer[]::new);
+        this.sortedInOrder = new ServerPlayer[this.connections.size()];
+        for (int i = 0; i < this.sortedInOrder.length; ++i) {
+            this.sortedInOrder[i] = ((net.minecraft.server.network.ServerGamePacketListenerImpl)this.connections.get(i).getPacketListener()).player;
+        }
+    }
 }

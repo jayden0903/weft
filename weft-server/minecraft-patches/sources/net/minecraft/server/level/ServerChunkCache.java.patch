@@ -129,7 +129,7 @@
      public boolean runDistanceManagerUpdates() { // Paper - public
          return ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().chunkHolderManager.processTicketUpdates(); // Paper - rewrite chunk system
      }
-@@ -483,6 +_,7 @@
+@@ -483,24 +_,217 @@
      public void tick(BooleanSupplier hasTimeLeft, boolean tickChunks) {
          ProfilerFiller profilerFiller = Profiler.get();
          profilerFiller.push("purge");
@@ -137,7 +137,9 @@
          if (this.level.tickRateManager().runsNormally() || !tickChunks || this.level.spigotConfig.unloadFrozenChunks) { // Spigot
              this.distanceManager.purgeStaleTickets();
          }
-@@ -491,16 +_,199 @@
+ 
+         this.runDistanceManagerUpdates();
++        this.level.weft$structureStarts.tick(); // Weft - structure starts
          profilerFiller.popPush("chunks");
          if (tickChunks) {
              ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system
@@ -170,6 +172,7 @@
 +        if (!weftBeside)
 +        this.runDistanceManagerUpdates();
 +        weft.Timings.end(weft.Timings.Phase.CHUNK_STATUS, status);
++        this.level.weft$structureStarts.tick();
 +        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system
 +        weft.Timings.end(weft.Timings.Phase.CHUNK_SYSTEM, start);
 +    }
@@ -258,10 +261,17 @@
 +        return state;
 +    }
 +
++    private static final weft.Switch weft$KEEP_SPAWN_RANGE = weft.Switch.of("spawnrange.keep", true);
++
++    private static boolean weft$says(final com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent event, final ServerPlayer player, final int range) {
++        return event != null && !event.isCancelled() && event.getSpawnRadius() == (byte)range && event.getPlayer() == player.getBukkitEntity();
++    }
++
 +    /** PlayerNaturallySpawnCreaturesEvent, also if nobody listens: it says how far from a player mobs may spawn. */
 +    private void weft$askSpawnListeners(final List<ServerPlayer> players) {
 +        for (final ServerPlayer player : players) {
 +            final int range = Math.min(Math.min(this.level.spigotConfig.mobSpawnRange, player.getBukkitEntity().getViewDistance()), 8);
++            if (!this.weft$askSpawnListeners && weft$KEEP_SPAWN_RANGE.on() && weft$says(player.playerNaturallySpawnedEvent, player, range)) continue; // nobody sees the object, and the one of the last tick says the same
 +            player.playerNaturallySpawnedEvent = new com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent(player.getBukkitEntity(), (byte)range);
 +            if (this.weft$askSpawnListeners) player.playerNaturallySpawnedEvent.callEvent();
 +        }

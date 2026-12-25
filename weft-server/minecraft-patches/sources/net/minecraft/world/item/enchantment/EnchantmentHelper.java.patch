@@ -1,0 +1,247 @@
+--- a/net/minecraft/world/item/enchantment/EnchantmentHelper.java
++++ b/net/minecraft/world/item/enchantment/EnchantmentHelper.java
+@@ -88,13 +_,13 @@
+ 
+     public static int processDurabilityChange(ServerLevel level, ItemStack stack, int damage) {
+         MutableFloat mutableFloat = new MutableFloat(damage);
+-        runIterationOnItem(stack, (enchantment, enchantmentLevel) -> enchantment.value().modifyDurabilityChange(level, enchantmentLevel, stack, mutableFloat));
++        weft$runIterationOnItem(stack, weft.entity.EnchantmentKinds.ITEM_DAMAGE, (enchantment, enchantmentLevel) -> enchantment.value().modifyDurabilityChange(level, enchantmentLevel, stack, mutableFloat));
+         return mutableFloat.intValue();
+     }
+ 
+     public static int processAmmoUse(ServerLevel level, ItemStack weapon, ItemStack ammo, int count) {
+         MutableFloat mutableFloat = new MutableFloat(count);
+-        runIterationOnItem(weapon, (enchantment, level1) -> enchantment.value().modifyAmmoCount(level, level1, ammo, mutableFloat));
++        weft$runIterationOnItem(weapon, weft.entity.EnchantmentKinds.AMMO_USE, (enchantment, level1) -> enchantment.value().modifyAmmoCount(level, level1, ammo, mutableFloat));
+         return mutableFloat.intValue();
+     }
+ 
+@@ -146,6 +_,30 @@
+         }
+     }
+ 
++    // Weft start - enchantment kinds
++    /** For a visitor that does nothing with an enchantment without effects of this kind. */
++    private static void weft$runIterationOnItem(ItemStack stack, int kind, EnchantmentHelper.EnchantmentVisitor visitor) {
++        if (!weft.entity.EnchantmentKinds.none(stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY), kind)) {
++            runIterationOnItem(stack, visitor);
++        }
++    }
++
++    private static void weft$runIterationOnItem(ItemStack stack, EquipmentSlot slot, LivingEntity entity, int kind, EnchantmentHelper.EnchantmentInSlotVisitor visitor) {
++        if (!stack.isEmpty()) {
++            final ItemEnchantments enchantments = stack.get(DataComponents.ENCHANTMENTS);
++            if (enchantments != null && !weft.entity.EnchantmentKinds.none(enchantments, kind)) {
++                runIterationOnItem(stack, slot, entity, visitor);
++            }
++        }
++    }
++
++    private static void weft$runIterationOnEquipment(LivingEntity entity, int kind, EnchantmentHelper.EnchantmentInSlotVisitor visitor) {
++        for (EquipmentSlot equipmentSlot : EquipmentSlot.VALUES) {
++            weft$runIterationOnItem(entity.getItemBySlot(equipmentSlot), equipmentSlot, entity, kind, visitor);
++        }
++    }
++    // Weft end - enchantment kinds
++
+     private static void runIterationOnEquipment(LivingEntity entity, EnchantmentHelper.EnchantmentInSlotVisitor visitor) {
+         for (EquipmentSlot equipmentSlot : EquipmentSlot.VALUES) {
+             runIterationOnItem(entity.getItemBySlot(equipmentSlot), equipmentSlot, entity, visitor);
+@@ -154,8 +_,8 @@
+ 
+     public static boolean isImmuneToDamage(ServerLevel level, LivingEntity entity, DamageSource damageSource) {
+         MutableBoolean mutableBoolean = new MutableBoolean();
+-        runIterationOnEquipment(
+-            entity,
++        weft$runIterationOnEquipment(
++            entity, weft.entity.EnchantmentKinds.DAMAGE_IMMUNITY,
+             (enchantment, level1, item) -> mutableBoolean.setValue(
+                 mutableBoolean.isTrue() || enchantment.value().isImmuneToDamage(level, level1, entity, damageSource)
+             )
+@@ -165,8 +_,8 @@
+ 
+     public static float getDamageProtection(ServerLevel level, LivingEntity entity, DamageSource damageSource) {
+         MutableFloat mutableFloat = new MutableFloat(0.0F);
+-        runIterationOnEquipment(
+-            entity,
++        weft$runIterationOnEquipment(
++            entity, weft.entity.EnchantmentKinds.DAMAGE_PROTECTION,
+             (enchantment, level1, item) -> enchantment.value().modifyDamageProtection(level, level1, item.itemStack(), entity, damageSource, mutableFloat)
+         );
+         return mutableFloat.floatValue();
+@@ -174,25 +_,25 @@
+ 
+     public static float modifyDamage(ServerLevel level, ItemStack tool, Entity entity, DamageSource damageSource, float damage) {
+         MutableFloat mutableFloat = new MutableFloat(damage);
+-        runIterationOnItem(tool, (enchantment, level1) -> enchantment.value().modifyDamage(level, level1, tool, entity, damageSource, mutableFloat));
++        weft$runIterationOnItem(tool, weft.entity.EnchantmentKinds.DAMAGE, (enchantment, level1) -> enchantment.value().modifyDamage(level, level1, tool, entity, damageSource, mutableFloat));
+         return mutableFloat.floatValue();
+     }
+ 
+     public static float modifyFallBasedDamage(ServerLevel level, ItemStack tool, Entity enity, DamageSource damageSource, float fallBasedDamage) {
+         MutableFloat mutableFloat = new MutableFloat(fallBasedDamage);
+-        runIterationOnItem(tool, (enchantment, level1) -> enchantment.value().modifyFallBasedDamage(level, level1, tool, enity, damageSource, mutableFloat));
++        weft$runIterationOnItem(tool, weft.entity.EnchantmentKinds.SMASH_DAMAGE_PER_FALLEN_BLOCK, (enchantment, level1) -> enchantment.value().modifyFallBasedDamage(level, level1, tool, enity, damageSource, mutableFloat));
+         return mutableFloat.floatValue();
+     }
+ 
+     public static float modifyArmorEffectiveness(ServerLevel level, ItemStack tool, Entity entity, DamageSource damageSource, float armorEffectiveness) {
+         MutableFloat mutableFloat = new MutableFloat(armorEffectiveness);
+-        runIterationOnItem(tool, (enchantment, level1) -> enchantment.value().modifyArmorEffectivness(level, level1, tool, entity, damageSource, mutableFloat));
++        weft$runIterationOnItem(tool, weft.entity.EnchantmentKinds.ARMOR_EFFECTIVENESS, (enchantment, level1) -> enchantment.value().modifyArmorEffectivness(level, level1, tool, entity, damageSource, mutableFloat));
+         return mutableFloat.floatValue();
+     }
+ 
+     public static float modifyKnockback(ServerLevel level, ItemStack tool, Entity entity, DamageSource damageSource, float knockback) {
+         MutableFloat mutableFloat = new MutableFloat(knockback);
+-        runIterationOnItem(tool, (enchantment, level1) -> enchantment.value().modifyKnockback(level, level1, tool, entity, damageSource, mutableFloat));
++        weft$runIterationOnItem(tool, weft.entity.EnchantmentKinds.KNOCKBACK, (enchantment, level1) -> enchantment.value().modifyKnockback(level, level1, tool, entity, damageSource, mutableFloat));
+         return mutableFloat.floatValue();
+     }
+ 
+@@ -212,24 +_,24 @@
+         ServerLevel level, Entity entity, DamageSource damageSource, @Nullable ItemStack itemSource, @Nullable Consumer<Item> onBreak
+     ) {
+         if (entity instanceof LivingEntity livingEntity) {
+-            runIterationOnEquipment(
+-                livingEntity,
++            weft$runIterationOnEquipment(
++                livingEntity, weft.entity.EnchantmentKinds.POST_ATTACK,
+                 (enchantment, level1, item) -> enchantment.value().doPostAttack(level, level1, item, EnchantmentTarget.VICTIM, entity, damageSource)
+             );
+         }
+ 
+         if (itemSource != null) {
+             if (damageSource.getEntity() instanceof LivingEntity livingEntity) {
+-                runIterationOnItem(
++                weft$runIterationOnItem(
+                     itemSource,
+                     EquipmentSlot.MAINHAND,
+-                    livingEntity,
++                    livingEntity, weft.entity.EnchantmentKinds.POST_ATTACK,
+                     (enchantment, level1, item) -> enchantment.value().doPostAttack(level, level1, item, EnchantmentTarget.ATTACKER, entity, damageSource)
+                 );
+             } else if (onBreak != null) {
+                 EnchantedItemInUse enchantedItemInUse = new EnchantedItemInUse(itemSource, null, null, onBreak);
+-                runIterationOnItem(
+-                    itemSource,
++                weft$runIterationOnItem(
++                    itemSource, weft.entity.EnchantmentKinds.POST_ATTACK,
+                     (enchantment, level1) -> enchantment.value()
+                         .doPostAttack(level, level1, enchantedItemInUse, EnchantmentTarget.ATTACKER, entity, damageSource)
+                 );
+@@ -238,23 +_,23 @@
+     }
+ 
+     public static void runLocationChangedEffects(ServerLevel level, LivingEntity entity) {
+-        runIterationOnEquipment(entity, (enchantment, level1, item) -> enchantment.value().runLocationChangedEffects(level, level1, item, entity));
++        weft$runIterationOnEquipment(entity, weft.entity.EnchantmentKinds.LOCATION_CHANGED, (enchantment, level1, item) -> enchantment.value().runLocationChangedEffects(level, level1, item, entity));
+     }
+ 
+     public static void runLocationChangedEffects(ServerLevel level, ItemStack stack, LivingEntity entity, EquipmentSlot slot) {
+-        runIterationOnItem(stack, slot, entity, (enchantment, level1, item) -> enchantment.value().runLocationChangedEffects(level, level1, item, entity));
++        weft$runIterationOnItem(stack, slot, entity, weft.entity.EnchantmentKinds.LOCATION_CHANGED, (enchantment, level1, item) -> enchantment.value().runLocationChangedEffects(level, level1, item, entity));
+     }
+ 
+     public static void stopLocationBasedEffects(LivingEntity entity) {
+-        runIterationOnEquipment(entity, (enchantment, level, item) -> enchantment.value().stopLocationBasedEffects(level, item, entity));
++        weft$runIterationOnEquipment(entity, weft.entity.EnchantmentKinds.LOCATION_CHANGED, (enchantment, level, item) -> enchantment.value().stopLocationBasedEffects(level, item, entity));
+     }
+ 
+     public static void stopLocationBasedEffects(ItemStack stack, LivingEntity entity, EquipmentSlot slot) {
+-        runIterationOnItem(stack, slot, entity, (enchantment, level, item) -> enchantment.value().stopLocationBasedEffects(level, item, entity));
++        weft$runIterationOnItem(stack, slot, entity, weft.entity.EnchantmentKinds.LOCATION_CHANGED, (enchantment, level, item) -> enchantment.value().stopLocationBasedEffects(level, item, entity));
+     }
+ 
+     public static void tickEffects(ServerLevel level, LivingEntity entity) {
+-        runIterationOnEquipment(entity, (enchantment, level1, item) -> enchantment.value().tick(level, level1, item, entity));
++        weft$runIterationOnEquipment(entity, weft.entity.EnchantmentKinds.TICK, (enchantment, level1, item) -> enchantment.value().tick(level, level1, item, entity));
+     }
+ 
+     public static int getEnchantmentLevel(Holder<Enchantment> enchantment, LivingEntity entity) {
+@@ -273,27 +_,27 @@
+ 
+     public static int processProjectileCount(ServerLevel level, ItemStack tool, Entity entity, int projectileCount) {
+         MutableFloat mutableFloat = new MutableFloat(projectileCount);
+-        runIterationOnItem(tool, (enchantment, level1) -> enchantment.value().modifyProjectileCount(level, level1, tool, entity, mutableFloat));
++        weft$runIterationOnItem(tool, weft.entity.EnchantmentKinds.PROJECTILE_COUNT, (enchantment, level1) -> enchantment.value().modifyProjectileCount(level, level1, tool, entity, mutableFloat));
+         return Math.max(0, mutableFloat.intValue());
+     }
+ 
+     public static float processProjectileSpread(ServerLevel level, ItemStack tool, Entity entity, float projectileSpread) {
+         MutableFloat mutableFloat = new MutableFloat(projectileSpread);
+-        runIterationOnItem(tool, (enchantment, level1) -> enchantment.value().modifyProjectileSpread(level, level1, tool, entity, mutableFloat));
++        weft$runIterationOnItem(tool, weft.entity.EnchantmentKinds.PROJECTILE_SPREAD, (enchantment, level1) -> enchantment.value().modifyProjectileSpread(level, level1, tool, entity, mutableFloat));
+         return Math.max(0.0F, mutableFloat.floatValue());
+     }
+ 
+     public static int getPiercingCount(ServerLevel level, ItemStack firedFromWeapon, ItemStack pickupItemStack) {
+         MutableFloat mutableFloat = new MutableFloat(0.0F);
+-        runIterationOnItem(firedFromWeapon, (enchantment, level1) -> enchantment.value().modifyPiercingCount(level, level1, pickupItemStack, mutableFloat));
++        weft$runIterationOnItem(firedFromWeapon, weft.entity.EnchantmentKinds.PROJECTILE_PIERCING, (enchantment, level1) -> enchantment.value().modifyPiercingCount(level, level1, pickupItemStack, mutableFloat));
+         return Math.max(0, mutableFloat.intValue());
+     }
+ 
+     public static void onProjectileSpawned(ServerLevel level, ItemStack firedFiredFromWeapon, Projectile projectile, Consumer<Item> onBreak) {
+         LivingEntity livingEntity1 = projectile.getOwner() instanceof LivingEntity livingEntity ? livingEntity : null;
+         EnchantedItemInUse enchantedItemInUse = new EnchantedItemInUse(firedFiredFromWeapon, null, livingEntity1, onBreak);
+-        runIterationOnItem(
+-            firedFiredFromWeapon, (enchantment, level1) -> enchantment.value().onProjectileSpawned(level, level1, enchantedItemInUse, projectile)
++        weft$runIterationOnItem(
++            firedFiredFromWeapon, weft.entity.EnchantmentKinds.PROJECTILE_SPAWNED, (enchantment, level1) -> enchantment.value().onProjectileSpawned(level, level1, enchantedItemInUse, projectile)
+         );
+     }
+ 
+@@ -308,7 +_,7 @@
+         Consumer<Item> onBreak
+     ) {
+         EnchantedItemInUse enchantedItemInUse = new EnchantedItemInUse(stack, slot, owner, onBreak);
+-        runIterationOnItem(stack, (enchantment, level1) -> enchantment.value().onHitBlock(level, level1, enchantedItemInUse, entity, pos, state));
++        weft$runIterationOnItem(stack, weft.entity.EnchantmentKinds.HIT_BLOCK, (enchantment, level1) -> enchantment.value().onHitBlock(level, level1, enchantedItemInUse, entity, pos, state));
+     }
+ 
+     public static int modifyDurabilityToRepairFromXp(ServerLevel level, ItemStack stack, int duabilityToRepairFromXp) {
+@@ -320,8 +_,8 @@
+     public static float processEquipmentDropChance(ServerLevel level, LivingEntity entity, DamageSource damageSource, float equipmentDropChance) {
+         MutableFloat mutableFloat = new MutableFloat(equipmentDropChance);
+         RandomSource random = entity.getRandom();
+-        runIterationOnEquipment(
+-            entity,
++        weft$runIterationOnEquipment(
++            entity, weft.entity.EnchantmentKinds.EQUIPMENT_DROPS,
+             (enchantment, level1, item) -> {
+                 LootContext lootContext = Enchantment.damageContext(level, level1, entity, damageSource);
+                 enchantment.value()
+@@ -338,8 +_,8 @@
+             }
+         );
+         if (damageSource.getEntity() instanceof LivingEntity livingEntity) {
+-            runIterationOnEquipment(
+-                livingEntity,
++            weft$runIterationOnEquipment(
++                livingEntity, weft.entity.EnchantmentKinds.EQUIPMENT_DROPS,
+                 (enchantment, level1, item) -> {
+                     LootContext lootContext = Enchantment.damageContext(level, level1, entity, damageSource);
+                     enchantment.value()
+@@ -361,8 +_,8 @@
+     }
+ 
+     public static void forEachModifier(ItemStack stack, EquipmentSlotGroup slotGroup, BiConsumer<Holder<Attribute>, AttributeModifier> action) {
+-        runIterationOnItem(
+-            stack, (enchantment, level) -> enchantment.value().getEffects(EnchantmentEffectComponents.ATTRIBUTES).forEach(enchantmentAttributeEffect -> {
++        weft$runIterationOnItem(
++            stack, weft.entity.EnchantmentKinds.ATTRIBUTES, (enchantment, level) -> enchantment.value().getEffects(EnchantmentEffectComponents.ATTRIBUTES).forEach(enchantmentAttributeEffect -> {
+                 if (((Enchantment)enchantment.value()).definition().slots().contains(slotGroup)) {
+                     action.accept(enchantmentAttributeEffect.attribute(), enchantmentAttributeEffect.getModifier(level, slotGroup));
+                 }
+@@ -371,8 +_,8 @@
+     }
+ 
+     public static void forEachModifier(ItemStack stack, EquipmentSlot slot, BiConsumer<Holder<Attribute>, AttributeModifier> action) {
+-        runIterationOnItem(
+-            stack, (enchantment, level) -> enchantment.value().getEffects(EnchantmentEffectComponents.ATTRIBUTES).forEach(enchantmentAttributeEffect -> {
++        weft$runIterationOnItem(
++            stack, weft.entity.EnchantmentKinds.ATTRIBUTES, (enchantment, level) -> enchantment.value().getEffects(EnchantmentEffectComponents.ATTRIBUTES).forEach(enchantmentAttributeEffect -> {
+                 if (((Enchantment)enchantment.value()).matchingSlot(slot)) {
+                     action.accept(enchantmentAttributeEffect.attribute(), enchantmentAttributeEffect.getModifier(level, slot));
+                 }

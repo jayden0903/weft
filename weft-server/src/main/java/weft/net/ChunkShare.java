@@ -3,6 +3,7 @@ package weft.net;
 import ca.spottedleaf.moonrise.common.list.ReferenceList;
 import ca.spottedleaf.moonrise.common.misc.NearbyPlayers;
 import ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.papermc.paper.antixray.ChunkPacketBlockController;
@@ -11,12 +12,14 @@ import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceLinkedOpenHashMap;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import javax.annotation.Nullable;
 import net.minecraft.network.Connection;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacketData;
@@ -36,7 +39,8 @@ import weft.Weft;
  * One per level, for the main thread and the threads of a {@link ChunkSends}.
  *
  * <p>Blocks, biomes and light can be changed from many places, by plugins even past the methods meant for it. So nothing
- * tells this cache about changes: before a part is used again it is compared with the chunk.</p>
+ * tells this cache about changes: before a part is used again it is compared with the chunk. For blocks and biomes that is
+ * a look at which data each section has, see {@link Blocks}.</p>
  *
  * <p>Every player gets a packet object of his own, with his own heightmaps and block entities. The arrays with blocks and
  * light in it are shared. Plugins that look at packets on their way to the client may change them, so
@@ -47,13 +51,25 @@ public final class ChunkShare {
     public static final Switch SWITCH = Switch.of("chunkshare", true);
     /** Also sends the same compressed bytes to all of them. */
     private static final Switch FRAMES = Switch.of("chunkframes", true);
+    /** Remembers which data a section had instead of a copy of it, and makes only the bytes of the sections that have changed. */
+    private static final Switch LENT = Switch.of("chunkshare.lent", true);
+    /** The kept light is that of the chunk itself, not a copy: whoever changes it changes another array then, see {@link SWMRNibbleArray#weft$lentNibble}. */
+    private static final Switch LENT_LIGHT = Switch.of("chunkshare.lentlight", true);
+    private static final boolean BOTH = Weft.AB && LENT.tested(); // in an A/B test each side has to find what it needs
+    /** With {@link #LENT}: how many sections of a chunk are compared by their content each time all the same. */
+    private static final int COMPARED = 2;
+    /** Somebody writes into the storage of a section behind the back of its container: from now on all sections are compared by their content. */
+    static volatile boolean written;
 
     private static final int MAX_CHUNKS = 256;
     private static final int MAX_UNUSED_TICKS = 40;
 
-    /** Where so many players are, somebody comes, dies or returns all the time: the chunks around them are kept for longer. About 100 KB each. */
+    /**
+     * Where so many players are, somebody comes, dies or returns all the time: the chunks around them are kept for longer. About 100 KB each, half of that with {@link #LENT}.
+     * A crowd on a field of 200 x 400 blocks with a view distance of 10 sees 1,600 chunks.
+     */
     private static final int CROWD = 16;
-    private static final int MAX_CHUNKS_OF_CROWD = Integer.getInteger("weft.chunkshare.crowdChunks", 640);
+    private static final int MAX_CHUNKS_OF_CROWD = Integer.getInteger("weft.chunkshare.crowdChunks", LENT.enabled() ? mostOfCrowd(Runtime.getRuntime().maxMemory()) : 640);
     private static final int MAX_UNUSED_TICKS_OF_CROWD = 1200;
 
     private final Long2ReferenceLinkedOpenHashMap<Entry> entries = new Long2ReferenceLinkedOpenHashMap<>(); // the last used one is last
@@ -62,9 +78,30 @@ public final class ChunkShare {
     private final Long2IntLinkedOpenHashMap alone = new Long2IntLinkedOpenHashMap();
     private int tick;
 
+    // for the log and the tests, not exact with several threads
+    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+    private static final int LOG = Integer.getInteger("weft.chunkshare.log", 0); // ticks
+    private static long asked;
+    private static long created;
+    private static long dropped;
+    private static long blocksMade;
+    static long sectionsMade;
+    private static long lightMade;
+    private static long framesMade;
+
+    /** At most about 2 % of the heap: 640 chunks with less than 2.5 GB, 1,024 with 4 GB, 2,048 with 8 GB and more. */
+    static int mostOfCrowd(final long heap) {
+        return (int) Math.clamp(heap >> 22, 640L, 2048L);
+    }
+
     /** Once per tick: chunks nobody needed for a while are dropped. */
     public void tick() {
         ++this.tick;
+        if (LOG != 0 && this.tick % LOG == 0 && asked != 0L) {
+            LOGGER.info("[weft-chunkshare] chunks asked for {}, new here {}, dropped because of others {}, bytes of blocks made {} ({} sections), of light {}, frames {}; kept {} and {} of a crowd (at most {}) with {} KB",
+                asked, created, dropped, blocksMade, sectionsMade, lightMade, framesMade, this.entries.size(), this.ofCrowd.size(), MAX_CHUNKS_OF_CROWD, (bytes(this.entries) + bytes(this.ofCrowd)) >> 10);
+            asked = created = dropped = blocksMade = sectionsMade = lightMade = framesMade = 0L;
+        }
         dropUntil(this.entries, this.tick - MAX_UNUSED_TICKS);
         dropUntil(this.ofCrowd, this.tick - MAX_UNUSED_TICKS_OF_CROWD);
     }
@@ -73,6 +110,15 @@ public final class ChunkShare {
         while (!entries.isEmpty() && entries.get(entries.firstLongKey()).lastUsed < tick) {
             entries.removeFirst();
         }
+    }
+
+    /** For the log: the arrays that live only because of this cache. */
+    private static long bytes(final Long2ReferenceLinkedOpenHashMap<Entry> entries) {
+        long bytes = 0L;
+        for (final Entry entry : entries.values()) {
+            bytes += entry.bytes();
+        }
+        return bytes;
     }
 
     /** The packet for a player who may see all blocks, or null if it has to be made the normal way. */
@@ -141,7 +187,11 @@ public final class ChunkShare {
 
     private static Entry add(final Long2ReferenceLinkedOpenHashMap<Entry> entries, final long key, @Nullable final Entry known, final int most) {
         if (entries.size() >= most) {
+            ++dropped;
             entries.removeFirst();
+        }
+        if (known == null) {
+            ++created;
         }
         final Entry entry = known == null ? new Entry() : known;
         entries.putAndMoveToLast(key, entry);
@@ -232,18 +282,37 @@ public final class ChunkShare {
 
         /** Whatever has changed since the last time is made again. */
         void refresh(final ServerLevel level, final LevelChunk chunk) {
-            final boolean sameBlocks = this.blocks != null && this.blocks.matches(chunk);
+            ++asked;
+            final Blocks known = this.blocks;
+            final boolean all = chunk.weft$readByOthers;
+            if (all) {
+                chunk.weft$readByOthers = false;
+            }
+            final boolean sameBlocks = known != null && known.matches(chunk.getSections(), all);
             final boolean sameLight = this.light != null && this.light.matches(chunk);
             if (!sameBlocks || !sameLight) {
                 // Take the state before the data is copied: if another thread changes something in between, it does not
                 // match next time and is copied again.
-                final Blocks blocks = sameBlocks ? this.blocks : new Blocks(chunk);
+                final Blocks blocks = sameBlocks ? known : new Blocks(chunk.getSections(), known);
                 final Light light = sameLight ? this.light : new Light(chunk);
                 if (!sameBlocks) {
-                    blocks.buffer = ClientboundLevelChunkPacketData.weft$blockData(chunk);
+                    ++blocksMade;
+                    if (blocks.lent) {
+                        blocks.measure(known);
+                    }
+                    if (blocks.lent && LENT.on()) {
+                        blocks.write(known);
+                    } else {
+                        blocks.buffer = ClientboundLevelChunkPacketData.weft$blockData(chunk);
+                    }
                 }
                 if (!sameLight) {
-                    light.data = new ClientboundLightUpdatePacketData(chunk.getPos(), level.getLightEngine(), null, null);
+                    ++lightMade;
+                    light.data = LENT_LIGHT.on() && LightData.SWITCH.on() ? ClientboundLightUpdatePacketData.weft$lent(chunk.getPos(), level.getLightEngine()) : null;
+                    light.lent = light.data != null;
+                    if (light.data == null) {
+                        light.data = new ClientboundLightUpdatePacketData(chunk.getPos(), level.getLightEngine(), null, null);
+                    }
                 }
                 this.blocks = blocks;
                 this.light = light;
@@ -255,9 +324,21 @@ public final class ChunkShare {
                     this.frame = null;
                 }
                 if (this.frame == null) {
+                    ++framesMade;
                     this.frame = new SharedFrame(ClientboundLevelChunkWithLightPacket.weft$create(chunk, this.blocks.buffer, this.light.data).weft$copyWith(this.heights.data));
                 }
             }
+        }
+
+        long bytes() {
+            long bytes = this.frame == null ? 0L : this.frame.size();
+            if (this.blocks != null) {
+                bytes += this.blocks.bytes();
+            }
+            if (this.light != null && !this.light.lent) {
+                bytes += 2048L * (this.light.data.getSkyUpdates().size() + this.light.data.getBlockUpdates().size());
+            }
+            return bytes;
         }
 
         /** After {@link #refresh}. */
@@ -288,59 +369,190 @@ public final class ChunkShare {
         }
     }
 
-    /** Everything that {@code LevelChunkSection.write} reads. */
-    private static final class Blocks {
+    private static final VarHandle LONGS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
 
+    /**
+     * Everything that {@code LevelChunkSection.write} reads.
+     *
+     * <p>{@link #lent}: the sections have lent their data ({@link PalettedContainer#weft$lend}). Nobody writes into lent data, a section that is changed gets a copy of it first. So as long as a
+     * section has the same data, nothing of it has changed, and no copy is needed to find that out. Only a plugin that takes the storage out of a container and writes into that would not be
+     * noticed at once; for its sake a few sections are compared with the bytes that were made of them each time, and all of them after somebody has made a packet of the chunk in another way: whoever
+     * writes like that has to tell the players who see the chunk, with {@code World.refreshChunk} or a packet of his own.</p>
+     */
+    static final class Blocks {
+
+        final boolean lent;
         private final LevelChunkSection[] sections;
         private final int[] blockCounts;
         private final Container[] states;
         private final Container[] biomes;
-        private byte[] buffer;
+        byte[] buffer;
+        // if lent
+        private int[] starts; // where the bytes of each section begin, and the end
+        private int compared;
 
-        Blocks(final LevelChunk chunk) {
-            this.sections = chunk.getSections().clone();
+        Blocks(final LevelChunkSection[] sections, @Nullable final Blocks known) {
+            this.sections = sections.clone();
             this.blockCounts = new int[this.sections.length];
             this.states = new Container[this.sections.length];
             this.biomes = new Container[this.sections.length];
+            this.lent = mayBeLent(this.sections);
             for (int i = 0; i < this.sections.length; ++i) {
                 final LevelChunkSection section = this.sections[i];
                 this.blockCounts[i] = section.weft$nonEmptyBlocks();
-                this.states[i] = new Container(section.states);
-                this.biomes[i] = new Container((PalettedContainer<?>) section.getBiomes());
+                if (this.lent && LENT.on() && known != null && known.lent && known.isAt(section, i, true)) {
+                    this.states[i] = known.states[i];
+                    this.biomes[i] = known.biomes[i];
+                } else {
+                    this.states[i] = new Container(section.states, this.lent);
+                    this.biomes[i] = new Container((PalettedContainer<?>) section.getBiomes(), this.lent);
+                }
             }
         }
 
-        boolean matches(final LevelChunk chunk) {
-            final LevelChunkSection[] sections = chunk.getSections();
-            if (sections.length != this.sections.length) {
+        private static boolean mayBeLent(final LevelChunkSection[] sections) {
+            if (!LENT.enabled() || written) {
                 return false;
             }
-            for (int i = 0; i < sections.length; ++i) {
-                final LevelChunkSection section = sections[i];
-                if (section != this.sections[i] || section.weft$nonEmptyBlocks() != this.blockCounts[i]
-                    || !this.states[i].matches(section.states) || !this.biomes[i].matches((PalettedContainer<?>) section.getBiomes())) {
+            for (final LevelChunkSection section : sections) {
+                if (!section.weft$plain || section.getBiomes().getClass() != PalettedContainer.class) {
                     return false;
                 }
             }
             return true;
         }
+
+        /** @param all whether each section is compared by its content */
+        boolean matches(final LevelChunkSection[] sections, final boolean all) {
+            if (sections.length != this.sections.length) {
+                return false;
+            }
+            final boolean byData = this.lent && (!BOTH || LENT.on());
+            for (int i = 0; i < sections.length; ++i) {
+                if (!this.isAt(sections[i], i, byData)) {
+                    return false;
+                }
+            }
+            if (byData) {
+                for (int i = all || written ? sections.length : COMPARED; i > 0; --i) {
+                    this.compared = this.compared + 1 < sections.length ? this.compared + 1 : 0;
+                    if (!this.hasContent(this.compared)) {
+                        written = true;
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private boolean isAt(final LevelChunkSection section, final int i, final boolean byData) {
+            return section == this.sections[i] && section.weft$nonEmptyBlocks() == this.blockCounts[i]
+                && this.states[i].matches(section.states, byData) && this.biomes[i].matches((PalettedContainer<?>) section.getBiomes(), byData);
+        }
+
+        /** Whether the bytes of a section are still made of what its containers hold. */
+        private boolean hasContent(final int i) {
+            final int end = this.starts[i + 1];
+            return this.biomes[i].wrote(this.buffer, end) && this.states[i].wrote(this.buffer, end - this.biomes[i].data.getSerializedSize());
+        }
+
+        /** Where the bytes of each section are going to be. */
+        void measure(@Nullable final Blocks known) {
+            final int count = this.sections.length;
+            this.starts = new int[count + 1];
+            int size = 0;
+            for (int i = 0; i < count; ++i) {
+                this.starts[i] = size;
+                size += this.isKnown(known, i) ? known.starts[i + 1] - known.starts[i] : Short.BYTES + this.states[i].data.getSerializedSize() + this.biomes[i].data.getSerializedSize();
+            }
+            this.starts[count] = size;
+        }
+
+        /** Makes the bytes, for a section that has not changed from the ones that are known. */
+        void write(@Nullable final Blocks known) {
+            this.buffer = new byte[this.starts[this.sections.length]];
+            final FriendlyByteBuf out = new FriendlyByteBuf(Unpooled.wrappedBuffer(this.buffer));
+            for (int i = 0; i < this.sections.length; ++i) {
+                if (this.isKnown(known, i)) {
+                    System.arraycopy(known.buffer, known.starts[i], this.buffer, this.starts[i], known.starts[i + 1] - known.starts[i]);
+                } else {
+                    ++sectionsMade;
+                    // of the data that was lent, not of what the section has by now: so the bytes always belong to what is compared next time
+                    out.writerIndex(this.starts[i]);
+                    out.writeShort(this.blockCounts[i]);
+                    this.states[i].write(out, this.buffer);
+                    this.biomes[i].write(out, this.buffer);
+                    if (out.writerIndex() != this.starts[i + 1]) {
+                        throw new IllegalStateException("Section " + i + " has another size than it said");
+                    }
+                }
+            }
+        }
+
+        /** The bytes of the packet, and the storages that no section uses, or not any more. */
+        long bytes() {
+            long bytes = this.buffer.length;
+            for (int i = 0; i < this.sections.length; ++i) {
+                bytes += this.states[i].bytes(this.sections[i].states) + this.biomes[i].bytes((PalettedContainer<?>) this.sections[i].getBiomes());
+            }
+            return bytes;
+        }
+
+        /** Whether the constructor has found that this section is as it was. */
+        private boolean isKnown(@Nullable final Blocks known, final int i) {
+            return known != null && known.lent && i < known.states.length && this.states[i] == known.states[i] && this.biomes[i] == known.biomes[i] && this.blockCounts[i] == known.blockCounts[i];
+        }
     }
 
-    /** A palette only ever gets new entries at its end, so for the same data object its size tells whether it changed. */
     private static final class Container {
 
         private final PalettedContainer.Data<?> data;
-        private final int paletteSize;
+        /** Null if the data is lent. */
+        @Nullable
         private final long[] storage;
+        /** A palette only ever gets new entries at its end, so for the same data object its size tells whether it changed. */
+        private final int paletteSize;
 
-        Container(final PalettedContainer<?> container) {
-            this.data = container.data;
+        Container(final PalettedContainer<?> container, final boolean lent) {
+            this.data = lent ? container.weft$lend() : container.data;
             this.paletteSize = this.data.palette().getSize();
-            this.storage = this.data.storage().getRaw().clone();
+            this.storage = lent && !BOTH ? null : this.data.storage().getRaw().clone();
         }
 
-        boolean matches(final PalettedContainer<?> container) {
-            return container.data == this.data && this.data.palette().getSize() == this.paletteSize && Arrays.equals(this.data.storage().getRaw(), this.storage);
+        long bytes(final PalettedContainer<?> container) {
+            final long own = this.storage == null ? 0L : (long) this.storage.length * Long.BYTES;
+            return container.data == this.data ? own : own + (long) this.data.storage().getRaw().length * Long.BYTES;
+        }
+
+        boolean matches(final PalettedContainer<?> container, final boolean byData) {
+            return container.data == this.data && (byData || this.data.palette().getSize() == this.paletteSize && Arrays.equals(this.data.storage().getRaw(), this.storage));
+        }
+
+        /** The same bytes as {@code Data.write}. */
+        void write(final FriendlyByteBuf out, final byte[] bytes) {
+            final long[] raw = this.data.storage().getRaw();
+            out.writeByte(this.data.storage().getBits());
+            this.data.palette().write(out);
+            out.writeVarInt(raw.length);
+            int at = out.writerIndex();
+            for (final long word : raw) {
+                LONGS.set(bytes, at, word);
+                at += Long.BYTES;
+            }
+            out.writerIndex(at);
+        }
+
+        /** Whether these bytes are what {@link #write} would write. The storage is the last part of it. */
+        boolean wrote(final byte[] bytes, final int end) {
+            final long[] raw = this.data.storage().getRaw();
+            int at = end - raw.length * Long.BYTES;
+            for (final long word : raw) {
+                if ((long) LONGS.get(bytes, at) != word) {
+                    return false;
+                }
+                at += Long.BYTES;
+            }
+            return this.data.palette().getSize() == this.paletteSize;
         }
     }
 
@@ -352,6 +564,8 @@ public final class ChunkShare {
         private final SWMRNibbleArray[] block;
         private final int[] versions;
         private ClientboundLightUpdatePacketData data;
+        /** The arrays in it belong to the chunk, see {@link #LENT_LIGHT}. */
+        private boolean lent;
 
         Light(final LevelChunk chunk) {
             this.hasSky = LightData.hasSky(chunk);

@@ -1,0 +1,10 @@
+--- a/ca/spottedleaf/moonrise/paper/util/BaseChunkSystemHooks.java
++++ b/ca/spottedleaf/moonrise/paper/util/BaseChunkSystemHooks.java
+@@ -105,6 +_,7 @@
+         ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)((ServerLevel)chunk.getLevel())).moonrise$getLoadedChunks().add(
+             ((ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk)chunk).moonrise$getChunkAndHolder()
+         );
++        ((ServerLevel)chunk.getLevel()).weft$structureStarts.arrived(chunk); // Weft - structure starts
+         chunk.loadCallback();
+     }
+ 

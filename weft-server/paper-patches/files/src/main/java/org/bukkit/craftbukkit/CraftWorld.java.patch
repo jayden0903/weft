@@ -91,11 +91,21 @@
          if (generate) {
              return this.getChunkAt(x, z);
          }
-@@ -420,6 +_,7 @@
+@@ -420,6 +_,17 @@
  
      @Override
      public Chunk[] getLoadedChunks() {
 +        weft.lane.Api.level(this.world); // Weft - lane
++        // Weft start - loaded chunks
++        if (weft.world.LoadedChunks.SWITCH.on()) {
++            return weft.world.LoadedChunks.of(this.world);
++        }
++        // Weft end - loaded chunks
++        return this.weft$loadedChunks();
++    }
++
++    /** Paper's way. */
++    public Chunk[] weft$loadedChunks() {
          List<ChunkHolder> chunks = ca.spottedleaf.moonrise.common.PlatformHooks.get().getVisibleChunkHolders(this.world); // Paper
          return chunks.stream().map(ChunkHolder::getFullChunkNow).filter(Objects::nonNull).map(CraftChunk::new).toArray(Chunk[]::new);
      }

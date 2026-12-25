@@ -1,5 +1,25 @@
 --- a/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java
 +++ b/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java
+@@ -131,6 +_,7 @@
+             .filter(blockPos1 -> !blockPos1.equals(blockPos))
+             .map(blockPos1 -> new LongJumpToRandomPos.PossibleJump(blockPos1.immutable(), Mth.ceil(blockPos.distSqr(blockPos1))))
+             .collect(Collectors.toCollection(Lists::newArrayList));
++        this.jumpCandidates = weft.ai.JumpSites.of(this.jumpCandidates); // Weft - jump sites
+     }
+ 
+     @Override
+@@ -176,6 +_,11 @@
+     }
+ 
+     protected Optional<LongJumpToRandomPos.PossibleJump> getJumpCandidate(ServerLevel level) {
++        // Weft start - jump sites
++        if (this.jumpCandidates instanceof final weft.ai.JumpSites sites) {
++            return sites.take(level.random);
++        }
++        // Weft end - jump sites
+         Optional<LongJumpToRandomPos.PossibleJump> randomItem = WeightedRandom.getRandomItem(level.random, this.jumpCandidates);
+         randomItem.ifPresent(this.jumpCandidates::remove);
+         return randomItem;
 @@ -191,7 +_,7 @@
      @Nullable
      protected Vec3 calculateOptimalJumpVector(Mob mob, Vec3 target) {

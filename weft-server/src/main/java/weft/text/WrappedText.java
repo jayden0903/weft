@@ -20,6 +20,8 @@ import weft.entity.ClassInfo;
 public final class WrappedText {
 
     public static final Switch SWITCH = Switch.of("wrappedtext", true);
+    /** The same if the server's own text is asked whether it equals the wrapper. */
+    public static final Switch REVERSE = Switch.of("wrappedtext.reverse", true);
 
     public static final int DIFFERENT = -1;
     /** The codecs have to be asked. */

@@ -1,0 +1,11 @@
+--- a/net/minecraft/server/level/TicketType.java
++++ b/net/minecraft/server/level/TicketType.java
+@@ -10,6 +_,8 @@
+     public static final TicketType<Long> FUTURE_AWAIT = create("future_await", Long::compareTo); // Paper
+     private final String name;
+     private final Comparator<T> comparator;
++    /** Its keys are numbers from 0 on, which are compared as such. */
++    public boolean weft$byNumber; // Weft - ticket order
+     public long timeout;
+     public static final TicketType<Unit> START = create("start", (unit1, unit2) -> 0);
+     public static final TicketType<Unit> DRAGON = create("dragon", (unit1, unit2) -> 0);

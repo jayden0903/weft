@@ -1,6 +1,7 @@
 package weft.world;
 
 import ca.spottedleaf.concurrentutil.map.ConcurrentLong2ReferenceChainedHashTable;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -26,6 +27,7 @@ import weft.Weft;
 public final class TicketClock extends Long2IntOpenHashMap implements Predicate<Ticket<?>> {
 
     private static final Switch SWITCH = Switch.of("ticketclock", true);
+    private static final Switch DUE = Switch.of("ticketclock.due", true);
 
     private long time;
     /** By time: the tickets that expire then, if nobody has removed them before. */
@@ -77,8 +79,9 @@ public final class TicketClock extends Long2IntOpenHashMap implements Predicate<
     }
 
     /** Removes those that have expired and are still there. */
-    public static void expire(final Long2IntOpenHashMap region, final List<Ticket<?>> due, final SortedArraySet<Ticket<?>> tickets) {
+    public static int expire(final Long2IntOpenHashMap region, final List<Ticket<?>> due, final SortedArraySet<Ticket<?>> tickets) {
         final TicketClock clock = (TicketClock)region;
+        final int before = tickets.size();
         for (int i = 0; i < due.size(); ++i) {
             final Ticket<?> ticket = due.get(i);
             // it can be gone, or have another end: then it is on another page as well
@@ -90,6 +93,128 @@ public final class TicketClock extends Long2IntOpenHashMap implements Predicate<
             for (final Ticket<?> ticket : tickets) {
                 Verify.check("ticketclock.left", !clock.test(ticket), ticket::toString);
             }
+        }
+        return before - tickets.size();
+    }
+
+    /** Whether few of the chunks have something to do in this tick, so that nobody has to go through all of them. */
+    public static boolean isShort(final Long2IntOpenHashMap region, final Predicate<Ticket<?>> asked) {
+        return asked == region && DUE.on() && ((TicketClock)region).due.size() < region.size();
+    }
+
+    /** What to do for a chunk. */
+    public interface Due {
+
+        /** @return how many of its tickets are gone */
+        int expire(long chunk, List<Ticket<?>> tickets);
+    }
+
+    /**
+     * The chunks whose tickets run out in this tick, in the order in which Paper's loop over the region comes to them. The region has the same table afterwards as after that loop, so that the
+     * order is the same the next time as well: in this order the chunks lose their level, and in the end are unloaded.
+     */
+    public static void forEachDue(final Long2IntOpenHashMap region, final Due task) {
+        final TicketClock clock = (TicketClock)region;
+        final long[] chunks = clock.due.keySet().toLongArray();
+        clock.sort(chunks);
+        LongArrayList moved = null;
+        for (final long chunk : chunks) {
+            if (moved != null && moved.contains(chunk)) {
+                continue; // later
+            }
+            if (clock.expireAt(chunk, task)) {
+                if (chunk == 0L) {
+                    clock.containsNullKey = false;
+                } else {
+                    moved = clock.shift(clock.place(chunk), moved);
+                }
+                --clock.size;
+            }
+        }
+        if (moved != null) { // the iterator remembers those that it has moved to a place behind it, and comes to them at the end
+            for (int i = 0; i < moved.size(); ++i) {
+                final long chunk = moved.getLong(i);
+                if (clock.due.containsKey(chunk) && clock.expireAt(chunk, task)) {
+                    clock.remove(chunk); // as it does with these
+                }
+            }
+        }
+    }
+
+    /** @return whether the chunk has no ticket with a limit any more, so that it has to go */
+    private boolean expireAt(final long chunk, final Due task) {
+        if (!this.containsKey(chunk)) {
+            return false; // all of its tickets with a limit were gone before
+        }
+        final int gone = task.expire(chunk, this.due.get(chunk));
+        if (gone == 0) {
+            return false;
+        }
+        final int left = this.get(chunk) - gone;
+        if (left == 0) {
+            return true;
+        }
+        this.put(chunk, left);
+        return false;
+    }
+
+    /** Where in the table a chunk of the region is, which is not 0. */
+    private int place(final long chunk) {
+        int place = (int)HashCommon.mix(chunk) & this.mask;
+        while (this.key[place] != chunk) {
+            place = place + 1 & this.mask;
+        }
+        return place;
+    }
+
+    /**
+     * Empties a place as the iterator of the map does. Unlike {@link #remove} that never makes the table smaller.
+     *
+     * @param moved chunks that have come from the beginning of the table to its end, or null
+     */
+    @Nullable
+    private LongArrayList shift(int place, @Nullable LongArrayList moved) {
+        final long[] key = this.key;
+        while (true) {
+            final int empty = place;
+            long next;
+            while (true) {
+                place = place + 1 & this.mask;
+                next = key[place];
+                if (next == 0L) {
+                    key[empty] = 0L;
+                    return moved;
+                }
+                final int wanted = (int)HashCommon.mix(next) & this.mask;
+                if (empty <= place ? empty >= wanted || wanted > place : empty >= wanted && wanted > place) {
+                    break;
+                }
+            }
+            if (place < empty) {
+                if (moved == null) {
+                    moved = new LongArrayList(2);
+                }
+                moved.add(next);
+            }
+            key[empty] = next;
+            this.value[empty] = this.value[place];
+        }
+    }
+
+    /** As the iterator of the map visits them: from the last place of its table to the first. */
+    private void sort(final long[] chunks) {
+        if (chunks.length < 2) {
+            return;
+        }
+        final long[] places = new long[chunks.length];
+        for (int i = 0; i < chunks.length; ++i) {
+            final int place = chunks[i] == 0L ? this.n : this.containsKey(chunks[i]) ? this.place(chunks[i]) : -1;
+            places[i] = (long)(this.n - place) << 32 | i;
+        }
+        java.util.Arrays.sort(places);
+        final long[] before = chunks.clone();
+        for (int i = 0; i < chunks.length; ++i) {
+            chunks[i] = before[(int)places[i]];
         }
     }
 
