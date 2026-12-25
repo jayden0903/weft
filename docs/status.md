@@ -1,8 +1,8 @@
 # Status
 
-Beta 2 is out. Finished features are first collected and reviewed together on `next` and move to `main` after the review. The [releases](https://github.com/jayden0903/weft/releases) are built from `main`.
+Beta 3 is out. Finished features are first collected and reviewed together on `next` and move to `main` after the review. The [releases](https://github.com/jayden0903/weft/releases) are built from `main`.
 
-## What is in beta 2
+## What is in beta 3
 
 | Feature | Default |
 |---|---|
@@ -17,7 +17,7 @@ Beta 2 is out. Finished features are first collected and reviewed together on `n
 | Compiled Skript triggers (Skript 2.14.3 only) | on |
 | Fix for Skript 2.14.3 sometimes failing to load its aliases | on |
 | Less memory in use, and memory given back when nobody is online | on |
-| Fewer long ticks when chunks load and many players join | on |
+| Fewer long ticks when chunks load and when many players join or leave | on |
 | The world split into areas that tick on several threads (plugin code stays on the server thread) | off, `-Dweft.areas=true` |
 | One crowded place shared by several threads (needs `-Dweft.areas=true`) | off, `-Dweft.team=true` |
 | Faster startup, and keeping the clock up on virtual servers | off, see the [options](options.md) |
@@ -33,10 +33,9 @@ Beta 2 is out. Finished features are first collected and reviewed together on `n
 
 ## In progress
 
-- Crowded places on several cores: a first package is built and waits for its review
-- PvP with more than 130 fighters on 4 vCPUs: now the network threads are the limit as well
-- Shorter ticks when 100 players leave at once
-- Land that appears sooner when many players join at the same time
+- Cheaper sending in crowds when a plugin looks at every packet: today that costs about as much as on Paper
+- PvP with 200 fighters on 4 vCPUs
+- Crowded places on several cores: about 3 times faster is the limit of the present design, so this needs another one
 
 ## Other branches
 

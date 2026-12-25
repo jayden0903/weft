@@ -16,6 +16,18 @@ There are three kinds of optimizations.
 
 If even the random numbers have to match Paper, use Paper's code with `-Dweft.all=false`. With this setting, 910 comparisons in the same scenes were all identical too.
 
+## Checked for beta 3
+
+- **World state:** the 12 scenes ended as on Paper again, with the same one exception in the order of packets.
+- **Fights with GrimAC:** two scripted fights, the same reports and events as on Paper.
+- **Shortcuts against Paper's way:** about 3.3 billion comparisons in a town and in PvP, with one and with several threads. One difference, seen once in about 30 rounds of players joining and leaving (whether an axolotl's idle behaviour may be skipped), which also happened with beta 2. We have not explained it yet.
+- **There and back:** one world went from Weft to Paper, back to Weft and to Paper again, nothing was missing.
+- **60 clients joining and leaving with a stop in the middle:** on 1, 2 and more processors, with one and with several threads. All player files and chunks were intact.
+- **All connections lost at once, then a stop or `/reload`:** plugins hear that every player has quit.
+- **20 minutes of PvP with 100 bots, all plugins and scripts:** 19.9 ticks per second, average tick 10.8 ms, longest 182 ms. The memory in use did not grow.
+
+The 20 minutes of PvP, the way there and back, and the comparisons in the town ran with the build before the last three changes (plugins hear of every quit at a stop, backups of player files, land for many joining players). The scenes, the fights, the unit tests, the joining and leaving with a stop, and part of the comparisons were repeated with the final code.
+
 ## Checked for beta 2
 
 With bots, like everything here.

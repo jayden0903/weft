@@ -41,7 +41,7 @@
 | On the same server | Paper | **Weft** |
 |---|---|---|
 | 400 players in a town | 6 ticks per second | **20 ticks per second** |
-| PvP with 18 plugins and scripts, most fighters at 20 ticks per second | 65 | **130** |
+| PvP with 18 plugins and scripts, most fighters at 20 ticks per second | 65 | **170** |
 | 20 players spread out, CPU of the whole server | 1.0 cores | **0.5 cores** |
 
 > [!WARNING]

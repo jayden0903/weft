@@ -19,7 +19,7 @@ Most optimizations have a switch of their own.
 | `-Dweft.team=true` | Also shares one crowded place between the threads (needs `-Dweft.areas=true`) |
 | `-Dweft.threads=<n>` | Number of helper threads beside the main thread. Default: 2 on 4 processors, 3 on 5 to 8, 5 on more |
 
-On a server with 8 vCPUs, 4 threads made the average tick 3.2 times shorter with 120 spread-out players, 1.9 times with 400 players in a town and 1.7 times with 100. In PvP with many plugins they brought next to nothing. [All numbers](benchmarks.md#the-tick-on-several-threads-optional-off-by-default)
+On a server with 8 vCPUs, 4 threads made the average tick 3.2 times shorter with 120 spread-out players (measured with an earlier version), 2.0 to 2.2 times with 400 players in a town and 2.1 to 2.2 times with 100. In PvP with many plugins they brought next to nothing. [All numbers](benchmarks.md#the-tick-on-several-threads-optional-off-by-default)
 
 - Plugin code stays on the main thread. Listeners can hear the events of different areas in another order than on Paper, so try it with your plugins first.
 - More threads are not always better. On that server, 8 threads were slower than 4 in crowds.
@@ -31,12 +31,18 @@ On a server with 8 vCPUs, 4 threads made the average tick 3.2 times shorter with
 |---|---|
 | `-Dweft.pass=false` | Packets go through the network handlers of all plugins again, also of those that do nothing with them |
 | `-Dweft.grim=false` | Leaves GrimAC as it is. Weft knows only version 2.3.74 and never touches others |
+| `-Dweft.net.streamHandlers=<names>` | For handlers next to the socket that only count bytes: several packets may reach them in one buffer. If this helps, Weft names the handler in the log |
 | `-Dweft.via.pass=false` | Packets that need no translation go through ViaVersion again. Weft knows only version 5.13.2 |
 
 ## Long ticks, memory and Skript (on by default)
 
 | Option | What it does |
 |---|---|
+| `-Dweft.longticks=100` | Logs what the main thread waited for in every tick longer than 100 ms |
+| `-Dweft.poi.together=false` | Villagers in search of a bed read land that is not loaded one chunk after the other again, as on Paper |
+| `-Dweft.saves.confirmlater=false` | The main thread waits again until the disk has confirmed each player file |
+| `-Dweft.chunkloader.pace=false` | Land far from the players comes at full speed again, even if ticks are long and at least 8 players wait for land |
+| `-Dweft.leave.queue=false` | All players who leave at once are handled in the same tick again |
 | `-Dweft.gen.giveway.short=false` | World generation no longer steps back when the main thread lacks a processor. Land appears sooner when many players join, but there are more long ticks |
 | `-Dweft.giveback=false` | No garbage collection to give memory back when nobody is online (30 seconds after the start, 2 minutes after the last player left). It only works if `-Xms` is smaller than `-Xmx` |
 | `-Dweft.skript.start=false` | Leaves the loading of aliases in Skript 2.14.3 as it is |

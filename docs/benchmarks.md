@@ -1,6 +1,28 @@
 # Benchmarks
 
-All numbers were measured with bots, at night with many mobs. Weft has not been measured yet on a server with many real players. Two values are two runs. Weft ran as it does by default: the main tick on one thread. The comparisons with Paper, Folia and Leaf were made with the first beta. What changed since then is in the next section.
+All numbers were measured with bots, at night with many mobs. Weft has not been measured yet on a server with many real players. Two values are two runs. Weft ran as it does by default: the main tick on one thread. The comparisons with Paper, Folia and Leaf were made with the first beta. What changed since then is in the next two sections.
+
+## Beta 3 against beta 2
+
+EPYC 7003, 4 of 8 vCPUs, 4 GB heap, 25 December 2026, crosswise on two equal servers.
+
+| | Beta 2 | **Beta 3** |
+|---|---|---|
+| 20 players spread out, average tick | 15.6 / 15.0 ms | 15.5 / 15.1 ms |
+| 100 players in a town, average tick | 8.5 / 9.4 ms | 8.3 / 9.3 ms |
+| PvP with 18 plugins and scripts, most fighters held | 130 | **170** |
+| The same with 170 fighters, average tick | 27.5 / 27.0 ms | **20.5 / 24.6 ms** |
+| The same with 170 fighters, 95% of the answers within | 4.1 / 2.1 s | **0.07 / 0.09 s** |
+| 100 players leave within 10 seconds, longest tick | 163 / 197 ms | **82 / 80 ms** |
+| 100 players join within 20 seconds, 90% of the land is there after | 60 / 60 / 63 s | 65 / 55 s |
+| The same, ticks per second in the first 35 seconds | 10.2 / 11.0 / 8.6 | 9.3 / 9.9 |
+| The same, longest tick | 210 / 336 / 332 ms | 203 / 211 ms |
+
+- **In normal play the average tick is the same.** Beta 3 is about PvP with many players and about long ticks.
+- "Held" means 20 ticks per second and 95% of the answers within 0.25 seconds. 170 fighters were held in 11 of 12 runs. In the other one, 95% of the answers took 0.40 seconds, still at 20 ticks per second. So there is little room left: 200 fighters were held in one run of 8. The two rows with 170 fighters are from the direct comparison with beta 2.
+- **100 players joining at once** is about as slow as in beta 2. These three rows were measured later in the day, when the servers ran slower.
+- **Long ticks while players join at night:** villagers in search of a bed made the main thread wait for up to 81 chunks, read one after the other. This hurts most on Windows, whose clock wakes waiting threads late. We imitated that clock on a Mac limited to 6 cores with 12 threads, with `-Dweft.areas=true -Dweft.team=true` and 100 players joining. The longest tick was 212 / 340 / 319 ms with beta 2 and 39 / 32 / 32 / 29 ms with the repair. Beta 3 has not run on Windows itself yet.
+
 
 ## Beta 2 against the first beta
 
@@ -78,16 +100,16 @@ The tick times leave out the work between two ticks. That is why Paper has fewer
 
 ## The tick on several threads (optional, off by default)
 
-With `-Dweft.areas=true -Dweft.team=true`, several threads share the main tick. Average tick on the EPYC server with all 8 vCPUs, two runs each:
+With `-Dweft.areas=true -Dweft.team=true`, several threads share the main tick. Average tick on the EPYC server with all 8 vCPUs, two runs each. The two rows for the town are from the changes in beta 3, the others from the first beta.
 
 | | 1 thread | 2 threads | 4 threads | 8 threads |
 |---|---|---|---|---|
 | 120 players spread out | 61.7 / 57.9 ms | 33.5 / 32.7 ms | 18.4 / 18.8 ms | 16.9 / 16.0 ms |
-| 400 players in a town | 19.7 / 19.2 ms | 14.1 / 13.8 ms | 10.4 / 10.5 ms | 16.5 / 17.7 ms |
-| 100 players in a town | 7.9 / 8.2 ms | 5.6 / 6.2 ms | 4.6 / 4.6 ms | 6.3 / 6.9 ms |
+| 400 players in a town | 18.0 / 16.9 ms | 13.1 / 11.8 ms | 9.0 / 7.8 ms | 13.4 / 13.3 ms |
+| 100 players in a town | 9.5 / 8.3 ms | 6.1 / 5.6 ms | 4.3 / 3.9 ms | 6.2 / 5.3 ms |
 | PvP with 18 plugins and scripts, 100 fighters | 11.9 / 12.1 ms | 11.1 / 11.7 ms | 10.6 / 11.9 ms | 16.8 / 17.1 ms |
 
-- The further apart the players are, the more it helps. In PvP with many plugins it brings next to nothing, and too many threads make crowds slower.
+- The further apart the players are, the more it helps. In PvP with many plugins it brings next to nothing, and too many threads make crowds slower there. On the Mac, 8 threads were best: 400 players in a town went from 6.10 to 2.16 ms (one run).
 - It shortens the average, but not every tick. In the town of 100 on the Mac, the slow ticks got longer (p99 7.2 ms instead of 3.7 and 4.1).
 
 ## Where Weft does worse
@@ -95,7 +117,8 @@ With `-Dweft.areas=true -Dweft.team=true`, several threads share the main tick. 
 - **Empty server:** It uses as much CPU as Paper, about 4% of a core.
 - **Ticks over new land:** Folia's are shorter (p95 4 ms, Weft 13 ms). With only 8 cores Paper's are as well (6 ms), but it makes less than half as many chunks.
 - **Many players joining at once:** Since beta 2, land appears later, because world generation steps back for the main thread. With 100 players joining within 20 seconds, 90% of it was there after 44 / 44 seconds instead of 38 / 42 in the first beta.
-- **100 spread-out players leaving at once:** The longest tick is 0.22 to 0.26 seconds in beta 2. With the first beta, the 4 and 5 GB heaps were nearly full for a moment, so give such a server more memory.
+- **100 spread-out players leaving at once:** The last ones stay in the world for up to about 2 seconds longer. With the first beta, the 4 and 5 GB heaps were nearly full for a moment, so give such a server more memory.
+- **Plugins that look at every packet:** Weft then sends no cheaper than Paper. With 400 players in a town and a plugin that counts all packets, the network threads took 1.46 cores, Paper's code 1.36, and Weft without that plugin's handlers 0.56 (Mac, one run each, beta 2). GrimAC 2.3.74 and ViaVersion 5.13.2 are known to Weft and do not cost this.
 
 **Memory is no longer on this list.** Beta 2 holds less than Paper: with 100 players in a town 357 MB instead of 534 MB (Mac, one run each). An empty server on the EPYC took 0.62 / 0.63 GB, Paper 0.97 / 1.87 GB, both with `-Xms128M -Xmx4G`. With `-Xms` equal to `-Xmx`, nothing is given back.
 
