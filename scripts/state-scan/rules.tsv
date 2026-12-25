@@ -38,6 +38,8 @@ replaced	weft/worldgen/Decoration	plans	volatile, a longer copy under the lock o
 safe	weft/worldgen/Decoration	structures	volatile, two who ask at the same time make the same. The arrays in it are never changed
 main	weft/worldgen/ChunkOrder	seen	only the server thread, at the front of a tick
 replaced	weft/worldgen/ChunkOrder	centres	volatile: the server thread puts a new array there at the front, generation threads read it
+main	weft/world/LandPace	tick|LAST|ticks|started|took|share	only the server thread changes them, at both ends of a tick; the two that others read are volatile
+turn	weft/world/LandPace$Turn	saved|seen	part of the chunk loader of a player, asked by whoever goes through his queues, and that is one thread at a time
 main	weft/worldgen/GiveWay	ticking|more|shortage|startWall|startOwn|startReady|ready|asked|waitedFor	only the server thread changes them, at both ends of a tick and around a wait for a chunk; the two that others read are volatile
 safe	weft/world/StructureStarts	known|asked	for several threads; what is kept never changes
 main	weft/world/StructureStarts	arrived|loading	chunks come and loads end on the server thread, tick() once per tick

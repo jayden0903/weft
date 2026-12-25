@@ -233,12 +233,13 @@
      public void tickServer(BooleanSupplier hasTimeLeft) {
          org.spigotmc.WatchdogThread.tick(); // Spigot
          long nanos = Util.getNanos();
-@@ -1522,16 +_,24 @@
+@@ -1522,16 +_,25 @@
              }
          }
  
 +        final long weftTick = this.weft$tickStart = weft.Timings.startTick(); // Weft - timings
 +        weft.worldgen.GiveWay.tick(true); // Weft - generation gives way to the tick
++        weft.world.LandPace.tick(true); // Weft - land follows the length of the ticks
 +        weft.engine.LongTicks.tick(true, this.tickCount + 1); // Weft - what happens in long ticks
 +        weft.entity.Surroundings.startTick(); // Weft - surroundings
 +        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.FRONT); // Weft - lane - count what plugins do
@@ -269,7 +270,7 @@
              }
              for (final ServerLevel level : this.getAllLevels()) {
                  if (level.paperConfig().chunks.autoSaveInterval.value() > 0) {
-@@ -1556,15 +_,25 @@
+@@ -1556,15 +_,26 @@
          }
          profiler.pop();
          // Paper end - Incremental chunk and player saving
@@ -290,6 +291,7 @@
 +        weft.Timings.end(weft.Timings.Phase.END_LISTENERS, weftListeners); // Weft - timings
          // Paper end - Server Tick Events
 +        weft.worldgen.GiveWay.tick(false); // Weft - generation gives way to the tick
++        weft.world.LandPace.tick(false); // Weft - land follows the length of the ticks
 +        weft.engine.LongTicks.tick(false, this.tickCount); // Weft - what happens in long ticks
 +        weft.Timings.endTick(weftTick); // Weft - timings
 +        if (weft.lane.PluginCount.ON) weft.lane.PluginCount.phase(weft.lane.PluginCount.BETWEEN); // Weft - lane

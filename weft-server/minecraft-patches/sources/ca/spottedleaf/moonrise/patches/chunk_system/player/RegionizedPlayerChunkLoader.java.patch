@@ -186,7 +186,7 @@
          {
              this.chunkTicketStage.defaultReturnValue(CHUNK_TICKET_STAGE_NONE);
          }
-@@ -380,17 +_,33 @@
+@@ -380,17 +_,50 @@
              final int centerX = PlayerChunkLoaderData.this.lastChunkX;
              final int centerZ = PlayerChunkLoaderData.this.lastChunkZ;
  
@@ -217,6 +217,23 @@
 +            return this.weft$circle ? dx * dx + dz * dz : Math.abs(dx) + Math.abs(dz); // as CLOSEST_MANHATTAN_DIST compares them
 +        };
 +        // Weft end - queues that know the distances
++        // Weft start - land follows the length of the ticks
++        private final weft.world.LandPace.Turn weft$full = new weft.world.LandPace.Turn(weft.world.LandPace.FULL, this.id);
++        private final weft.world.LandPace.Turn weft$ticking = new weft.world.LandPace.Turn(weft.world.LandPace.TICKING, this.id);
++
++        /** All chunks that the player wants are full. */
++        private boolean weft$hasLand() {
++            return this.loadQueue.isEmpty() && this.loadingQueue.isEmpty() && this.genQueue.isEmpty() && this.generatingQueue.isEmpty();
++        }
++
++        private int weft$away(final long chunk) {
++            return this.weft$away(CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk));
++        }
++
++        private int weft$away(final int chunkX, final int chunkZ) {
++            return Math.max(Math.abs(chunkX - this.lastChunkX), Math.abs(chunkZ - this.lastChunkZ));
++        }
++        // Weft end - land follows the length of the ticks
 +        private final LongHeapPriorityQueue sendQueue = weft.world.NearestChunks.create(this.weft$distance, CLOSEST_MANHATTAN_DIST); // Weft - queues that know the distances
 +        private final LongHeapPriorityQueue tickingQueue = weft.world.NearestChunks.create(this.weft$distance, CLOSEST_MANHATTAN_DIST); // Weft - queues that know the distances
 +        private final LongHeapPriorityQueue generatingQueue = weft.world.NearestChunks.create(this.weft$distance, CLOSEST_MANHATTAN_DIST); // Weft - queues that know the distances
@@ -279,7 +296,7 @@
              PlatformHooks.get().onChunkUnWatch(this.world, new ChunkPos(chunkX, chunkZ), this.player);
              // Note: Check PlayerChunkSender#dropChunk for other logic
              // Note: drop isAlive() check so that chunks properly unload client-side when the player dies
-@@ -584,6 +_,11 @@
+@@ -584,10 +_,20 @@
              if (configLimit == 0L) {
                  // by default, only allow 1/5th of the chunks in the view distance to be concurrently active
                  configLimit = Math.max(5L, radiusChunks / 5L);
@@ -291,6 +308,15 @@
              } else if (configLimit < 0L) {
                  configLimit = Integer.MAX_VALUE;
              } // else: use the value configured
+             configLimit = configLimit - this.loadingQueue.size();
++            // Weft start - land follows the length of the ticks - no need to load far ahead of it, but what is nearer than those that wait does not wait for them
++            if (this.weft$full.isHeld() && !this.genQueue.isEmpty() && !this.loadQueue.isEmpty() && this.weft$away(this.genQueue.firstLong()) <= this.weft$away(this.loadQueue.firstLong())) {
++                configLimit -= this.genQueue.size();
++            }
++            // Weft end - land follows the length of the ticks
+ 
+             return configLimit;
+         }
 @@ -598,6 +_,11 @@
              if (configLimit == 0L) {
                  // by default, only allow 1/5th of the chunks in the view distance to be concurrently active
@@ -378,15 +404,25 @@
              }
  
              // try to progress chunk generations
-@@ -762,7 +_,7 @@
+@@ -762,7 +_,8 @@
                  final long chunkKey = this.genQueue.firstLong();
                  final int chunkX = CoordinateUtils.getChunkX(chunkKey);
                  final int chunkZ = CoordinateUtils.getChunkZ(chunkKey);
 -                final ChunkAccess chunk = ((ChunkSystemLevel)this.world).moonrise$getAnyChunkIfLoaded(chunkX, chunkZ);
++                if (!this.weft$full.takes(this.world, chunkX, chunkZ, this.weft$away(chunkX, chunkZ), false)) break; // Weft - land follows the length of the ticks
 +                final ChunkAccess chunk = this.weft$anyChunk(chunkX, chunkZ); // Weft - full chunks are found faster
                  if (chunk.getPersistedStatus() != ChunkStatus.FULL) {
                      // only rate limit actual generations
                      if ((ratedGensThisTick + 1L) > maxGensThisTick) {
+@@ -800,6 +_,8 @@
+                     break;
+                 }
+ 
++                if (!this.weft$ticking.takes(this.world, pendingChunkX, pendingChunkZ, this.weft$away(pendingChunkX, pendingChunkZ), this.weft$hasLand())) break; // Weft - land follows the length of the ticks
++
+                 // only gets here if all neighbours were marked as generated or ticking themselves
+                 this.tickingQueue.dequeueLong();
+                 this.pushDelayedTicketOp(
 @@ -820,12 +_,142 @@
              final long maxSends = Math.max(0L, Math.min(MAX_RATE, Integer.MAX_VALUE)); // note: no logic to track concurrent sends
              final int maxSendsThisTick = Math.min((int)this.chunkSendLimiter.takeAllocation(time, sendRate, maxSends), this.sendQueue.size());
