@@ -28,7 +28,7 @@ Beta 3 is out. Finished features are first collected and reviewed together on `n
 ## Reviews
 
 - **Everything joined together:** each beta got a review of all its changes, and the faults found were fixed. What was checked is in [Compatibility](compatibility.md).
-- **Ticking on several threads:** Reviewed as well, but one difference is not explained yet: on 6 threads, one test scene with plugins that interfere in fights ends differently than on one thread. It stays off by default.
+- **Ticking on several threads:** Reviewed as well, but one difference is not explained yet: on 6 threads, one test scene with plugins that interfere in fights ends differently than on one thread. It stays off by default. While land is still loading, some chunks near a player can also miss random ticks and mob spawns ([details](compatibility.md#checked-for-beta-3)).
 - **Not done yet:** runs of several hours, servers with real players, servers with 16 or more processors, Windows, and processors with two threads per core (only simulated).
 
 ## In progress

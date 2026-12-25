@@ -21,6 +21,7 @@ If even the random numbers have to match Paper, use Paper's code with `-Dweft.al
 - **World state:** the 12 scenes ended as on Paper again, with the same one exception in the order of packets.
 - **Fights with GrimAC:** two scripted fights, the same reports and events as on Paper.
 - **Shortcuts against Paper's way:** about 3.3 billion comparisons in a town and in PvP, with one and with several threads. One difference, seen once in about 30 rounds of players joining and leaving (whether an axolotl's idle behaviour may be skipped), which also happened with beta 2. We have not explained it yet.
+- **Found after the release, only with `-Dweft.areas=true`:** while the land around a player is still loading, chunks within 128 blocks of the player can belong to another area. Such chunks get no random ticks and no mob spawns until the land in between is there. This happened in about half of the rounds of a test with 60 clients who join and leave far apart. By their code, the older betas have the same gap. With the default options it cannot happen.
 - **There and back:** one world went from Weft to Paper, back to Weft and to Paper again, nothing was missing.
 - **60 clients joining and leaving with a stop in the middle:** on 1, 2 and more processors, with one and with several threads. All player files and chunks were intact.
 - **All connections lost at once, then a stop or `/reload`:** plugins hear that every player has quit.
