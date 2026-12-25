@@ -59,7 +59,7 @@ import weft.state.Shared;
  *
  * <p><b>One per area.</b> While the land of a level is divided ({@link weft.area.AreaMap}), each area has a table with its own chunks and its own players, and
  * nobody else touches it: then all loops can run at the same time. That is enough, because what a player loads around himself is larger than the squares here, so
- * no chunk of another area is in them (while he has just come and it is still loading, chunks beyond it wait until it is there). {@link #move} hands
+ * no chunk of another area is in them. While it is still loading there could be one: then {@link weft.area.AreaMap} joins the two areas. {@link #move} hands
  * a row over with what is known about the chunk.</p>
  */
 public final class TickTable {
@@ -423,6 +423,10 @@ public final class TickTable {
             final int row = java.util.concurrent.ThreadLocalRandom.current().nextInt(this.size);
             final LevelChunk chunk = this.chunks[row];
             final boolean ticks = this.paper.test(chunk);
+            if (ticks && !this.ticks(row) && !this.level.weft$areas.isNearSomebodyOnLand(chunk.locX, chunk.locZ)) {
+                Verify.check("marks.withoutland", true, () -> ""); // known, see AreaMap.joinAroundPlayers. Only counted
+                continue;
+            }
             Verify.check("marks.near", this.ticks(row) == ticks, () -> chunk.getPos() + " ticks: " + ticks);
             if (spawning != null) {
                 Verify.check("marks.spawns", this.mayStart(row) == (ticks && this.level.getChunkSource().chunkMap.anyPlayerCloseEnoughForSpawning(chunk.getPos(), true)), () -> chunk.getPos().toString());

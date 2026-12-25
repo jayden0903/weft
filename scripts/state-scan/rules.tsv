@@ -374,7 +374,7 @@ main	weft/team/PlayerCalls	*	before the pass begins
 main	weft/area/Area	cells|players|place|landChanged|mayHaveParts|partsSince|seed|connections	at the front. The list of the players is replaced, also when one leaves in a lane turn
 area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server thread at the front or while it is at rest
 main	weft/area/AreaMap	cells	a map for one writer and many readers. The server thread adds and removes land when the chunk system runs, while no area runs or all of the level rest
-main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged|playersSeen|lastFront|newCells	at the front, or when the chunk system or a lane turn of the server thread changes land or players
+main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged|playersSeen|lookedFrom|reach|lastFront|newCells	at the front, or when the chunk system or a lane turn of the server thread changes land or players
 locked	weft/area/AreaMap	strays	under its own monitor while areas run
 main	weft/area/AreaRun	trial	at the front and after the barrier
 main	weft/area/TeamGain	*	at the front and after the barrier
@@ -383,6 +383,7 @@ main	weft/area/BlockTrial	*	a trial of whole ticks
 main	weft/area/AreaRun	inTrial	at the front of the areas
 main	weft/area/AreaRun	shared	at the front of the areas
 area	weft/area/Loud	*	whoever runs the area; the server thread reads it at the front
+main	weft/area/AreaMap$Reach	*	for one player at a time, at the front or when an entity is placed by the server thread
 main	weft/area/AreaMap$Cell	*	at the front. The area of a cell does not change while areas run
 main	weft/world/SlowRound	made	areas and their tables are made by the server thread
 area	weft/world/SlowRound	credit	of the table of one area

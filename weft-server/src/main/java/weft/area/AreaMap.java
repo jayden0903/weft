@@ -25,6 +25,8 @@ import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.ticks.LevelTicks;
+import weft.Verify;
+import weft.Weft;
 import weft.lane.Lane;
 import weft.state.AreaState;
 import weft.world.SleepingBlockEntities;
@@ -37,6 +39,9 @@ import weft.world.TickTable;
  * <p><b>Cells.</b> The land is divided into cells of 4 x 4 chunks. A cell exists while one of its chunks is FULL. Cells that touch, also at a corner, are one area. So between
  * two areas there are always 64 blocks of land that is not loaded, and nothing that a turn reaches around itself, a block update, a push, a search, an explosion, is in another
  * area.</p>
+ *
+ * <p><b>Players</b> reach farther than that: chunks tick, and mobs appear and vanish, up to 8 chunks away from them and more. When all land of a player is there, no other area is that close, but
+ * while it is still loading one can be. So areas around one player are one area, although their land does not touch yet, see {@link #joinAroundPlayers}.</p>
  *
  * <p><b>Undivided</b> the whole level is one area with the level's own lists: with {@code weft.areas.divide} off, and before the first tick. <b>Divided</b> each area has its own
  * lists, which stay with it from tick to tick. The lists of the level that others read, its entities, players and block entities, are there in both cases.</p>
@@ -115,6 +120,9 @@ public final class AreaMap {
     private final ArrayList<Entity> strays = new ArrayList<>();
     private boolean listChanged;
     private boolean playersChanged;
+    /** From where {@link #joinAroundPlayers} has looked around for each player last, in the order of the level's list. */
+    private long[] lookedFrom = new long[16];
+    private final Reach reach = new Reach();
 
     public AreaMap(final ServerLevel level) {
         this.level = level;
@@ -380,6 +388,47 @@ public final class AreaMap {
         return false;
     }
 
+    /** In the verify mode: whether somebody who stands in land is so near that a chunk ticks. */
+    public boolean isNearSomebodyOnLand(final int chunkX, final int chunkZ) {
+        for (final ServerPlayer player : this.level.players()) {
+            final Area area = player.weft$area;
+            if (area != null && area.current() != this.nowhere && !player.isSpectator()) {
+                final double x = (chunkX << 4) + 8 - player.getX();
+                final double z = (chunkZ << 4) + 8 - player.getZ();
+                if (x * x + z * z < 16384.0) { // ChunkMap.playerIsCloseEnoughForSpawning
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The chunks for which a player counts, with one more on each side, because he may move before they are asked. */
+    private final class Reach implements TickTable.AroundVisitor {
+        int chunkX;
+        int chunkZ;
+        int radius;
+
+        /** @return false if he is not among the players of the level */
+        boolean of(final ServerPlayer player) {
+            this.radius = -1;
+            AreaMap.this.level.moonrise$getNearbyPlayers().weft$visitAround(player, this);
+            return this.radius >= 0;
+        }
+
+        @Override
+        public void accept(final ServerPlayer player, final TickTable.Around around, final int nearX, final int nearZ, final int nearRadius, final int countX, final int countZ, final int countRadius) {
+            this.chunkX = nearX;
+            this.chunkZ = nearZ;
+            this.radius = Math.max(nearRadius, countRadius) + 1;
+        }
+
+        /** Another one for each place and radius. */
+        long key() {
+            return (this.chunkX & 0xFFFFFFFL) << 36 | (this.chunkZ & 0xFFFFFFFL) << 8 | this.radius & 0xFFL;
+        }
+    }
+
     /** The list of the level at the last front: plugins write to it without a word. */
     private final ArrayList<ServerPlayer> playersSeen = new ArrayList<>();
 
@@ -460,6 +509,7 @@ public final class AreaMap {
         }
         this.lastFront = MinecraftServer.currentTick;
         boolean looksAtPlayers = this.landCame || !this.emptied.isEmpty() || !this.contacts.isEmpty();
+        final boolean landCame = this.landCame;
         for (final Cell cell : this.emptied) {
             if (cell.chunks == 0 && this.cells.get(key(cell.x, cell.z)) == cell) {
                 this.cells.remove(key(cell.x, cell.z));
@@ -499,6 +549,7 @@ public final class AreaMap {
         }
         looksAtPlayers |= this.listChanged || this.playersChanged || !this.strays.isEmpty() || !this.areSeen(this.level.players());
         this.bringBack(looksAtPlayers);
+        this.joinAroundPlayers(landCame || this.listChanged);
         if (this.disordered) {
             this.disordered = false;
             for (final Area area : this.areas) {
@@ -634,6 +685,53 @@ public final class AreaMap {
         }
     }
 
+    /**
+     * Joins areas that one player reaches. Whoever is in {@link #nowhere} counts for no chunk until there is land under his feet, other than on Paper: the main thread may change a player there at
+     * any time, so no area can have him.
+     *
+     * @param everybody whether there is new land, or another area. Else only those are looked at who have moved into another chunk
+     */
+    private void joinAroundPlayers(final boolean everybody) {
+        final List<ServerPlayer> players = this.level.players();
+        if (this.lookedFrom.length < players.size()) {
+            this.lookedFrom = java.util.Arrays.copyOf(this.lookedFrom, Math.max(players.size(), 2 * this.lookedFrom.length));
+        }
+        for (int i = 0; i < players.size(); ++i) {
+            final ServerPlayer player = players.get(i);
+            if (!this.reach.of(player)) {
+                continue;
+            }
+            final long from = this.reach.key();
+            if (!everybody && this.lookedFrom[i] == from) {
+                continue;
+            }
+            this.lookedFrom[i] = from;
+            final int radius = this.reach.radius;
+            final int chunkX = this.reach.chunkX;
+            final int chunkZ = this.reach.chunkZ;
+            Area found = null;
+            for (int z = chunkZ - radius >> 2; z <= chunkZ + radius >> 2; ++z) {
+                for (int x = chunkX - radius >> 2; x <= chunkX + radius >> 2; ++x) {
+                    final Cell cell = this.cells.get(key(x, z));
+                    if (cell == null || cell.area == found) {
+                        continue;
+                    }
+                    if (found == null) {
+                        found = cell.area;
+                        continue;
+                    }
+                    final Area greater = greater(found, cell.area);
+                    this.join(greater == found ? cell.area : found, greater);
+                    greater.mayHaveParts = true; // when he has gone
+                    found = greater;
+                    if (Weft.VERIFY) {
+                        Verify.check("areas.joined", cell.area == greater, () -> "around " + player);
+                    }
+                }
+            }
+        }
+    }
+
     private void join(final Area small, final Area big) {
         for (final Cell cell : small.cells) {
             this.give(cell, small, big);
@@ -721,14 +819,15 @@ public final class AreaMap {
             if (!area.mayHaveParts) {
                 continue;
             }
-            final List<List<Cell>> parts = this.parts(area.cells);
+            final List<List<Cell>> touching = this.parts(area.cells);
+            final List<List<Cell>> parts = touching.size() == 1 ? touching : this.linked(area, touching);
             if (parts.size() == 1) {
-                area.mayHaveParts = false;
+                area.mayHaveParts = touching.size() != 1;
                 area.partsSince = -1;
             } else if (area.partsSince < 0) {
                 area.partsSince = MinecraftServer.currentTick;
             } else if (MinecraftServer.currentTick - area.partsSince >= PART_AFTER) {
-                area.mayHaveParts = false;
+                area.mayHaveParts = touching.size() != parts.size();
                 area.partsSince = -1;
                 this.part(area, parts);
             }
@@ -799,6 +898,60 @@ public final class AreaMap {
         return parts;
     }
 
+    /** Those parts together that one player reaches, see {@link #joinAroundPlayers}. */
+    private List<List<Cell>> linked(final Area area, final List<List<Cell>> parts) {
+        final int[] first = new int[parts.size()]; // by part, one that it is linked to. Itself if it is the first one
+        for (int i = 0; i < first.length; ++i) {
+            first[i] = i;
+            for (final Cell cell : parts.get(i)) {
+                cell.part = i;
+            }
+        }
+        for (final ServerPlayer player : this.level.players()) {
+            if (!this.reach.of(player)) {
+                continue;
+            }
+            final int radius = this.reach.radius;
+            int found = -1;
+            for (int z = this.reach.chunkZ - radius >> 2; z <= this.reach.chunkZ + radius >> 2; ++z) {
+                for (int x = this.reach.chunkX - radius >> 2; x <= this.reach.chunkX + radius >> 2; ++x) {
+                    final Cell cell = this.cells.get(key(x, z));
+                    if (cell == null || cell.area != area) {
+                        continue;
+                    }
+                    final int part = firstOf(first, cell.part);
+                    if (found < 0) {
+                        found = part;
+                    } else if (found != part) {
+                        first[Math.max(found, part)] = Math.min(found, part);
+                        found = Math.min(found, part);
+                    }
+                }
+            }
+        }
+        final List<List<Cell>> all = new ArrayList<>();
+        final int[] place = new int[first.length];
+        for (int i = 0; i < first.length; ++i) {
+            final int of = firstOf(first, i);
+            if (of == i) {
+                place[i] = all.size();
+                all.add(parts.get(i));
+            } else {
+                all.get(place[of]).addAll(parts.get(i));
+            }
+        }
+        all.sort((a, b) -> Integer.compare(b.size(), a.size())); // stable
+        return all;
+    }
+
+    private static int firstOf(final int[] first, final int part) {
+        int of = part;
+        while (first[of] != of) {
+            of = first[of];
+        }
+        return of;
+    }
+
     /** The greatest part keeps the object. */
     private void part(final Area area, final List<List<Cell>> parts) {
         AreaRun.save(area);
@@ -808,6 +961,7 @@ public final class AreaMap {
         this.disordered = true;
         for (final List<Cell> part : parts.subList(1, parts.size())) {
             final Area other = this.create();
+            other.mayHaveParts = area.mayHaveParts;
             other.countFrom(area);
             for (final Cell cell : part) {
                 this.give(cell, area, other);
