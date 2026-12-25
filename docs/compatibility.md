@@ -16,6 +16,22 @@ There are three kinds of optimizations.
 
 If even the random numbers have to match Paper, use Paper's code with `-Dweft.all=false`. With this setting, 910 comparisons in the same scenes were all identical too.
 
+## Checked for beta 2
+
+With bots, like everything here.
+
+- **World state:** 12 scenes with the same random numbers ended in the same state as on Paper. In one of them the packets come in another order, but they also differ between two runs of Paper.
+- **Fights with GrimAC:** two scripted fights. Every client got the same packets in every tick as on Paper, and GrimAC reported the same.
+- **Shortcuts against Paper's way:** about 1.9 billion comparisons in a town and in PvP, no difference.
+- **There and back:** one world went from Weft to Paper, back to Weft and to Paper again. Blocks, chests, entities, scores and players were all still there each time.
+- **`/reload confirm` three times** with ProtocolLib, Skript and players online: the same error lines as on Paper.
+- **60 clients joining and leaving about 700 times in 36 seconds, with a stop in the middle:** all player files and chunks were intact after the restart.
+- **20 minutes of PvP with 100 bots, all plugins and scripts:** the memory in use did not grow.
+
+Most of these ran with the build right before the last three small repairs. The scenes, the unit tests, the 700 joins and part of the comparisons were repeated with the final code.
+
+**Skript's alias error:** `Could not load aliases concurrently` is a fault in Skript 2.14.3 that also happens on stock Paper. Skript reads its aliases on a second thread while add-ons such as SkBee change the same tables. Weft now prevents it without touching the plugin file. With an add-on that provokes the error, 34 of 42 starts failed on Paper and 0 of 40 on Weft.
+
 ## Checked for the first beta
 
 All of this was done with bots. No run lasted for hours, and there were no real players.
@@ -26,8 +42,6 @@ All of this was done with bots. No run lasted for hours, and there were no real 
 - **18 real plugins, also with `/reload`:** no error that Paper does not have. A few of the 383 recorded answers differ from a stored Paper run. Most of them also differ between two Paper runs, but not all are explained yet.
 - **There and back:** one server folder was opened by Paper, Weft, Paper, Weft and Paper again. Weft reported no errors.
 - **21 minutes with 60 fighters:** the memory in use did not grow.
-
-**Known problem:** With many plugins and scripts, Skript failed to load its aliases in 2 of 16 starts (`Could not load aliases concurrently`). A restart fixes it. We have seen the same error once on stock Paper, but do not know yet whether it is more frequent on Weft.
 
 ## What plugins can notice
 

@@ -1,6 +1,36 @@
 # Benchmarks
 
-All numbers were measured with bots, at night with many mobs. Weft has not been measured yet on a server with many real players. Two values are two runs. Weft ran as the beta does by default: the main tick on one thread.
+All numbers were measured with bots, at night with many mobs. Weft has not been measured yet on a server with many real players. Two values are two runs. Weft ran as it does by default: the main tick on one thread. The comparisons with Paper, Folia and Leaf were made with the first beta. What changed since then is in the next section.
+
+## Beta 2 against the first beta
+
+EPYC 7003, 4 of 8 vCPUs, 4 GB heap, 25 December 2026, crosswise on two equal servers. These servers ran slower than during the comparison with Paper below, so do not mix the numbers.
+
+| | First beta | **Beta 2** |
+|---|---|---|
+| 20 players spread out, average tick (mean of five runs) | 14.8 ms | 14.9 ms |
+| 100 players in a town, average tick | 9.4 / 9.8 ms | 8.9 / 9.8 ms |
+| PvP with plugins and scripts, 100 fighters, average tick | 11.8 / 12.3 ms | 11.2 / 12.9 ms |
+| The same, processor time of the main thread per tick | 17.8 / 16.9 ms | **16.0 / 16.8 ms** |
+| 100 players in a town, memory really in use | 518 / 513 MB | **359 / 360 MB** |
+| 100 players join in 20 seconds, longest tick | 1,401 / 1,283 ms | **223 / 214 ms** |
+| 30 players join, 2 cores with 4 threads (simulated), ticks over 100 ms | 39 / 45 | **7 / 2** |
+| 100 players leave at once, longest tick | 183 / 188 ms | 256 / 216 ms |
+
+- **The average tick is the same.** Beta 2 is about long ticks, memory and repairs.
+- **The last line but one is a fault of the first beta.** On processors with two threads per core (Hyper-Threading, SMT), the main thread sometimes rested while chunks were loading. We could only simulate such a processor.
+- "Memory really in use" is what is left after a full garbage collection.
+
+**20 minutes of PvP** with 100 bots, all plugins and scripts, on the two servers at the same time, one run each (with the build right before the last three small repairs):
+
+| | Paper | **Beta 2** |
+|---|---|---|
+| Ticks per second | 9.8 | **20.0** |
+| Average tick | 55.2 ms | **12.2 ms** |
+| Slow ticks (p99) | 290 ms | **39.8 ms** |
+| Longest tick | 1,107 ms | **234 ms** |
+
+The tick times leave out the work between two ticks. That is why Paper has fewer ticks per second than its average tick suggests.
 
 ## Rented server: EPYC 7003, 4 vCPUs
 
@@ -62,11 +92,12 @@ With `-Dweft.areas=true -Dweft.team=true`, several threads share the main tick. 
 
 ## Where Weft does worse
 
-- **Memory:** An empty server took 1.04 / 1.36 GB, Paper 0.95 / 0.98 GB. With 100 players in a town, about 90 MB more heap was in use after a collection on the EPYC server, and about 360 MB more on the Mac.
 - **Empty server:** It uses as much CPU as Paper, about 4% of a core.
 - **Ticks over new land:** Folia's are shorter (p95 4 ms, Weft 13 ms). With only 8 cores Paper's are as well (6 ms), but it makes less than half as many chunks.
-- **100 players joining within 20 seconds:** Memory fills up, and garbage collection stops the server 1 to 3 times for about a second (measured with an older version).
-- **100 spread-out players leaving at once:** The beta passed 4 of 4 runs without errors, with a longest tick of 0.17 to 0.24 seconds. On 4 vCPUs the 4 and 5 GB heaps were nearly full for a moment, so give such a server more memory.
+- **Many players joining at once:** Since beta 2, land appears later, because world generation steps back for the main thread. With 100 players joining within 20 seconds, 90% of it was there after 44 / 44 seconds instead of 38 / 42 in the first beta.
+- **100 spread-out players leaving at once:** The longest tick is 0.22 to 0.26 seconds in beta 2. With the first beta, the 4 and 5 GB heaps were nearly full for a moment, so give such a server more memory.
+
+**Memory is no longer on this list.** Beta 2 holds less than Paper: with 100 players in a town 357 MB instead of 534 MB (Mac, one run each). An empty server on the EPYC took 0.62 / 0.63 GB, Paper 0.97 / 1.87 GB, both with `-Xms128M -Xmx4G`. With `-Xms` equal to `-Xmx`, nothing is given back.
 
 # Older measurements
 

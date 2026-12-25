@@ -33,6 +33,14 @@ On a server with 8 vCPUs, 4 threads made the average tick 3.2 times shorter with
 | `-Dweft.grim=false` | Leaves GrimAC as it is. Weft knows only version 2.3.74 and never touches others |
 | `-Dweft.via.pass=false` | Packets that need no translation go through ViaVersion again. Weft knows only version 5.13.2 |
 
+## Long ticks, memory and Skript (on by default)
+
+| Option | What it does |
+|---|---|
+| `-Dweft.gen.giveway.short=false` | World generation no longer steps back when the main thread lacks a processor. Land appears sooner when many players join, but there are more long ticks |
+| `-Dweft.giveback=false` | No garbage collection to give memory back when nobody is online (30 seconds after the start, 2 minutes after the last player left). It only works if `-Xms` is smaller than `-Xmx` |
+| `-Dweft.skript.start=false` | Leaves the loading of aliases in Skript 2.14.3 as it is |
+
 ## Measuring and checking
 
 | Option | What it does |

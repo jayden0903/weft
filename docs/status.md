@@ -1,20 +1,23 @@
 # Status
 
-The first beta is out. Finished features are first collected and reviewed together on `next` and move to `main` after the review. The [releases](https://github.com/jayden0903/weft/releases) are built from `main`.
+Beta 2 is out. Finished features are first collected and reviewed together on `next` and move to `main` after the review. The [releases](https://github.com/jayden0903/weft/releases) are built from `main`.
 
-## What is in the beta
+## What is in beta 2
 
 | Feature | Default |
 |---|---|
 | Less computing and sending when players crowd into one place | on |
 | Fast generation of new chunks on several threads | on |
 | Saving that keeps up when many players leave at once, and no saving of unchanged chunks | on |
-| Player files saved on another thread | on |
+| Player files and `level.dat` saved on another thread | on |
 | Cheaper mob pathfinding (same results as Paper) | on |
 | Fixes for slow spots on servers with a lot of Skript (2.14.3, 2.16.2) and ProtocolLib (5.4.0) | on |
 | Loading of Java 25 classes | on |
 | Less work for the network threads: packets that no plugin acts on go past it, shortcuts for GrimAC 2.3.74 and ViaVersion 5.13.2 | on |
 | Compiled Skript triggers (Skript 2.14.3 only) | on |
+| Fix for Skript 2.14.3 sometimes failing to load its aliases | on |
+| Less memory in use, and memory given back when nobody is online | on |
+| Fewer long ticks when chunks load and many players join | on |
 | The world split into areas that tick on several threads (plugin code stays on the server thread) | off, `-Dweft.areas=true` |
 | One crowded place shared by several threads (needs `-Dweft.areas=true`) | off, `-Dweft.team=true` |
 | Faster startup, and keeping the clock up on virtual servers | off, see the [options](options.md) |
@@ -24,16 +27,16 @@ The first beta is out. Finished features are first collected and reviewed togeth
 
 ## Reviews
 
-- **Everything joined together:** the final review is done, and the faults it found are fixed. What was checked is in [Compatibility](compatibility.md).
+- **Everything joined together:** each beta got a review of all its changes, and the faults found were fixed. What was checked is in [Compatibility](compatibility.md).
 - **Ticking on several threads:** Reviewed as well, but one difference is not explained yet: on 6 threads, one test scene with plugins that interfere in fights ends differently than on one thread. It stays off by default.
-- **Not done yet:** runs of several hours, servers with real players, servers with 16 or more processors.
+- **Not done yet:** runs of several hours, servers with real players, servers with 16 or more processors, Windows, and processors with two threads per core (only simulated).
 
 ## In progress
 
-- PvP servers with many plugins: less work on the main thread (built and reviewed, comes with the next update)
-- Crowded places on several cores
-- Spreading players evenly over the network threads
-- Tick spikes during autosaves
+- Crowded places on several cores: a first package is built and waits for its review
+- PvP with more than 130 fighters on 4 vCPUs: now the network threads are the limit as well
+- Shorter ticks when 100 players leave at once
+- Land that appears sooner when many players join at the same time
 
 ## Other branches
 
