@@ -17,7 +17,9 @@ public final class AreaThread extends TickThread {
     /** For the loops of {@link weft.engine.AheadLoop}. */
     public final LoopState loop = new LoopState();
     volatile boolean parked;
-    /** The last {@link Crew#beside} that it has looked at. */
+    /** In {@link Crew#doze}. */
+    volatile boolean dozes;
+    /** The newest {@link Crew#beside} that it has been in. It goes back to any of them when there is a piece. */
     int seenBeside;
 
     AreaThread(final int index) {

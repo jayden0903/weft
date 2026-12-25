@@ -33,10 +33,12 @@ import weft.Switch;
 import weft.Verify;
 import weft.Weft;
 import weft.engine.WeftAbort;
+import weft.area.Area;
 import weft.entity.PlayerIndex;
 import weft.world.CellMasks;
 import weft.world.ChunkPreview;
 import weft.world.Hazard;
+import weft.world.LoopAhead;
 import weft.world.TickTable;
 
 /**
@@ -81,6 +83,8 @@ public final class SpawnLoop {
     @Nullable
     private final Supplier<? extends Iterable<ServerPlayer>> own;
     private final TickTable.Players squares;
+    @Nullable
+    private final TickTable ofArea;
     private final MobCount mobCount;
     private final PlayerGrid tickGrid = new PlayerGrid(false);
     private final PlayerGrid spawnGrid = new PlayerGrid(true);
@@ -113,6 +117,11 @@ public final class SpawnLoop {
     private boolean useReach;
     private int epoch;
 
+    // of an area: what the marks of its players in the table were made from the last time
+    private final int[] markedLimits = new int[CATEGORIES.length];
+    private int markedAt;
+    private boolean haveMarks;
+
     // the start positions that are drawn ahead
     private List<LevelChunk> chunks;
     private int next; // index of the next chunk
@@ -141,6 +150,7 @@ public final class SpawnLoop {
         this.tables = tables;
         this.own = own;
         this.squares = squares;
+        this.ofArea = ofArea;
         this.mobCount = new MobCount(level);
         this.reach = new SpawnReach(level, this.tables, ofArea);
         this.walk = new SpawnWalk(level, this.random, level.random);
@@ -258,17 +268,14 @@ public final class SpawnLoop {
         ChunkPreview.pauseReaders();
         this.epoch = MainEpoch.now();
         this.observed = isObserved();
-        this.capsUsable = CAPS.on() && this.level.paperConfig().entities.spawning.perPlayerMobSpawns && !this.level.captureTreeGeneration;
-        for (int left = SPAWNING; left != 0; left &= left - 1) {
-            final int category = Integer.numberOfTrailingZeros(left);
-            this.limits[category] = this.limit(CATEGORIES[category]);
-            // NaturalSpawner.spawnForChunk takes a difference of that size for "no player", so leave that case to it
-            this.capsUsable &= this.limits[category] != Integer.MAX_VALUE;
-        }
+        this.readLimits();
         final NearbyPlayers nearbyPlayers = this.level.moonrise$getNearbyPlayers();
+        final boolean marked = this.areMarksRight();
         if (this.capsUsable) {
-            for (final ServerPlayer player : this.own == null ? nearbyPlayers.weft$players() : this.own.get()) {
-                player.weft$fullCategories = this.fullCategories(player);
+            if (!marked) {
+                for (final ServerPlayer player : this.own == null ? nearbyPlayers.weft$players() : this.own.get()) {
+                    player.weft$fullCategories = this.fullCategories(player);
+                }
             }
             if (this.own == null && (START.on() || SpawnReach.SWITCH.on())) {
                 this.tables.update();
@@ -281,11 +288,71 @@ public final class SpawnLoop {
         if (this.table == null) {
             this.spawnGrid.update(nearbyPlayers);
         } else {
-            this.updateTable();
+            this.updateTable(marked);
         }
     }
 
-    private void updateTable() {
+    private void readLimits() {
+        this.capsUsable = CAPS.on() && this.level.paperConfig().entities.spawning.perPlayerMobSpawns && !this.level.captureTreeGeneration;
+        for (int left = SPAWNING; left != 0; left &= left - 1) {
+            final int category = Integer.numberOfTrailingZeros(left);
+            this.limits[category] = this.limit(CATEGORIES[category]);
+            // NaturalSpawner.spawnForChunk takes a difference of that size for "no player", so leave that case to it
+            this.capsUsable &= this.limits[category] != Integer.MAX_VALUE;
+        }
+    }
+
+    // ---- the marks of the players of an area, see LoopAhead
+
+    /** Whoever runs the area, before another thread calls {@link #findFull}: reads the limits. Whether the marks can be made now. */
+    public boolean mayMarkAhead() {
+        this.readLimits();
+        System.arraycopy(this.limits, 0, this.markedLimits, 0, this.limits.length);
+        this.haveMarks = false;
+        return this.capsUsable;
+    }
+
+    /** Whether the limits are still those that {@link #mayMarkAhead} has read. */
+    public boolean areLimitsAsMarked() {
+        this.readLimits();
+        return this.capsUsable && Arrays.equals(this.limits, this.markedLimits);
+    }
+
+    /** Which categories are full for this player. Any thread, while nobody reads the limits. */
+    public void findFull(final ServerPlayer player) {
+        player.weft$fullCategories = this.fullCategories(player);
+    }
+
+    /** All players of the area have their marks now. */
+    public void haveMarked() {
+        System.arraycopy(this.limits, 0, this.markedLimits, 0, this.limits.length);
+        this.markedAt = this.ofArea.area().playerMarks;
+        this.haveMarks = this.capsUsable;
+    }
+
+    /** Whether nothing has changed that they were made from: then nobody goes to the players again, which is as dear as all the attempts of a tick. */
+    private boolean areMarksRight() {
+        return this.haveMarks && this.capsUsable && this.markedAt == this.ofArea.area().playerMarks && LoopAhead.isOn(this.ofArea) && Arrays.equals(this.limits, this.markedLimits);
+    }
+
+    /** The server has counted a mob of this category for these players. */
+    public static void counted(final ServerPlayer[] players, final int size, final int category) {
+        for (int i = 0; i < size; ++i) {
+            final ServerPlayer player = players[i];
+            final Area area = player.weft$area;
+            if (area != null && (player.weft$fullCategories >> category & 1) == 0 && area.current().table() != null && area.current().spawnLoop().isFull(player, category)) {
+                Area.marksChange(player);
+            }
+        }
+    }
+
+    private boolean isFull(final ServerPlayer player, final int category) {
+        return this.limits[category] - (player.mobCounts[category] + player.mobBackoffCounts[category]) <= 0;
+    }
+
+    // ----
+
+    private void updateTable(final boolean marked) {
         if (this.tablesVersion != this.tables.version()) {
             this.tablesVersion = this.tables.version();
             this.table.forgetSpawns(this.tablesVersion);
@@ -298,7 +365,12 @@ public final class SpawnLoop {
         this.layered = !LAYERS.on() ? 0 : (axolotls == null || hasAnyHeight(axolotls) ? 1 << MobCategory.AXOLOTLS.ordinal() : 0)
             | (canWalk(fish) && hasAnyHeight(fish) ? 1 << MobCategory.WATER_AMBIENT.ordinal() : 0);
         this.table.setSpawning(this.wanted, this.startIndex, this.layered, !this.capsUsable || !this.useReach);
-        this.table.updateSpawns(this.squares);
+        if (!marked) {
+            this.table.updateSpawns(this.squares);
+            if (this.ofArea != null) {
+                this.haveMarked();
+            }
+        }
     }
 
     /** Null if a plugin may see an attempt that starts at the wrong height, or if the limits are not known. */
@@ -318,7 +390,7 @@ public final class SpawnLoop {
         int full = 0;
         for (int left = SPAWNING; left != 0; left &= left - 1) {
             final int category = Integer.numberOfTrailingZeros(left);
-            if (this.limits[category] - (player.mobCounts[category] + player.mobBackoffCounts[category]) <= 0) {
+            if (this.isFull(player, category)) {
                 full |= 1 << category;
             }
         }

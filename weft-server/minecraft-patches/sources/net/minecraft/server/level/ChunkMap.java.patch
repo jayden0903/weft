@@ -9,18 +9,20 @@
      private final Long2ByteMap chunkTypeCache = new Long2ByteOpenHashMap();
      // Paper - rewrite chunk system
      public int serverViewDistance;
-@@ -253,6 +_,7 @@
+@@ -253,6 +_,8 @@
          for (int i = 0, len = inRange.size(); i < len; i++) {
              ++(backingSet[i].mobCounts[index]);
          }
++        weft.spawn.SpawnLoop.counted(backingSet, inRange.size(), index); // Weft - loop ahead
 +        weft.MainEpoch.countedMob(); // Weft - main epoch
      }
  
      // Paper start - per player mob count backoff
-@@ -270,6 +_,7 @@
+@@ -270,6 +_,8 @@
          for (int i = 0, len = inRange.size(); i < len; i++) {
              ++(backingSet[i].mobBackoffCounts[idx]);
          }
++        weft.spawn.SpawnLoop.counted(backingSet, inRange.size(), idx); // Weft - loop ahead
 +        weft.MainEpoch.countedMob(); // Weft - main epoch
      }
      // Paper end - per player mob count backoff

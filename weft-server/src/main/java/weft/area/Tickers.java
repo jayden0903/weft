@@ -5,9 +5,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import weft.lane.Lane;
+import weft.team.BlocksNear;
 import weft.world.IdleBlockEntities;
 import weft.world.SleepingBlockEntities;
 
@@ -26,6 +28,16 @@ public final class Tickers {
     public final SleepingBlockEntities sleeping;
     private boolean ticking;
 
+    /** Where they are and how far they reach, from the moment on when somebody asks, see {@link #near}. */
+    @Nullable
+    private BlocksNear near;
+    private int asked;
+    /** So often it is asked until it is made anew. */
+    private static final int AGAIN = 6_000;
+    private static final int MOST_NEW = 1_024;
+    /** Those that it does not know yet. */
+    private final List<TickingBlockEntity> notNear = new ArrayList<>();
+
     Tickers(final ServerLevel level) {
         this.level = level;
         this.sleeping = new SleepingBlockEntities(level);
@@ -33,6 +45,7 @@ public final class Tickers {
 
     /** While the loop runs, the new ones wait for the next tick, as in Paper. */
     void add(final TickingBlockEntity ticker) {
+        this.isNew(List.of(ticker));
         if (this.ticking) {
             this.pending.add(ticker);
         } else {
@@ -52,6 +65,50 @@ public final class Tickers {
 
     boolean isEmpty() {
         return this.list.isEmpty() && this.pending.isEmpty();
+    }
+
+    /** Its old box stays as well. */
+    void reachesElse(final TickingBlockEntity ticker) {
+        this.isNew(List.of(ticker));
+    }
+
+    /** Somebody asks again, then all are looked at. */
+    void forgetNear() {
+        this.near = null;
+        this.notNear.clear();
+    }
+
+    private void isNew(final Collection<TickingBlockEntity> added) {
+        if (this.near == null) {
+            return;
+        } else if (this.notNear.size() > MOST_NEW) { // nobody has asked for long
+            this.forgetNear();
+            return;
+        }
+        this.notNear.addAll(added);
+    }
+
+    /**
+     * Whoever runs the area, before {@link #tick}. Who is gone may still be in it for a while.
+     *
+     * @param looksAgain once in a tick, right before the plan: whether a plugin has given one of them another reach
+     */
+    BlocksNear near(final boolean looksAgain) {
+        if (this.near == null) {
+            this.near = new BlocksNear();
+            this.asked = 0;
+        }
+        if (this.asked++ % AGAIN == 0 || this.near.size() + this.notNear.size() > 2 * (this.list.size() + this.pending.size()) + 256) {
+            this.near.make(this.list);
+            this.near.add(this.pending);
+        } else if (!this.notNear.isEmpty()) {
+            this.near.add(this.notNear);
+        }
+        this.notNear.clear();
+        if (looksAgain) {
+            this.near.lookAgain();
+        }
+        return this.near;
     }
 
     /** Whoever runs the area. */
@@ -131,6 +188,7 @@ public final class Tickers {
         if (added.isEmpty()) {
             return;
         }
+        this.isNew(added);
         this.takePending();
         if (this.list.isEmpty() || ORDER.compare(this.list.getLast(), added.iterator().next()) < 0) { // nearly always: they are new
             this.sleeping.added(added.size());

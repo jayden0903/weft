@@ -124,6 +124,11 @@ public final class ChunkSends extends Work {
         }
     }
 
+    /** Whether the packets are made beside the main thread from now on, see {@link #put}. */
+    public static boolean isBeside() {
+        return crowd != null;
+    }
+
     /** Whether the player gets his chunks later, see {@link PlayerChunkLoaderData#weft$sendBeside}. */
     public static boolean add(final PlayerChunkLoaderData player) {
         return current != null && WAITING.add(player);

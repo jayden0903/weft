@@ -4,6 +4,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPromise;
 import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
@@ -17,7 +18,7 @@ import weft.Weft;
  * goes straight into the {@link WriteCollector}: no buffer, no promise, nobody is called.
  *
  * <p>Only if every handler there is a {@link PacketWatcher}. They are asked for each packet at the moment it is written, so everything that they
- * write themselves keeps its place. On the event loop only.</p>
+ * write themselves keeps its place. One of them may do something of his own at that moment, see {@link PacketWatcher#DOES}. On the event loop only.</p>
  */
 public final class Pass {
 
@@ -32,6 +33,11 @@ public final class Pass {
     @Nullable
     private final ChannelHandlerContext compressorContext;
     private long past; // packets that went this way
+    private int called = -1; // who may have written something when he was told of the last packet
+    /** For the next packet that somebody is given. Nearly nobody wants to know when it has been written, then it is still new. */
+    @Nullable
+    private PacketPromise promise;
+    private boolean awaited; // but this time somebody does
 
     private Pass(final List<ChannelHandlerContext> way, final List<ChannelHandlerContext> watchers, @Nullable final ChannelHandlerContext compressor) {
         this.way = way.toArray(new ChannelHandlerContext[0]);
@@ -100,27 +106,44 @@ public final class Pass {
         return this.way[0] == encoder && this.isOpen();
     }
 
-    /** Whether nobody would do anything with this packet. If so it has to be written past them now. */
-    boolean takes(final byte[] bytes, final int from, final int to) {
+    /** What {@link #takes(byte[], int, int)} says: the packet has to go through all of them. */
+    static final int USUAL = 0;
+    /** Nobody would do anything with it, or it has been done. It has to be written past them now. */
+    static final int PAST = 1;
+    /** It has been written, or somebody does not want it to be. */
+    static final int GONE = 2;
+
+    /** Before {@link #takes(byte[], int, int)} for these packets, see {@link PacketWatcher#weft$ahead}. */
+    void ahead(final int[] packets, final int[] entities, final int count) {
+        for (final PacketWatcher watcher : this.watchers) {
+            watcher.weft$ahead(packets, entities, count);
+        }
+    }
+
+    int takes(final byte[] bytes, final int from, final int to) {
         if (to - from < 2 || bytes[from] < 0 && bytes[from + 1] <= 0) {
-            return false;
+            return USUAL;
         }
         final int first = bytes[from];
         final int packet = first >= 0 ? first : first & 127 | bytes[from + 1] << 7;
         boolean asks = false;
-        for (final PacketWatcher watcher : this.watchers) {
-            final int answer = watcher.weft$look(packet);
-            if (answer == PacketWatcher.ACTS) {
-                return false;
+        int does = -1;
+        for (int i = 0; i < this.watchers.length; ++i) {
+            final int answer = this.watchers[i].weft$look(packet);
+            if (answer == PacketWatcher.ACTS || answer == PacketWatcher.DOES && does >= 0) {
+                return USUAL;
             }
             asks |= answer == PacketWatcher.ASKS;
+            if (answer == PacketWatcher.DOES) {
+                does = i;
+            }
         }
         if (asks) {
             int entity = 0;
             int at = first >= 0 ? from + 1 : from + 2;
             for (int shift = 0; ; shift += 7) {
                 if (at == to || shift > 28) {
-                    return false;
+                    return USUAL;
                 }
                 final byte next = bytes[at++];
                 entity |= (next & 127) << shift;
@@ -129,32 +152,149 @@ public final class Pass {
                 }
             }
             if (this.isHis(packet, entity)) {
-                return false;
+                return USUAL;
             }
         }
         if (Weft.VERIFY) {
-            this.prove(Unpooled.wrappedBuffer(bytes, from, to - from));
+            this.prove(Unpooled.wrappedBuffer(bytes, from, to - from), does);
+        }
+        this.called = -1;
+        if (does >= 0) {
+            final int did = this.watchers[does].weft$do(this.watcherContexts[does], packet, bytes, from, to);
+            if (did == PacketWatcher.CANNOT) {
+                return this.give(does, bytes, from, to);
+            }
+            if (did == PacketWatcher.WROTE) {
+                this.called = does;
+            }
         }
         this.missed();
+        return PAST;
+    }
+
+    /** One of them gets the packet and nothing else: no promise, and nobody has to be found who comes next. */
+    private int give(final int who, final byte[] bytes, final int from, final int to) {
+        final ChannelHandlerContext context = this.watcherContexts[who];
+        final ByteBuf packet = Lent.take(context.alloc(), to - from).writeBytes(bytes, from, to - from);
+        PacketPromise promise = this.promise;
+        if (promise == null) {
+            this.promise = promise = new PacketPromise(context.channel());
+        }
+        int did;
+        try {
+            did = this.watchers[who].weft$give(context, packet, promise);
+        } catch (final Throwable e) { // as with every handler that throws something when it is given a packet
+            packet.release();
+            this.promise = null;
+            this.missedBefore(who);
+            promise.fireExceptionOnFailure();
+            promise.tryFailure(e);
+            this.awaited = false;
+            return GONE;
+        }
+        if (did == PacketWatcher.CANNOT) {
+            Lent.back(packet);
+            return USUAL;
+        }
+        if (Weft.VERIFY && did != PacketWatcher.CHANGED) {
+            final ByteBuf before = Unpooled.wrappedBuffer(bytes, from, to - from);
+            Verify.check("pass.given", packet.equals(before), () -> "packet " + packet(before) + " is another one now");
+        }
+        this.called = who;
+        if (did != PacketWatcher.CHANGED && !promise.isHeard()) {
+            Lent.back(packet);
+            this.missed();
+            return PAST;
+        }
+        this.promise = null;
+        this.missedBefore(who);
+        this.handOn(context, packet, promise);
+        promise.fireExceptionOnFailure();
+        this.awaited = promise.isHeard();
+        return GONE;
+    }
+
+    private void handOn(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+        if (packet.isReadable()) {
+            context.write(packet, promise);
+        } else {
+            packet.release();
+            promise.trySuccess();
+        }
+    }
+
+    /** After {@link #GONE}: whether somebody wants to know when the packet has been written. */
+    boolean isAwaited() {
+        return this.awaited;
+    }
+
+    /**
+     * After {@link #takes(byte[], int, int)}: somebody has written packets, and then this is no longer the way. The packet has been written from the place on
+     * that it had come to.
+     */
+    boolean hasMoved(final byte[] bytes, final int from, final int to) {
+        if (this.called < 0 || this.isOpen()) {
+            return false;
+        }
+        final ChannelHandlerContext context = this.watcherContexts[this.called];
+        final PacketPromise promise = new PacketPromise(context.channel());
+        context.write(context.alloc().directBuffer(to - from).writeBytes(bytes, from, to - from), promise);
+        promise.fireExceptionOnFailure();
         return true;
     }
 
-    /** The same. */
-    public boolean takes(final ByteBuf bytes) {
+    /**
+     * The same for a packet that somebody has a promise for.
+     *
+     * @param bytes stay the caller's
+     */
+    public int takes(final ByteBuf bytes, final ChannelPromise promise) {
         final int packet = packet(bytes);
         if (packet < 0) {
-            return false;
+            return USUAL;
         }
-        for (final PacketWatcher watcher : this.watchers) {
-            if (!ignores(watcher, bytes, packet)) {
-                return false;
+        int does = -1;
+        for (int i = 0; i < this.watchers.length; ++i) {
+            if (!ignores(this.watchers[i], bytes, packet)) {
+                if (does >= 0 || this.watchers[i].weft$look(packet) != PacketWatcher.DOES) {
+                    return USUAL;
+                }
+                does = i;
             }
         }
         if (Weft.VERIFY) {
-            this.prove(bytes);
+            this.prove(bytes, does);
+        }
+        if (does >= 0) {
+            final ChannelHandlerContext context = this.watcherContexts[does];
+            final int did;
+            try {
+                did = this.watchers[does].weft$give(context, bytes, promise);
+            } catch (final Throwable e) {
+                this.missedBefore(does);
+                promise.tryFailure(e);
+                return GONE;
+            }
+            if (did == PacketWatcher.CANNOT) {
+                return USUAL;
+            }
+            if (did == PacketWatcher.CHANGED || !this.isOpen()) {
+                this.missedBefore(does);
+                this.handOn(context, context.alloc().directBuffer(Math.max(bytes.readableBytes(), 256)).writeBytes(bytes, bytes.readerIndex(), bytes.readableBytes()), promise);
+                return GONE;
+            }
         }
         this.missed();
-        return true;
+        return PAST;
+    }
+
+    /** As the encoder says it to its caller. */
+    public static boolean isPast(final int answer) {
+        return answer == PAST;
+    }
+
+    public static boolean isGone(final int answer) {
+        return answer == GONE;
     }
 
     /** Whether this one would hand on the packet as it is, see {@link PacketWatcher}. */
@@ -210,6 +350,13 @@ public final class Pass {
         return this.past;
     }
 
+    /** This one was given the packet, and those behind him get it from him. */
+    private void missedBefore(final int who) {
+        for (int i = 0; i < who; ++i) {
+            this.watchers[i].weft$missed();
+        }
+    }
+
     private void missed() {
         ++this.past;
         for (final PacketWatcher watcher : this.watchers) {
@@ -217,11 +364,14 @@ public final class Pass {
         }
     }
 
-    private void prove(final ByteBuf bytes) {
+    /** @param without this one, who is told of it */
+    private void prove(final ByteBuf bytes, final int without) {
         final WriteCollector collector = this.collector();
         final long before = collector.collected();
         for (int i = 0; i < this.watchers.length; ++i) {
-            prove(this.watcherContexts[i], this.watchers[i], bytes);
+            if (i != without) {
+                prove(this.watcherContexts[i], this.watchers[i], bytes);
+            }
         }
         final long after = collector.collected();
         Verify.check("pass.answers", before == after, () -> (after - before) + " packets written because of packet " + packet(bytes));

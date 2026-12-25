@@ -27,6 +27,7 @@ import weft.area.Areas;
 import weft.area.Cause;
 import weft.area.Crew;
 import weft.area.Here;
+import weft.engine.Nap;
 import weft.engine.WeftAbort;
 import weft.state.Shared;
 import weft.state.TurnState;
@@ -70,6 +71,10 @@ public final class Lane {
     /** Calls that follow each other faster than this are waited for: a turn of an entity takes longer, and the caller would have to wait for its end. */
     private static final long LINGER_NANOS = Long.getLong("weft.lane.lingerNanos", 3_000L);
     private static final int LINGER_AFTER = 3;
+    /** {@code System.nanoTime} never gives this: it is no time but "without an end". */
+    private static final long FOR_EVER = Long.MIN_VALUE;
+    /** Off: whoever needs a place waits for its areas one after the other. */
+    private static final weft.Switch TOGETHER = weft.Switch.of("lane.together", true);
     /** A box over more cells than this reaches the whole level. */
     private static final int MANY_CELLS = 256;
 
@@ -84,6 +89,8 @@ public final class Lane {
     /** The areas that rest for this lane turn, and before {@link #floor} those of the one around it. */
     private static final List<Area> REACHED = new ArrayList<>();
     private static int floor;
+    /** For {@link #inBox}. */
+    private static final List<Area> BOX = new ArrayList<>();
     /** Listeners run, or something else that an area thread has called for. */
     private static boolean inLane;
     /** All areas rest already, until the first of them is released. A plugin that uses classes of the server asks for it thousands of times in a tick. Main thread only. */
@@ -343,7 +350,7 @@ public final class Lane {
             }
             call.sleeps = true;
             if (!call.done) {
-                LockSupport.parkNanos(call, 1_000_000L);
+                Nap.untilWoken(call);
             }
             call.sleeps = false;
         }
@@ -495,20 +502,42 @@ public final class Lane {
     }
 
     private static void await(final Area area) {
+        await(area, FOR_EVER);
+    }
+
+    /** @return whether it is at rest before this time */
+    private static boolean await(final Area area, final long until) {
         if (area.isAtRest()) {
             LaneStats.reached(0L);
-            return;
+            return true;
         }
         final long start = System.nanoTime();
-        while (!area.isAtRest()) { // nothing it waits for needs the main thread
-            if (System.nanoTime() - start < MAIN_SPIN_NANOS) {
-                Thread.onSpinWait();
-            } else {
-                LockSupport.parkNanos(area, 20_000L); // a long turn, or the system has taken its core away
+        boolean rests = false;
+        while (!rests) { // nothing it waits for needs the main thread
+            final long now = System.nanoTime();
+            if (until != FOR_EVER && now - until >= 0L) {
+                break;
             }
+            if (now - start < MAIN_SPIN_NANOS || until != FOR_EVER) { // with an end it is so near that nobody sleeps
+                Thread.onSpinWait();
+            } else { // a long turn, or the system has taken its core away
+                main = Thread.currentThread();
+                LongWaits.look(area);
+                area.sleepUntilRest();
+            }
+            rests = area.isAtRest();
         }
-        LaneStats.reached(System.nanoTime() - start);
-        if (LaneTrace.ON) LaneTrace.time("main waits for an area", System.nanoTime() - start);
+        final long waited = System.nanoTime() - start;
+        LaneStats.reached(waited);
+        LongWaits.waited(area, waited);
+        weft.worldgen.GiveWay.waitedFor(waited);
+        if (LaneTrace.ON) LaneTrace.time("main waits for an area", waited);
+        return rests;
+    }
+
+    /** The main thread sleeps in {@link #await}, and what it waits for is there. The thread of the area. */
+    public static void wakeWaiting() {
+        LockSupport.unpark(main);
     }
 
     private static void reachAll(final Here here, final List<Area> areas) {
@@ -516,6 +545,10 @@ public final class Lane {
         for (int i = 0; i < areas.size(); ++i) {
             tell(here, areas.get(i));
         }
+        awaitAll(from);
+    }
+
+    private static void awaitAll(final int from) {
         for (int i = from; i < REACHED.size(); ++i) {
             await(REACHED.get(i));
         }
@@ -572,11 +605,66 @@ public final class Lane {
             reach(level);
             return;
         }
+        final Here here = Here.orNull();
+        if (here == null) {
+            return;
+        }
+        if (here.area != null && here.area.team != null || here.ofAreaThread || !TOGETHER.on()) { // the list is of the main thread
+            for (int z = minZ; z <= maxZ; ++z) {
+                for (int x = minX; x <= maxX; ++x) {
+                    reach(server.weft$areas.at(x << 2, z << 2));
+                }
+            }
+            return;
+        }
+        LaneStats.asks(LaneStats.PLACE);
+        reachAll(here, inBox(server, minX, minZ, maxX, maxZ));
+    }
+
+    /** The areas that have land in these cells, some of them more than once. Until the next call. */
+    private static List<Area> inBox(final ServerLevel level, final int minX, final int minZ, final int maxX, final int maxZ) {
+        BOX.clear();
+        Area last = null;
         for (int z = minZ; z <= maxZ; ++z) {
             for (int x = minX; x <= maxX; ++x) {
-                reach(server.weft$areas.at(x << 2, z << 2));
+                final Area area = level.weft$areas.at(x << 2, z << 2);
+                if (area != null && area != last) {
+                    BOX.add(area);
+                    last = area;
+                }
             }
         }
+        return BOX;
+    }
+
+    /**
+     * The same for something that can also be done when the areas are over: all of them are told, and if they are not at rest within this time they go on, and nothing is reached.
+     *
+     * @return whether they are at rest until the lane turn is over
+     */
+    public static boolean reachWithin(final ServerLevel level, final int minChunkX, final int minChunkZ, final int maxChunkX, final int maxChunkZ, final long nanos) {
+        return !Areas.isAsking() || reachWithin(inBox(level, minChunkX >> 2, minChunkZ >> 2, maxChunkX >> 2, maxChunkZ >> 2), nanos);
+    }
+
+    public static boolean reachWithin(final List<Area> areas, final long nanos) {
+        final Here here = Areas.isAsking() ? Here.orNull() : null;
+        if (here == null) {
+            return true;
+        }
+        final int from = REACHED.size();
+        for (int i = 0; i < areas.size(); ++i) {
+            tell(here, areas.get(i));
+        }
+        final long until = System.nanoTime() + nanos;
+        for (int i = from; i < REACHED.size(); ++i) {
+            if (!await(REACHED.get(i), until)) {
+                for (int j = REACHED.size() - 1; j >= from; --j) {
+                    REACHED.remove(j).release();
+                }
+                return false;
+            }
+        }
+        return true;
     }
 
     // listeners beside a team, see Held
@@ -657,9 +745,7 @@ public final class Lane {
                     tell(here, areas.get(i));
                 }
             }
-            for (int i = from; i < REACHED.size(); ++i) {
-                await(REACHED.get(i));
-            }
+            awaitAll(from);
             everything = !REACHED.isEmpty();
         }
     }
@@ -694,6 +780,11 @@ public final class Lane {
         return true;
     }
 
+    /** Whether an area thread waits for the main thread. */
+    public static boolean isCalled() {
+        return CALLS.get() != null;
+    }
+
     private static boolean hasNext() {
         if (streak >= LINGER_AFTER) {
             while (CALLS.get() == null && System.nanoTime() - lastAnswer < LINGER_NANOS) {
@@ -723,7 +814,9 @@ public final class Lane {
             } else {
                 mainSleeps = true;
                 if (CALLS.get() == null && !PluginChannels.isWaiting() && !done.getAsBoolean()) {
-                    LockSupport.parkNanos(CALLS, 100_000L);
+                    final long sleeps = System.nanoTime();
+                    Nap.nanos(CALLS, 1_000_000L);
+                    weft.worldgen.GiveWay.waitedFor(System.nanoTime() - sleeps);
                 }
                 mainSleeps = false;
             }
@@ -1001,7 +1094,7 @@ public final class Lane {
         if (!REACHED.isEmpty()) {
             over();
         }
-        if (CALLS.get() != null) {
+        if (CALLS.get() != null && !Team.holdsCalls()) {
             serveBetween(here);
         }
     }

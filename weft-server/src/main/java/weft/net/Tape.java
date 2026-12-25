@@ -749,11 +749,61 @@ public final class Tape {
                 level.getChunkSource().chunkMap.weft$numbers.forgetRoster();
             }
         }
-        for (final TapeReader reader : NetLoops.readers()) {
-            if (clean) { // those without players too
-                reader.loop.execute(reader.clean);
-            } else if (reader.mayHaveConnections()) {
-                reader.loop.execute(reader.flushAll);
+        if (!ERRAND.on() || !weft.area.Crew.send(clean ? TELL_CLEAN : TELL)) {
+            tell(NetLoops.readers(), clean);
+        }
+    }
+
+    /** To wake two event loops takes the server thread longer than to tell another thread to do it, which is often awake. */
+    private static final Switch ERRAND = Switch.of("tape.errand", true);
+    private static final Runnable TELL = () -> tell(NetLoops.readers(), false);
+    private static final Runnable TELL_CLEAN = () -> tell(NetLoops.readers(), true);
+
+    /** Off: the server thread wakes every event loop itself, which takes it a few microseconds each. */
+    private static final Switch CHAIN = Switch.of("tape.chain", true);
+
+    /** The end of a tick for all event loops. The server thread wakes two of those that sleep, and whichever comes first wakes the others: one of the two can be in a handler of a plugin that waits for something. */
+    static void tell(final TapeReader[] readers, final boolean clean) {
+        List<TapeReader> idle = null;
+        for (final TapeReader reader : readers) {
+            if (!clean && !reader.mayHaveConnections()) { // those without players too, from time to time
+                continue;
+            }
+            if (!CHAIN.on() || reader.queue.size() != 0) { // it is awake: to tell it costs nothing
+                reader.loop.execute(clean ? reader.clean : reader.flushAll);
+            } else {
+                if (idle == null) {
+                    idle = new java.util.ArrayList<>();
+                }
+                idle.add(reader);
+            }
+        }
+        if (idle == null) {
+            return;
+        }
+        final Wakes wakes = idle.size() <= 2 ? null : new Wakes(idle.subList(2, idle.size()), clean, new java.util.concurrent.atomic.AtomicBoolean());
+        for (int i = 0; i < Math.min(2, idle.size()); ++i) {
+            final TapeReader reader = idle.get(i);
+            final Runnable own = clean ? reader.clean : reader.flushAll;
+            reader.loop.execute(wakes == null ? own : () -> {
+                try {
+                    wakes.run();
+                } finally {
+                    own.run();
+                }
+            });
+        }
+    }
+
+    /** By an event loop that has nothing else to do, before it flushes: it wakes those that sleep, unless another one has. They read all that is on the tapes, whoever tells them. */
+    private record Wakes(List<TapeReader> others, boolean clean, java.util.concurrent.atomic.AtomicBoolean told) implements Runnable {
+
+        @Override
+        public void run() {
+            if (this.told.compareAndSet(false, true)) {
+                for (final TapeReader other : this.others) {
+                    other.loop.execute(this.clean ? other.clean : other.flushAll);
+                }
             }
         }
     }

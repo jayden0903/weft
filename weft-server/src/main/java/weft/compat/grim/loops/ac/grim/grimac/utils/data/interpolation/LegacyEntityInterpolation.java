@@ -75,6 +75,13 @@ public final class LegacyEntityInterpolation implements EntityInterpolation {
         this.weft$rests = this.oldPacketLocation == null && this.newPacketLocation.weft$rests();
     }
 
+    /** See {@link PacketEntity#weft$ahead}. */
+    @Add
+    public int weft$ahead(final boolean moves) {
+        final ReachInterpolationData step = this.newPacketLocation;
+        return step == null ? 0 : (int) this.weft$reach + step.weft$ahead(moves);
+    }
+
     /** Whether the entity cannot touch this box, whatever else is asked of it. */
     @Add
     public boolean weft$isFar(final SimpleCollisionBox box) {

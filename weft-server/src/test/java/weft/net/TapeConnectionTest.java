@@ -36,6 +36,7 @@ import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
@@ -434,6 +435,45 @@ class TapeConnectionTest {
         }
     }
 
+    /** A listener that a handler adds to every packet to tidy up after itself is no reason to flush between two ticks, any other one is. */
+    @Test
+    void whoKeepsBooksIsToldWhenAllAreFlushed() throws Exception {
+        final int[] flushes = {0}, told = {0};
+        try (Player player = new Player(new Plugin() {
+            @Override
+            void packet(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+                final PacketPromise own = (PacketPromise) promise;
+                own.expectBookkeeping(true);
+                promise.addListener(future -> ++told[0]);
+                if (number(packet) == 3) {
+                    promise.addListener(future -> told[0] += 100);
+                }
+                own.expectBookkeeping(false);
+                context.write(packet, promise);
+            }
+
+            @Override
+            public void flush(final ChannelHandlerContext context) throws Exception {
+                ++flushes[0];
+                super.flush(context);
+            }
+        })) {
+            for (final int number : new int[] {1, 2, 3, 4}) {
+                final int now = loops.next().submit(() -> {
+                    ++player.tape.reader.drain;
+                    player.tape.deliver(new SharedPacket(packet(number), true, true));
+                    player.tape.end();
+                    player.tape.reader.touched.clear();
+                    return told[0] * 10 + flushes[0];
+                }).get(10, TimeUnit.SECONDS);
+                assertEquals(number < 3 ? 0 : 1031, now);
+            }
+            loops.next().submit(player.tape::flush).get(10, TimeUnit.SECONDS);
+            assertEquals(List.of(1, 2, 3, 4), player.received(4));
+            assertEquals(104, loops.next().submit(() -> told[0]).get(10, TimeUnit.SECONDS));
+        }
+    }
+
     private static class Watcher extends Plugin implements PacketWatcher {
 
         int answer = IGNORES;
@@ -443,6 +483,10 @@ class TapeConnectionTest {
         int ownSeen;
         boolean changes;
         boolean writes;
+        int late;
+        int heard; // of these it has not missed anything
+        int told;
+        int given;
 
         @Override
         void packet(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
@@ -457,9 +501,62 @@ class TapeConnectionTest {
                 context.channel().pipeline().write(TapeConnectionTest.packet(110));
             }
             if (this.changes) {
-                this.answer = (this.answer + number(packet)) % 3;
+                this.answer = (this.answer + number(packet)) % 4;
             }
             context.write(packet, promise);
+        }
+
+        @Override
+        public int weft$do(final ChannelHandlerContext context, final int packet, final byte[] bytes, final int from, final int to) {
+            assertEquals(3, to - from);
+            final int number = bytes[from + 2];
+            if (number % 3 == 0 && number != 99) {
+                return CANNOT;
+            }
+            if (this.changes) {
+                this.answer = (this.answer + number) % 4;
+            }
+            if (number == 99) { // sees this one too, as with a handler that is given it
+                context.pipeline().addAfter("prepender", "late" + ++this.late, new PassesOn());
+                return WROTE;
+            }
+            if (this.writes && number % 5 == 0) {
+                ++this.own;
+                context.channel().pipeline().write(TapeConnectionTest.packet(110));
+                return WROTE;
+            }
+            return DONE;
+        }
+
+        @Override
+        public int weft$give(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+            assertEquals(3, packet.readableBytes());
+            final int number = number(packet);
+            if (number == 110) { // his own, which he does nothing with
+                return DONE;
+            }
+            ++this.given;
+            if (number % 4 == 0) {
+                return CANNOT;
+            }
+            if (this.changes) {
+                this.answer = (this.answer + number) % 4;
+            }
+            if (this.writes && number % 5 == 0) {
+                ++this.own;
+                context.channel().pipeline().write(TapeConnectionTest.packet(110));
+            }
+            if (number % 7 == 0) { // wants to know when it has been written
+                promise.addListener(future -> this.told += future.isSuccess() ? 1 : 1000);
+                ++this.heard;
+                return WROTE;
+            }
+            if (number % 11 == 0) {
+                packet.clear().writeByte(KIND).writeByte(1).writeByte(number + 1).setByte(2, number);
+                ++this.heard;
+                return CHANGED;
+            }
+            return WROTE;
         }
 
         @Override
@@ -517,11 +614,11 @@ class TapeConnectionTest {
         final List<Player> players = new ArrayList<>();
         final List<List<Integer>> sent = new ArrayList<>();
         try {
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < 5; ++i) {
                 final Watcher watcher = new Watcher();
-                watcher.changes = i != 0;
+                watcher.changes = i != 0 && i != 4;
                 watcher.writes = i != 1;
-                watcher.answer = i == 0 ? PacketWatcher.ACTS : PacketWatcher.IGNORES;
+                watcher.answer = i == 0 ? PacketWatcher.ACTS : i == 4 ? PacketWatcher.DOES : PacketWatcher.IGNORES;
                 watchers.add(watcher);
                 players.add(new Player(watcher));
                 sent.add(new ArrayList<>());
@@ -535,8 +632,14 @@ class TapeConnectionTest {
                     }
                 }
                 for (final Watcher watcher : watchers) { // or one that ignores everything would never change again
-                    final int answer = random.nextInt(3);
-                    loops.next().submit(() -> watcher.answer = watcher.changes ? answer : watcher.answer).get(10, TimeUnit.SECONDS);
+                    final int answer = random.nextInt(4);
+                    final Player player = players.get(watchers.indexOf(watcher));
+                    loops.next().submit(() -> {
+                        watcher.answer = watcher.changes ? answer : watcher.answer;
+                        for (; watcher.late > 0; --watcher.late) {
+                            player.connection.channel.pipeline().remove("late" + watcher.late);
+                        }
+                    }).get(10, TimeUnit.SECONDS);
                 }
             }
             for (int i = 0; i < players.size(); ++i) {
@@ -549,13 +652,87 @@ class TapeConnectionTest {
                         assertEquals(0, received.get(k + 1) % 5); // right before the packet it was written for
                     }
                 }
-                assertEquals(received.size(), watcher.seen + watcher.ownSeen + watcher.missed);
+                assertEquals(received.size(), watcher.seen + watcher.ownSeen + watcher.missed + watcher.heard);
+                assertTrue(watcher.told < 1000 && (i != 4 || watcher.told > 10 && watcher.heard > watcher.told), watcher.told + " told, " + watcher.heard + " heard, " + watcher.given + " given");
                 assertTrue(i == 0 ? watcher.missed == 0 : watcher.missed > 100 && watcher.seen > 30, watcher.seen + " seen, " + watcher.missed + " missed");
             }
         } finally {
             for (final Player player : players) {
                 player.close();
             }
+        }
+    }
+
+    /** What somebody makes of a packet that he is given: nothing, an error, another one. */
+    @Test
+    void whatSomebodyIsGiven() throws Exception {
+        assumeTrue(Pass.SWITCH.enabled());
+        final Watcher watcher = new Watcher() {
+            @Override
+            public int weft$do(final ChannelHandlerContext context, final int packet, final byte[] bytes, final int from, final int to) {
+                return CANNOT;
+            }
+
+            @Override
+            public int weft$give(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+                switch (number(packet)) {
+                    case 2 -> packet.clear();
+                    case 4 -> packet.setByte(packet.readerIndex() + 2, 40);
+                    default -> {
+                        return DONE;
+                    }
+                }
+                return CHANGED;
+            }
+        };
+        watcher.answer = PacketWatcher.DOES;
+        // an anonymous class is not the one that is known, so it says it itself
+        try (Player player = new Player(new Known(watcher))) {
+            for (final boolean bytes : new boolean[] {false, true}) {
+                send(List.of(player), bytes, 1, 2, 3, 4, 5);
+                assertEquals(List.of(1, 3, 40, 5), player.received(4));
+            }
+            for (int number = 1; number <= 5; ++number) {
+                final Packet<?> packet = packet(number);
+                loops.next().submit(() -> player.connection.weft$write(player.connection.channel, packet)).get(10, TimeUnit.SECONDS); // on its own
+            }
+            player.connection.channel.flush();
+            assertEquals(List.of(1, 3, 40, 5), player.received(4));
+        }
+        assertEquals(0, watcher.seen);
+    }
+
+    private static final class Known extends Plugin implements PacketWatcher {
+
+        private final Watcher how;
+
+        Known(final Watcher how) {
+            this.how = how;
+        }
+
+        @Override
+        void packet(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+            this.how.packet(context, packet, promise);
+        }
+
+        @Override
+        public int weft$look(final int packet) {
+            return this.how.weft$look(packet);
+        }
+
+        @Override
+        public boolean weft$isHis(final int entity) {
+            return this.how.weft$isHis(entity);
+        }
+
+        @Override
+        public int weft$give(final ChannelHandlerContext context, final ByteBuf packet, final ChannelPromise promise) {
+            return this.how.weft$give(context, packet, promise);
+        }
+
+        @Override
+        public void weft$missed() {
+            this.how.weft$missed();
         }
     }
 

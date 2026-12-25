@@ -81,7 +81,7 @@ public final class ChangedBlocks extends Beside {
         }
         pass.close();
         current = pass;
-        Crew.beside(pass); // if there are other pieces, the main thread does all of these
+        Crew.beside(pass); // if nobody can take part, the main thread does all of these
         ++passes;
         chunks += size;
         return true;

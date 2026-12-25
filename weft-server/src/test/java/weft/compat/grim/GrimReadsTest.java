@@ -455,6 +455,36 @@ class GrimReadsTest {
         return out.toString();
     }
 
+    /** What all items of a kind have in common is one map, and no item can change it for the others. */
+    @Test
+    void copiesOfItems() throws Throwable {
+        final SplittableRandom random = new SplittableRandom(10);
+        final Object user = patched.user(channel(), 90, true);
+        int copies = 0;
+        for (int i = 0; i < 400; ++i) {
+            for (final Object worn : (List<?>) list(0, patched.read(KINDS[0], user, equipment(random, 90, random.nextInt(BuiltInRegistries.ITEM.size()))))) {
+                final Object item = worn.getClass().getMethod("getItem").invoke(worn);
+                final Object copy = item.getClass().getMethod("copy").invoke(item);
+                if (item == copy) {
+                    continue; // empty
+                }
+                ++copies;
+                final Object own = item.getClass().getMethod("getComponents").invoke(item), other = copy.getClass().getMethod("getComponents").invoke(copy);
+                assertEquals(own, other);
+                final Map<?, ?> base = part(own, "getBase"), before = Map.copyOf(part(own, "getPatches"));
+                assertSame(base, part(other, "getBase"));
+                org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class, base::clear);
+                part(other, "getPatches").clear();
+                assertEquals(before, part(own, "getPatches"));
+            }
+        }
+        assertTrue(copies > 400, copies + " copies");
+    }
+
+    private static Map<?, ?> part(final Object components, final String name) throws ReflectiveOperationException {
+        return (Map<?, ?>) components.getClass().getMethod(name).invoke(components);
+    }
+
     @Test
     void notSharedWithSomebodyWithoutRegistries() throws Throwable {
         final EmbeddedChannel channel = channel();

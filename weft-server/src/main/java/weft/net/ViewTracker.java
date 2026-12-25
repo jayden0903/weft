@@ -16,6 +16,8 @@ import net.minecraft.world.entity.Entity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import weft.MainEpoch;
 import weft.Switch;
+import weft.Verify;
+import weft.Weft;
 import weft.area.Here;
 
 /**
@@ -132,8 +134,43 @@ public final class ViewTracker {
     public void begin(final ServerLevel level, @Nullable final List<ServerPlayer> own) {
         this.level = level;
         this.own = own;
+        final boolean done = this.isAhead;
+        this.isAhead = false;
+        if (!done) {
+            ++this.tick;
+        } else if (this.keepsAhead && this.mainEpoch == MainEpoch.now() && !this.foreignCode) {
+            if (Weft.VERIFY) {
+                final long before = this.epoch;
+                final long log = this.logged;
+                this.scan();
+                Verify.check("trackskip.ahead", before == this.epoch && log == this.logged, () -> "somebody has changed since another thread looked");
+            }
+            return;
+        }
+        this.scan();
+    }
+
+    /** Another thread has done the next {@link #begin} already. */
+    private boolean isAhead;
+    /** And nothing has changed since. */
+    private boolean keepsAhead;
+
+    /** Any thread, in the tick of the area while the thread that runs it waits: what {@link #begin} does. */
+    void beginAhead(final ServerLevel level, @Nullable final List<ServerPlayer> own) {
+        this.level = level;
+        this.own = own;
         ++this.tick;
         this.scan();
+        this.isAhead = true;
+        this.keepsAhead = false;
+    }
+
+    /** Whoever runs the area, when it goes on. @param keeps false if something about the players may have changed that this one has to see */
+    public void keepAhead(final boolean keeps) {
+        if (this.isAhead) {
+            this.keepsAhead = keeps;
+            this.mainEpoch = MainEpoch.now(); // each thread has numbers of its own
+        }
     }
 
     /** Main thread. Before several threads look at entities, and when they are done. */

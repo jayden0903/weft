@@ -9,18 +9,38 @@
      // CraftBukkit start - add fields
      private int lastTick = MinecraftServer.currentTick;
      private int allowedPlayerTicks = 1;
-@@ -330,6 +_,7 @@
+@@ -328,8 +_,21 @@
+         this.tickEndEvent = new io.papermc.paper.event.packet.ClientTickEndEvent(player.getBukkitEntity()); // Paper - add client tick end event
+     }
  
++    // Weft start - first tick of a player
++    private boolean weft$hasTicked;
++
++    private boolean weft$waitsForChunk() {
++        if (this.weft$hasTicked || weft.player.FirstTick.isLater(this.player, this.tickCount)) {
++            return !this.weft$hasTicked;
++        }
++        this.weft$hasTicked = true;
++        return false;
++    }
++    // Weft end - first tick of a player
++
      @Override
      public void tick() {
 +        if (!weft.team.PlayerTurns.isDone(this.player)) { // Weft - team
          if (this.ackBlockChangesUpTo > -1) {
              this.send(new ClientboundBlockChangedAckPacket(this.ackBlockChangesUpTo));
              this.ackBlockChangesUpTo = -1;
-@@ -341,6 +_,8 @@
+@@ -339,8 +_,14 @@
+         this.player.xo = this.player.getX();
+         this.player.yo = this.player.getY();
          this.player.zo = this.player.getZ();
++        if (!this.weft$waitsForChunk()) { // Weft - first tick of a player - absMoveTo wants the chunk too
++        final ServerPlayer weftGoes = ca.spottedleaf.moonrise.common.misc.NearbyPlayers.weft$goes(this.player); try { // Weft - players pushed over the border of a chunk
          this.player.doTick();
          this.player.absMoveTo(this.firstGoodX, this.firstGoodY, this.firstGoodZ, this.player.getYRot(), this.player.getXRot());
++        } finally { if (weftGoes != null) ca.spottedleaf.moonrise.common.misc.NearbyPlayers.weft$isBack(weftGoes); } // Weft - players pushed over the border of a chunk
++        } // Weft - first tick of a player
 +        if (weft.team.PlayerTurns.isRunning()) return; // Weft - team
 +        } // Weft - team
          this.tickCount++;
@@ -201,11 +221,12 @@
  
          for (int i = 0, len = collisionsBB.size(); i < len; ++i) {
              final AABB box = collisionsBB.get(i);
-@@ -1737,6 +_,7 @@
+@@ -1737,6 +_,8 @@
      }
  
      public void internalTeleport(PositionMoveRotation posMoveRotation, Set<Relative> relatives) {
 +        weft.area.Gate.changes(this.player, weft.area.Cause.TELEPORT); // Weft - areas
++        weft.team.Team.beforeLeaving(); // Weft - block entities beside players
          org.spigotmc.AsyncCatcher.catchOp("teleport"); // Paper
          // Paper start - Prevent teleporting dead entities
          if (this.player.isRemoved()) {

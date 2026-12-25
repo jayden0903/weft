@@ -169,12 +169,28 @@ public final class Activation {
             return true;
         }
         double gap = DistanceClock.RESET;
-        for (int player = 0; player < this.players; ++player) {
-            if (this.isNear(entity, box, player)) {
-                entity.weft$activator = player;
-                return true;
+        final double range = this.range(entity);
+        if (range >= 0.0) {
+            // Everybody in one pass over an array, whether near or not. After a join or a leave all entities of the level come here in one tick, with 100 players that was 5 to 20 ms
+            final double[] boxes = this.boxes;
+            final double minX = box.minX, minZ = box.minZ, maxX = box.maxX, maxZ = box.maxZ;
+            for (int player = 0, i = 0; player < this.players; ++player, i += BOX) {
+                // as in gap(): negative if the entity is within the range in both directions, which is the first part of isNear()
+                final double away = Math.max(Math.max(boxes[i] - range - maxX, minX - (boxes[i + 2] + range)), Math.max(boxes[i + 1] - range - maxZ, minZ - (boxes[i + 3] + range)));
+                if (away < 0.0 && this.isNear(entity, box, player)) {
+                    entity.weft$activator = player;
+                    return true;
+                }
+                gap = Math.min(gap, away);
             }
-            gap = Math.min(gap, this.gap(entity, box, player));
+        } else {
+            for (int player = 0; player < this.players; ++player) {
+                if (this.isNear(entity, box, player)) {
+                    entity.weft$activator = player;
+                    return true;
+                }
+                gap = Math.min(gap, this.gap(entity, box, player));
+            }
         }
         if (gap > LEAST_GAP) {
             entity.weft$farUntil = this.start + this.resets + gap - DistanceClock.SLACK; // NaN without a clock

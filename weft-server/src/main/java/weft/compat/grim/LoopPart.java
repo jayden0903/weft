@@ -42,6 +42,9 @@ public final class LoopPart implements PatchedPlugin {
     private static final String LATENCY = "ac/grim/grimac/utils/latency/LatencyUtils";
     private static final String ENTITY = "ac/grim/grimac/utils/data/packetentity/PacketEntity";
     private static final String BOX = "ac/grim/grimac/utils/collisions/datatypes/SimpleCollisionBox";
+    private static final String MOVE = "ac/grim/grimac/utils/data/interpolation/EntityMovementTransaction";
+    /** Only if the entities have the methods for it. */
+    private static final List<String> AHEAD = List.of(MOVE, "ac/grim/grimac/utils/latency/CompensatedEntities");
     private static final List<String> TEMPLATES = List.of(ENTITY, "ac/grim/grimac/utils/data/interpolation/LegacyEntityInterpolation", "ac/grim/grimac/utils/data/ReachInterpolationData");
 
     /** Every class that is changed or relied on, see {@link weft.compat.ClassSum}. */
@@ -53,6 +56,7 @@ public final class LoopPart implements PatchedPlugin {
         d21cd4fb25fbff20 utils/data/ReachInterpolationData
         242b64670a127880 utils/data/interpolation/EntityInterpolation
         1f729af6bcf99717 utils/data/interpolation/EntityInterpolations
+        3ebd74acb216fbf8 utils/data/interpolation/EntityMovementTransaction
         b4db36e5327ab9bd utils/data/TrackedPosition
         c85c03203524d722 utils/data/IntToObjectPair
         3ecb77c2616ef6e8 utils/data/attribute/ValuedAttribute
@@ -114,10 +118,9 @@ public final class LoopPart implements PatchedPlugin {
     public Map<String, byte[]> patch(final String version, final Map<String, byte[]> classes) throws IOException {
         final Map<String, byte[]> out = new HashMap<>();
         if (Loops.BOXES.enabled()) {
-            for (final String name : TEMPLATES) {
-                try (final InputStream in = LoopPart.class.getResourceAsStream('/' + CODE + name + ".class")) {
-                    out.put(name + ".class", ClassTemplate.apply(classes.get(name + ".class"), in.readAllBytes(), CODE, Map.of()));
-                }
+            fill(TEMPLATES, classes, out);
+            if (Loops.AHEAD.enabled()) {
+                fill(AHEAD, classes, out);
             }
             out.put(TICKER + ".class", askWithThePlayer(classes.get(TICKER + ".class")));
         }
@@ -125,6 +128,14 @@ public final class LoopPart implements PatchedPlugin {
             out.put(LATENCY + ".class", keepTasks(classes.get(LATENCY + ".class")));
         }
         return out;
+    }
+
+    private static void fill(final List<String> names, final Map<String, byte[]> classes, final Map<String, byte[]> out) throws IOException {
+        for (final String name : names) {
+            try (final InputStream in = LoopPart.class.getResourceAsStream('/' + CODE + name + ".class")) {
+                out.put(name + ".class", ClassTemplate.apply(classes.get(name + ".class"), in.readAllBytes(), CODE, Map.of()));
+            }
+        }
     }
 
     @Override
@@ -193,6 +204,11 @@ public final class LoopPart implements PatchedPlugin {
         take.add(new VarInsnNode(Opcodes.ALOAD, 0));
         take.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "tasksToRun", "Ljava/util/ArrayList;"));
         take.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, TASKS, "take", "(ILjava/util/ArrayList;)V", false));
+        if (Loops.BOXES.enabled() && Loops.AHEAD.enabled()) {
+            take.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            take.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "tasksToRun", "Ljava/util/ArrayList;"));
+            take.add(new MethodInsnNode(Opcodes.INVOKESTATIC, MOVE, "weft$ahead", "(Ljava/util/ArrayList;)V", false));
+        }
         // the frames after the loop still know the iterator
         take.add(new InsnNode(Opcodes.ACONST_NULL));
         take.add(new VarInsnNode(Opcodes.ASTORE, variable.var));

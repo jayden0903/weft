@@ -173,6 +173,11 @@ public final class AreaMap {
         return this.divided;
     }
 
+    /** Whether the entities of the level tick in this tick. Main thread, after its front. */
+    public boolean isAwake() {
+        return this.isAwake;
+    }
+
     /** That of the players in land that is not loaded. Null while undivided. */
     @Nullable
     public Area nowhere() {
@@ -423,6 +428,22 @@ public final class AreaMap {
         }
         ticker.weft$setNumber(area.nextNumber());
         area.tickers.add(ticker);
+    }
+
+    /** One that ticks already does it for another block entity, or can reach farther than before. Whoever may write its block. */
+    public void reachesElse(final BlockPos pos, final TickingBlockEntity ticker) {
+        final Area area = this.at(pos);
+        if (area != null && area.tickers != null) {
+            area.tickers.reachesElse(ticker);
+        }
+    }
+
+    /** The same if only the block entity is known. */
+    public void reachesElse(final BlockPos pos) {
+        final Area area = this.at(pos);
+        if (area != null && area.tickers != null) {
+            area.tickers.forgetNear();
+        }
     }
 
     /** The number of a block entity of an undivided level. */

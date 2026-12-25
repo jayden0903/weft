@@ -70,6 +70,7 @@ public final class TapeConnection {
     private Object[] later = new Object[16];
     private long[] laterParts = new long[16];
     private static final long NEWS = Long.MIN_VALUE; // in there
+    private static final int AHEAD = 8; // fewer packets than that are not worth it
     private int laterCount;
     private boolean groups;
     private boolean waits; // the pipeline knows that something of this drain is still to be written
@@ -359,7 +360,7 @@ public final class TapeConnection {
             return;
         }
         this.passIsOpen = false; // others have got packets since the last one, and a handler of theirs may have changed this pipeline
-        if (!this.passes(source, bytes, from, to)) {
+        if (!this.passes(source, bytes, from, to, this.news)) {
             this.writeBody(bytes, from, to, this.news);
         }
     }
@@ -387,6 +388,9 @@ public final class TapeConnection {
         }
         this.setWaits(false);
         final Object[] later = this.later;
+        if (this.pass != null && count >= AHEAD) {
+            this.ahead(this.pass, later, count);
+        }
         for (int i = 0; i < count && this.takes != NOTHING; ++i) {
             final Object what = later[i];
             final boolean news = (this.laterParts[i] & NEWS) != 0L;
@@ -397,15 +401,56 @@ public final class TapeConnection {
             final byte[] bytes = what instanceof final Tape.Segment segment ? segment.bytes : (byte[]) what;
             final int from = (int) ((this.laterParts[i] & ~NEWS) >>> 32);
             final int to = (int) this.laterParts[i];
-            if (!this.passes(what, bytes, from, to)) {
+            if (!this.passes(what, bytes, from, to, news)) {
                 this.writeBody(bytes, from, to, news);
             }
         }
         this.forget();
     }
 
+    /** Tells those who are asked about each of these packets which ones are coming. */
+    private void ahead(final Pass pass, final Object[] later, final int count) {
+        final TapeReader reader = this.reader;
+        if (reader.nextPackets.length < count) {
+            reader.nextPackets = new int[count + (count >> 1)];
+            reader.nextEntities = new int[count + (count >> 1)];
+        }
+        final int[] packets = reader.nextPackets, entities = reader.nextEntities;
+        int found = 0;
+        for (int i = 0; i < count; ++i) {
+            final byte[] bytes = later[i] instanceof final Tape.Segment segment ? segment.bytes : later[i] instanceof final byte[] body ? body : null;
+            if (bytes == null) {
+                continue;
+            }
+            int at = (int) ((this.laterParts[i] & ~NEWS) >>> 32);
+            final int to = (int) this.laterParts[i];
+            if (to - at < 3) {
+                continue;
+            }
+            int packet = bytes[at++];
+            if (packet < 0) {
+                final int more = bytes[at++];
+                if (more <= 0) {
+                    continue;
+                }
+                packet = packet & 127 | more << 7;
+            }
+            int entity = 0;
+            for (int shift = 0; at < to && shift < 32; shift += 7) {
+                final byte next = bytes[at++];
+                entity |= (next & 127) << shift;
+                if (next >= 0) {
+                    packets[found] = packet;
+                    entities[found++] = entity;
+                    break;
+                }
+            }
+        }
+        pass.ahead(packets, entities, found);
+    }
+
     /** Writes the packet past all handlers if none of them would do anything with it. */
-    private boolean passes(final Object source, final byte[] bytes, final int from, final int to) {
+    private boolean passes(final Object source, final byte[] bytes, final int from, final int to, final boolean news) {
         final Pass pass = this.pass;
         if (pass == null) {
             return false;
@@ -419,8 +464,23 @@ public final class TapeConnection {
         }
         final boolean onTape = source instanceof Tape.Segment;
         final int threshold = this.pipeline.threshold();
-        if (!onTape && !(WriteCollector.isSmall(bytes.length) && (threshold < 0 || bytes.length < threshold)) || !pass.takes(bytes, from, to)) {
+        if (!onTape && !(WriteCollector.isSmall(bytes.length) && (threshold < 0 || bytes.length < threshold))) {
             return false;
+        }
+        final int answer = pass.takes(bytes, from, to);
+        if (answer == Pass.USUAL) {
+            return false;
+        }
+        if (answer == Pass.GONE) {
+            this.passIsOpen = false;
+            if (news && pass.isAwaited()) {
+                this.channel.flush();
+            }
+            return true;
+        }
+        if (pass.hasMoved(bytes, from, to)) {
+            this.pass = null;
+            return true;
         }
         if (onTape) {
             pass.collector().writeFrames(pass.prepender(), bytes, from - Tape.headerLength(), to, 1); // its length is in front of it

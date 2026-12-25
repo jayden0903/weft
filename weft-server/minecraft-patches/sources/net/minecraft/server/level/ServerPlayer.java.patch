@@ -156,13 +156,22 @@
          AttributeInstance attribute = this.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
          if (attribute != null) {
              if (this.isCreative()) {
-@@ -859,13 +_,41 @@
+@@ -859,13 +_,50 @@
          }
      }
  
 +    // Weft start - team
 +    /** The tick in which a team has run the second half of its turn, and what was thrown there. */
 +    public int weft$secondHalf = -1;
++    /** The last tick in which that has written something that is not his own, see {@link weft.area.Cause}. */
++    public int weft$hadRight = -2;
++    /** He is back where he was at the end of this part of his tick, see {@link ca.spottedleaf.moonrise.common.misc.NearbyPlayers#weft$goes}, and whether he has been in another chunk. */
++    public boolean weft$comesBack;
++    /** His entry in the lists of who is near which chunk, or null if he is in none. */
++    public Object weft$nearby;
++    public boolean weft$wasAway;
++    /** About so many nanoseconds the second half of his tick has taken lately, 0 if nobody has looked. Whoever has his turn writes it. */
++    public int weft$turnCost;
 +    /** Verify mode, while a team runs: where he is for all others. */
 +    @Nullable
 +    public volatile net.minecraft.world.phys.Vec3 weft$stands;

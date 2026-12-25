@@ -70,7 +70,7 @@ public final class Gate {
         if (Areas.isAsking()) {
             writesNow(entity, cause);
         }
-        if (entity.weft$cards != null) {
+        if (weft.team.Cards.unsettled || entity.weft$cards != null) { // in this order: whoever sees that they are settled also sees the card
             weft.team.Cards.stale(entity);
         }
     }

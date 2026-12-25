@@ -39,6 +39,14 @@
  
      @Override
      public final LevelChunk moonrise$getFullChunkIfLoaded(final int chunkX, final int chunkZ) {
+@@ -114,6 +_,7 @@
+ 
+         if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.level, chunkX, chunkZ)) {
+             ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.pushChunkWait(this.level, chunkX, chunkZ);
++            if (!completable.isDone()) completable.whenComplete((weftChunk, weftThrown) -> weft.engine.Nap.chunkWork()); // Weft - wake the thread that waits for it
+             this.mainThreadProcessor.managedBlock(completable::isDone);
+             ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.popChunkWait();
+         }
 @@ -126,6 +_,14 @@
          return ret;
      }
@@ -129,7 +137,7 @@
      public boolean runDistanceManagerUpdates() { // Paper - public
          return ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().chunkHolderManager.processTicketUpdates(); // Paper - rewrite chunk system
      }
-@@ -483,24 +_,217 @@
+@@ -483,24 +_,245 @@
      public void tick(BooleanSupplier hasTimeLeft, boolean tickChunks) {
          ProfilerFiller profilerFiller = Profiler.get();
          profilerFiller.push("purge");
@@ -164,7 +172,7 @@
 +    public void weft$beforeAreas(final boolean weftBeside) {
 +        final long start = weft.Timings.start();
 +        if (this.level.tickRateManager().runsNormally() || this.level.spigotConfig.unloadFrozenChunks) { // Spigot
-+            if (weftBeside) this.chunkMap.level.moonrise$getChunkTaskScheduler().chunkHolderManager.weft$tick(false); else
++            if (weftBeside) this.chunkMap.level.moonrise$getChunkTaskScheduler().chunkHolderManager.weft$tickBeside(); else
 +            this.distanceManager.purgeStaleTickets();
 +        }
 +        weft.Timings.end(weft.Timings.Phase.CHUNK_TICKETS, start);
@@ -277,25 +285,53 @@
 +        }
 +    }
 +
++    /** The same for one player of an area, if nobody listens. The event stays the same as long as it says the same. */
++    public void weft$giveSpawnRange(final ServerPlayer player) {
++        if (this.weft$askSpawnListeners) return; // it was called at the front
++        final int range = Math.min(Math.min(this.level.spigotConfig.mobSpawnRange, player.getBukkitEntity().getViewDistance()), 8);
++        final com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent known = player.playerNaturallySpawnedEvent;
++        if (known == null || known.isCancelled() || known.getSpawnRadius() != (byte)range) {
++            player.playerNaturallySpawnedEvent = new com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent(player.getBukkitEntity(), (byte)range);
++        }
++    }
++
++    /** Whether the chunks of the areas tick. After the front. */
++    public boolean weft$areasTick() {
++        return this.weft$areasTick;
++    }
++
++    /** Whether mobs can appear in this area in this tick. After the front. */
++    public boolean weft$spawnsIn(final weft.area.Area area) {
++        return this.weft$areasTick && !this.weft$categories.isEmpty() && (this.spawnFriendlies || this.spawnEnemies);
++    }
++
 +    /** Random ticks and spawning in an area of a divided level. Whoever runs it. */
 +    public void weft$tickArea(final weft.area.Here here, final weft.area.Area area) {
 +        final weft.world.TickTable table = area.table();
++        final long x15l = weft.Timings.start();
++        final boolean marked = weft.world.LoopAhead.isOn(table) && this.weft$areasTick;
++        final boolean asked = marked && this.weft$spawnsIn(area);
++        if (marked) table.ahead().finish(area.spawnLoop(), asked);
++        if (asked) this.level.weft$mobLedger.checkInArea(area); else
 +        if (this.weft$areasTick && (this.spawnFriendlies || this.spawnEnemies)) this.level.weft$mobLedger.countInArea(area);
++        weft.Timings.end(weft.Timings.Phase.X_LEDGER, x15l);
 +        if (!this.weft$areasTick || table.size() == 0 && table.isUpToDate()) {
 +            return;
 +        }
-+        table.begin(area::forEachPlayer, null);
++        final long x15t = weft.Timings.start();
++        table.begin(marked ? null : area::forEachPlayer, weft.Weft.VERIFY ? chunk -> this.isChunkNearPlayer(this.chunkMap, chunk.getPos(), chunk) : null);
++        weft.Timings.end(weft.Timings.Phase.X_TABLE_BEGIN, x15t);
 +        try {
 +            weft.spawn.SpawnLoop spawning = null;
 +            if (!this.weft$categories.isEmpty()) {
-+                if (!this.weft$askSpawnListeners) this.weft$askSpawnListeners(area.players());
-+                spawning = area.spawnLoop();
-+                spawning.start(this.weft$state.weft$forArea(), this.weft$categories, table);
++                final long x15a = weft.Timings.start(); if (!this.weft$askSpawnListeners && !asked) this.weft$askSpawnListeners(area.players()); weft.Timings.end(weft.Timings.Phase.X_SPAWN_LISTENERS, x15a);
++                final long x15b = weft.Timings.start(); spawning = area.spawnLoop();
++                spawning.start(this.weft$state.weft$forArea(), this.weft$categories, table); weft.Timings.end(weft.Timings.Phase.X_SPAWN_START, x15b);
 +            }
 +            table.run(spawning, this.weft$passed, this.weft$randomTicking);
 +            if (spawning != null) spawning.end();
 +        } finally {
-+            table.end();
++            final long x15e = weft.Timings.start(); table.end(); weft.Timings.end(weft.Timings.Phase.X_TABLE_END, x15e);
 +        }
 +    }
 +
@@ -521,21 +557,45 @@
  
      public <T> void addRegionTicket(TicketType<T> type, ChunkPos pos, int distance, T value) {
          this.distanceManager.addRegionTicket(type, pos, distance, value);
-@@ -789,7 +_,14 @@
+@@ -789,8 +_,37 @@
  
          @Override
          public void managedBlock(BooleanSupplier isDone) {
 +            // Weft start - generation gives way to the tick, but not if the tick waits for it
 +            final boolean weftTicking = weft.worldgen.GiveWay.waits();
++            final boolean weftOnMain = this.isSameThread(); // Weft - wake the thread that waits for a chunk
++            final BooleanSupplier weftOuter = weftOnMain ? this.weft$isDone : null; // Weft - wake the thread that waits for a chunk
++            if (weftOnMain) this.weft$isDone = isDone; // Weft - wake the thread that waits for a chunk
 +            try {
              super.managedBlock(() -> MinecraftServer.throwIfFatalException() && isDone.getAsBoolean());
+-        }
 +            } finally {
++                if (weftOnMain) this.weft$isDone = weftOuter; // Weft - wake the thread that waits for a chunk
 +                weft.worldgen.GiveWay.waited(weftTicking);
 +            }
 +            // Weft end - generation gives way to the tick, but not if the tick waits for it
-         }
++        }
++
++        // Weft start - wake the thread that waits for a chunk
++        /** What the server thread waits for just now, or null. Server thread only. */
++        @Nullable
++        private BooleanSupplier weft$isDone;
++
++        @Override
++        protected void waitForTasks() {
++            final BooleanSupplier isDone = this.weft$isDone;
++            if (isDone == null || !this.isSameThread()) {
++                super.waitForTasks();
++                return;
++            }
++            weft.net.News.flushIfDue();
++            Thread.yield();
++            weft.engine.Nap.forChunk("waiting for tasks", () -> isDone.getAsBoolean() || ServerChunkCache.this.weft$hasPollWork(((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)ServerChunkCache.this.level).moonrise$getChunkTaskScheduler()), 100_000L);
++        }
++        // Weft end - wake the thread that waits for a chunk
  
          @Override
+         public Runnable wrapRunnable(Runnable runnable) {
 @@ -820,8 +_,20 @@
  
          @Override

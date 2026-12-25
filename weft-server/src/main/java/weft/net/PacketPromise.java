@@ -16,11 +16,14 @@ import weft.Switch;
 public final class PacketPromise extends DefaultChannelPromise {
 
     public static final Switch SWITCH = Switch.of("packetpromise", true);
+    /** See {@link #expectBookkeeping}. */
+    private static final Switch BOOKS = Switch.of("packetpromise.books", true);
 
     private static final AtomicIntegerFieldUpdater<PacketPromise> FIRED = AtomicIntegerFieldUpdater.newUpdater(PacketPromise.class, "fired");
     private volatile int fired;
     private volatile boolean armed;
     private volatile boolean heard;
+    private boolean keepsBooks; // event loop only
 
     public PacketPromise(final Channel channel) {
         super(channel);
@@ -34,6 +37,22 @@ public final class PacketPromise extends DefaultChannelPromise {
         }
     }
 
+    /**
+     * Event loop: whether the next listener is one that a handler adds to every packet, only to tidy up after itself. It is told as always, but that is no reason to
+     * flush: nothing is sent then. The listeners after that one count as usual.
+     */
+    public void expectBookkeeping(final boolean next) {
+        this.keepsBooks = next && BOOKS.on();
+    }
+
+    private void hear() {
+        if (this.keepsBooks) {
+            this.keepsBooks = false;
+        } else {
+            this.heard = true;
+        }
+    }
+
     /** Whether somebody wants to know when the packet has been written, which is not before the next flush. */
     public boolean isHeard() {
         return this.heard;
@@ -41,7 +60,7 @@ public final class PacketPromise extends DefaultChannelPromise {
 
     @Override
     public ChannelPromise addListener(final GenericFutureListener<? extends Future<? super Void>> listener) {
-        this.heard = true;
+        this.hear();
         return super.addListener(listener);
     }
 

@@ -1,6 +1,7 @@
 package weft.save;
 
 import ca.spottedleaf.concurrentutil.executor.PrioritisedExecutor;
+import ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO;
 import weft.Switch;
 
 /**
@@ -14,10 +15,24 @@ public final class LoadThrough {
 
     public static final Switch SWITCH = Switch.of("loads.through", true);
 
+    /** The other two files of a chunk: the places of interest and the entities. */
+    private static final Switch SMALL = Switch.of("loads.small", true);
+
     /** Set while the thread hands over the tags at the end of a task, so without any lock. */
     private static final ThreadLocal<Boolean> READY = new ThreadLocal<>();
 
     private LoadThrough() {
+    }
+
+    /**
+     * Whether the thread that reads the files also makes something of what it has read, instead of a loading thread. In Paper even the news that there is nothing in the file waits until one of
+     * those has finished the chunk it is at. The server thread waits for that when a villager looks for a bed near the edge of the loaded land, and he looks at 49 chunks one after the other: up to
+     * three seconds while many players join.
+     *
+     * @param waited whether somebody stands still until it is there. If not, only an empty one stays here
+     */
+    public static boolean staysWithReader(final MoonriseRegionFileIO.RegionFileType type, final boolean empty, final boolean waited) {
+        return (empty || waited) && type != MoonriseRegionFileIO.RegionFileType.CHUNK_DATA && SMALL.on();
     }
 
     public static void hand(final Runnable over) {

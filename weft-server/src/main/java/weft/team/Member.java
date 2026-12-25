@@ -1,5 +1,7 @@
 package weft.team;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -7,6 +9,7 @@ import javax.annotation.Nullable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import weft.area.Here;
+import weft.turn.Turn;
 
 /** What a thread of a {@link Team} has for itself. The others only look at the volatile fields, and at its part of the plan when that is finished. */
 public final class Member extends Apart {
@@ -22,20 +25,61 @@ public final class Member extends Apart {
     Here here;
 
     volatile int state;
+    /** The main thread has stopped it for so long that it has given up its core. */
+    volatile boolean sleeps;
     /** Grows whenever one of its turns is over. */
     volatile int turns;
-    /** Whose turn it runs, or null. */
+    /**
+     * The place of the turn that it runs, or -1. A number and not the entity: a member lives long, and each reference that is written into an old object costs a fence and a note for the garbage
+     * collector. The turn itself has the entity, see {@link Turn#entity}.
+     */
+    volatile int running = -1;
+    private static final VarHandle RUNNING;
+    private static final VarHandle TURNS;
+
+    static {
+        try {
+            RUNNING = MethodHandles.lookup().findVarHandle(Member.class, "running", int.class);
+            TURNS = MethodHandles.lookup().findVarHandle(Member.class, "turns", int.class);
+        } catch (final ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    /**
+     * Its turn begins, by its own thread. Whoever reads it sees all that was written before, and that is enough: nobody is stopped by it, that is what the holder of the entity and {@link #state} are
+     * for. A volatile write would wait until everything that this thread has written is in its cache, on x86 at every turn.
+     */
+    void runs(final int place) {
+        RUNNING.setRelease(this, place);
+    }
+
+    /** The turn is over, see {@link #runs}. Before this thread waits for somebody it takes a lock, so nobody sees it wait before he sees this. */
+    void over() {
+        RUNNING.setRelease(this, -1);
+        TURNS.setRelease(this, (int)TURNS.getOpaque(this) + 1);
+    }
+
+    /** Whose turn it runs, or null. For the thread that runs it, or does something for it. */
     @Nullable
-    volatile Entity entity;
+    Entity entity() {
+        return this.here.turn.entity;
+    }
+
     /** For whose end its turn waits. Under the lock of the team. */
     @Nullable
     Member waitsFor;
     /** What {@link #turns} of that one was then. If it is more now, the wait is over, whether this thread has noticed it or not. */
     int waitsTurn;
 
+    /** While the plan of the players is made: what is near the one it looks at, as soon as somebody has asked. */
+    @Nullable
+    java.util.List<Entity> near;
+    /** The same step: the players whom that one can push. */
+    final Ints touching = new Ints();
+
     // ---- the turn
     int place;
-    Kind kind;
     int turnState;
     boolean hasRight;
     /** It had the right when it came to a call. */
@@ -44,6 +88,8 @@ public final class Member extends Apart {
     boolean waitsRight;
     /** Listeners in its turn have looked at blocks, so it keeps the right until these are done, whatever they wait for. Main thread. */
     boolean looked;
+    /** Verify mode: its turn began while the main thread had something else to do, see {@link Team}. */
+    boolean beside;
     /** What it may write and look at without asking: its box with its reach and its way. */
     double nearMinX;
     double nearMinY;
@@ -51,7 +97,15 @@ public final class Member extends Apart {
     double nearMaxX;
     double nearMaxY;
     double nearMaxZ;
-    AABB box;
+    /** Its box when the turn began. */
+    double minX;
+    double minY;
+    double minZ;
+    double maxX;
+    double maxY;
+    double maxZ;
+    /** Whether it has only the entity whose turn it is, and nobody had that before. Else that one is in the list as well. */
+    boolean holdsOwn;
     /** Entities that nobody else may write until the turn is over, and who had them before: somebody who stands until then, or null. */
     Entity[] held = new Entity[16];
     Member[] heldBefore = new Member[16];
@@ -80,6 +134,8 @@ public final class Member extends Apart {
 
     // ---- counted since the last report
     final CoreCounts counts = new CoreCounts();
+    @Nullable
+    final Record.Of record = Record.ON ? new Record.Of() : null;
     long planNanos;
     long runNanos;
     /** Without a turn, also while the main thread has stopped everybody. */
@@ -122,6 +178,7 @@ public final class Member extends Apart {
             }
             this.values[this.size++] = value;
         }
+
     }
 
     Member(final int slot) {
@@ -153,6 +210,6 @@ public final class Member extends Apart {
 
     @Override
     public String toString() {
-        return "member " + this.slot + " of the team, turn of " + this.entity;
+        return "member " + this.slot + " of the team, turn at place " + this.running;
     }
 }

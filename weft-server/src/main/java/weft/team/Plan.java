@@ -107,6 +107,9 @@ abstract class Plan {
             this.users = new int[capacity + count];
             Arrays.fill(this.users, -1);
         }
+        if (Record.TOUCHES) {
+            Record.newPlan();
+        }
         this.size = size;
         this.loud.prepare(size, this.capacity, part);
         this.fenceCount = 0;
@@ -114,6 +117,7 @@ abstract class Plan {
         if (this.pieces.length < this.pieceCount) {
             this.pieces = Arrays.copyOf(this.pieces, this.pieceCount);
         }
+        this.firsts.size = 0;
         for (int i = 0; i < this.pieceCount; ++i) {
             if (this.pieces[i] == null) {
                 this.pieces[i] = new Member(i);
@@ -148,6 +152,15 @@ abstract class Plan {
     abstract boolean hasBegun(int place);
 
     // ---- the steps
+
+    /** So many pieces of {@link #look} there are before the first step. */
+    int looks() {
+        return 0;
+    }
+
+    /** By all threads: reads what the first step needs of the entities of a piece. Each of them is a wait for the memory, and one thread would have all of them one after the other. */
+    void look(final int piece) {
+    }
 
     /** The first one. One thread. */
     abstract void enter(Member member);
@@ -199,6 +212,9 @@ abstract class Plan {
         ++member.uses;
         member.useTurn[index] = turn << 1 | mode;
         member.useResource[index] = resource;
+        if (Record.TOUCHES) {
+            Record.use(turn, resource, mode);
+        }
     }
 
     /** These are the uses of a turn, the last ones that were noted. */
@@ -382,6 +398,32 @@ abstract class Plan {
         }
     }
 
+    /** After {@link #link}: these reach the same one, and keep their order for that. Turn and mode of each. */
+    final void linkMore(final int[] queue, final int size) {
+        Arrays.sort(queue, 0, size);
+        this.linkQueue(mergeTurns(queue, size), queue, this.linker);
+    }
+
+    /** Some wait now who did not when the turns were shared out. */
+    final void leaveOut(final int threads) {
+        int running = 0;
+        for (int thread = 0, i = 0; thread < threads; ++thread) {
+            for (final int end = this.ends[thread]; i < end; ++i) {
+                if (this.waits[this.run[i]] == 0) {
+                    this.run[running++] = this.run[i];
+                }
+            }
+            this.ends[thread] = running;
+        }
+        int kept = 0;
+        for (int i = 0; i < this.firsts.size; ++i) {
+            if (this.waits[this.firsts.values[i]] == 0) {
+                this.firsts.values[kept++] = this.firsts.values[i];
+            }
+        }
+        this.firsts.size = kept;
+    }
+
     final int followerTurn(final int node) {
         return this.linker.followTurn[node];
     }
@@ -391,6 +433,16 @@ abstract class Plan {
     }
 
     // ---- who runs what
+
+    /** The first of two turns that wait for nobody any more. */
+    boolean isBefore(final int one, final int other) {
+        return one < other;
+    }
+
+    /** Whether somebody whom one of the last turns has freed goes before the own share of a thread. */
+    boolean isDeep() {
+        return false;
+    }
 
     /**
      * Each thread gets the same number of turns side by side on the map. So they are nearly the same ones in every tick, whose memory it still has, and mobs that touch each other mostly
@@ -417,6 +469,36 @@ abstract class Plan {
         while (thread < threads) {
             this.ends[thread++] = running;
         }
+    }
+
+    /** The same if the main thread comes later than the others: only this part of the turns is for it. */
+    final void shareLater(final int[] order, final int count, final int threads, final double part) {
+        this.loud.collect(this.size);
+        final int own = threads == 1 ? count : (int)(count * Math.min(part, 1.0 / threads));
+        int running = 0;
+        for (int thread = 0, i = 0; thread < threads; ++thread) {
+            for (final int end = thread == 0 ? own : own + (int)((long)(count - own) * thread / (threads - 1)); i < end; ++i) {
+                if (this.waits[order[i]] == 0) {
+                    this.run[running++] = order[i];
+                }
+            }
+            this.ends[thread] = running;
+        }
+    }
+
+    private static final Member.Ints NO_TURNS = new Member.Ints();
+
+    /** Turns that wait for nobody and should begin before all others, in this order. They are not in the shares. */
+    final Member.Ints firsts = new Member.Ints();
+
+    /** After {@link #link}: {@link #firsts}. */
+    Member.Ints first(final int threads) {
+        return this.firsts;
+    }
+
+    /** Turns that wait for something else than other turns as well. Whoever does that tells them when it is over. */
+    Member.Ints held() {
+        return NO_TURNS;
     }
 
     private void shareBesideLoud(final int[] order, final int count, final int threads) {
@@ -487,6 +569,25 @@ abstract class Plan {
         }
     }
 
+    /** Who waits for whom: the earlier place in the upper half of each pair. */
+    record Orders(int count, long[] pairs) {
+    }
+
+    /** Only to look at, when the turns are over. */
+    Orders orders() {
+        long[] pairs = new long[256];
+        int count = 0;
+        for (int turn = 0; turn < this.size; ++turn) {
+            for (int node = this.followers[turn]; node != -1; node = this.nextFollower(node)) {
+                if (count == pairs.length) {
+                    pairs = Arrays.copyOf(pairs, count * 2);
+                }
+                pairs[count++] = (long)turn << 32 | this.followerTurn(node);
+            }
+        }
+        return new Orders(count, pairs);
+    }
+
     /** {@link #waits} before the first turn, only for {@link #simulate}. */
     int[] waitsBefore;
 
@@ -526,6 +627,22 @@ abstract class Plan {
             }
         }
         return false;
+    }
+
+    /** How a turn uses something, or -1. */
+    final int modeOf(final int turn, final int resource) {
+        if (this.useCount[turn] == 0) {
+            return -1;
+        }
+        final int first = this.firstUse[turn];
+        final Member finder = this.pieces[first >>> INDEX_BITS];
+        int mode = -1;
+        for (int i = first & INDEX_MASK, end = i + this.useCount[turn]; i < end; ++i) {
+            if (finder.useResource[i] == resource) {
+                mode = Math.max(mode, finder.useTurn[i] & 1);
+            }
+        }
+        return mode;
     }
 
     private boolean uses(final int turn, final int resource) {

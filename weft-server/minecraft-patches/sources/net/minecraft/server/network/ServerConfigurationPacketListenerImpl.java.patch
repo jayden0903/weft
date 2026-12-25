@@ -1,9 +1,10 @@
 --- a/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
-@@ -78,6 +_,7 @@
+@@ -78,6 +_,8 @@
      }
  
      public void startConfiguration() {
++        weft.player.JoinFiles.expect(this.server, this.gameProfile.getId()); // Weft - files of who joins
 +        weft.player.JoinChunks.expect(this.server, this.gameProfile.getId()); // Weft - chunks for who joins
          this.send(new ClientboundCustomPayloadPacket(new BrandPayload(this.server.getServerModName())));
          ServerLinks serverLinks = this.server.serverLinks();

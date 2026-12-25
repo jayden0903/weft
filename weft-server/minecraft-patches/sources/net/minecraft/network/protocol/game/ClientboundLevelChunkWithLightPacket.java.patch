@@ -9,7 +9,7 @@
      // Paper start - Async-Anti-Xray - Ready flag for the connection, add chunk packet info
      private volatile boolean ready;
  
-@@ -39,11 +_,63 @@
+@@ -39,11 +_,68 @@
          ChunkPos pos = chunk.getPos();
          this.x = pos.x;
          this.z = pos.z;
@@ -46,6 +46,11 @@
 +    /** The same packet for a chunk without block entities and with other heightmaps. */
 +    public ClientboundLevelChunkWithLightPacket weft$copyWith(java.util.Map<net.minecraft.world.level.levelgen.Heightmap.Types, long[]> heightmaps) {
 +        return new ClientboundLevelChunkWithLightPacket(this.x, this.z, this.chunkData.weft$copyWith(heightmaps), this.lightData);
++    }
++
++    /** The same for verify mode, see there. */
++    public ClientboundLevelChunkWithLightPacket weft$copyWith(ClientboundLevelChunkWithLightPacket other) {
++        return new ClientboundLevelChunkWithLightPacket(this.x, this.z, this.chunkData.weft$copyWith(other.chunkData), this.lightData);
 +    }
 +
 +    public boolean weft$isShared() {

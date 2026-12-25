@@ -76,11 +76,15 @@
                  if (!connection.isConnecting()) {
                      if (connection.isConnected()) {
                          try {
-@@ -267,6 +_,7 @@
+@@ -266,8 +_,10 @@
+                         }
                      } else {
                          if (connection.preparing) continue; // Spigot - Fix a race condition where a NetworkManager could be unregistered just before connection
++                        if (weft.net.LeaveQueue.hasToWait(connection)) continue; // Weft - many leaves at once
                          iterator.remove();
+-                        connection.handleDisconnection();
 +                        connection.weft$place = 0; // Weft - areas
-                         connection.handleDisconnection();
++                        weft.net.LeaveQueue.leave(connection); // Weft - many leaves at once
                      }
                  }
+             }

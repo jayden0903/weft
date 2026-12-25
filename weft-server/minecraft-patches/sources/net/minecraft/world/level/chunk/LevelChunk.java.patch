@@ -336,6 +336,16 @@
          if (!this.isUnsaved()) {
              return false;
          }
+@@ -875,7 +_,9 @@
+                     (pos, ticker1) -> {
+                         TickingBlockEntity tickingBlockEntity = this.createTicker(blockEntity, ticker);
+                         if (ticker1 != null) {
++                            final boolean weft$other = ticker1.weft$blockEntity() != blockEntity || blockEntity instanceof net.minecraft.world.level.block.entity.HopperBlockEntity; // Weft - block entities beside players
+                             ticker1.rebind(tickingBlockEntity);
++                            if (weft$other && this.level instanceof final ServerLevel serverLevel) serverLevel.weft$areas.reachesElse(pos, ticker1); // Weft - block entities beside players
+                             return (LevelChunk.RebindableTickingBlockEntityWrapper)ticker1;
+                         } else if (this.isInLevel()) {
+                             LevelChunk.RebindableTickingBlockEntityWrapper rebindableTickingBlockEntityWrapper = new LevelChunk.RebindableTickingBlockEntityWrapper(
 @@ -892,18 +_,57 @@
      }
  

@@ -97,9 +97,9 @@ public final class TicketClock extends Long2IntOpenHashMap implements Predicate<
         return before - tickets.size();
     }
 
-    /** Whether few of the chunks have something to do in this tick, so that nobody has to go through all of them. */
-    public static boolean isShort(final Long2IntOpenHashMap region, final Predicate<Ticket<?>> asked) {
-        return asked == region && DUE.on() && ((TicketClock)region).due.size() < region.size();
+    /** Whether few of the chunks have something to do in this tick, so that nobody has to go through all of them, or so many that not all of them may have their turn. */
+    public static boolean isShort(final Long2IntOpenHashMap region, final Predicate<Ticket<?>> asked, final ExpiryPace pace) {
+        return asked == region && DUE.on() && (((TicketClock)region).due.size() < region.size() || pace.mayBeTooMany(((TicketClock)region).due.size()));
     }
 
     /** What to do for a chunk. */
@@ -112,15 +112,23 @@ public final class TicketClock extends Long2IntOpenHashMap implements Predicate<
     /**
      * The chunks whose tickets run out in this tick, in the order in which Paper's loop over the region comes to them. The region has the same table afterwards as after that loop, so that the
      * order is the same the next time as well: in this order the chunks lose their level, and in the end are unloaded.
+     *
+     * @param pace says when enough chunks have lost their level: the others are due in the next tick
      */
-    public static void forEachDue(final Long2IntOpenHashMap region, final Due task) {
+    public static void forEachDue(final Long2IntOpenHashMap region, final long regionKey, final ExpiryPace pace, final Due task) {
         final TicketClock clock = (TicketClock)region;
         final long[] chunks = clock.due.keySet().toLongArray();
         clock.sort(chunks);
         LongArrayList moved = null;
+        boolean full = false;
         for (final long chunk : chunks) {
             if (moved != null && moved.contains(chunk)) {
                 continue; // later
+            }
+            if (full || pace.isFull()) {
+                full = true;
+                clock.postpone(chunk);
+                continue;
             }
             if (clock.expireAt(chunk, task)) {
                 if (chunk == 0L) {
@@ -134,9 +142,29 @@ public final class TicketClock extends Long2IntOpenHashMap implements Predicate<
         if (moved != null) { // the iterator remembers those that it has moved to a place behind it, and comes to them at the end
             for (int i = 0; i < moved.size(); ++i) {
                 final long chunk = moved.getLong(i);
-                if (clock.due.containsKey(chunk) && clock.expireAt(chunk, task)) {
+                if (!clock.due.containsKey(chunk)) {
+                    continue;
+                }
+                if (full || pace.isFull()) {
+                    full = true;
+                    clock.postpone(chunk);
+                } else if (clock.expireAt(chunk, task)) {
                     clock.remove(chunk); // as it does with these
                 }
+            }
+        }
+        if (full) {
+            pace.goesOn(regionKey);
+        }
+    }
+
+    /** What runs out for the chunk in this tick does so in the next one. */
+    private void postpone(final long chunk) {
+        for (final Ticket<?> ticket : this.due.get(chunk)) {
+            if (ticket.weft$expires() && ticket.weft$end() <= this.time) {
+                ticket.moonrise$setRemoveDelay(1L);
+                ticket.weft$countdown = 1L;
+                this.enter(ticket, chunk);
             }
         }
     }

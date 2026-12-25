@@ -65,7 +65,33 @@
              this.inProgressWrite = write;
              synchronized (this) {
                  this.allPendingWrites.add(write);
-@@ -1149,12 +_,35 @@
+@@ -1099,11 +_,25 @@
+                     switch (readData.result()) {
+                         case NO_DATA:
+                         case SYNC_READ: {
++                            // Weft start - load through
++                            final CompoundTag weftRead = readData.syncRead(); // not null for a chunk with a file of its own
++                            if (this.weft$staysHere(weftRead == null)) {
++                                weft.save.LoadThrough.hand(() -> this.finishRead(weftRead, null));
++                                break;
++                            }
++                            // Weft end - load through
+                             this.finishRead(readData.syncRead(), null);
+                             break;
+                         }
+                         case HAS_DATA: {
+                             this.readData = readData;
++                            // Weft start - load through
++                            if (this.weft$staysHere(false)) {
++                                this.weft$isReader = true;
++                                this.performReadDecompress();
++                                return;
++                            }
++                            // Weft end - load through
+                             this.scheduleReadDecompress();
+                             // read will handle write scheduling
+                             return;
+@@ -1149,12 +_,42 @@
                  return;
              }
  
@@ -82,6 +108,13 @@
          }
  
 +        // Weft start - load through
++        /** The thread that reads the files does the rest too. */
++        private boolean weft$isReader;
++
++        private boolean weft$staysHere(final boolean empty) {
++            return weft.save.LoadThrough.staysWithReader(this.regionDataController.type, empty, this.getPriority() == Priority.BLOCKING);
++        }
++
 +        private void weft$finishRead(final CompoundTag compoundTag) {
 +            final InProgressRead read = this.inProgressRead;
 +            final BiConsumer<CompoundTag, Throwable> last = read.weft$completeButLast(this, compoundTag);
@@ -94,7 +127,7 @@
 +            if (last != null) {
 +                weft.save.LoadThrough.hand(() -> read.weft$accept(this, last, gone && !read.weft$found ? compoundTag : compoundTag.copy()));
 +            }
-+            weft.worldgen.GiveWay.rest(); // Weft - generation gives way to the tick
++            if (!this.weft$isReader) weft.worldgen.GiveWay.rest(); // Weft - generation gives way to the tick
 +        }
 +        // Weft end - load through
 +

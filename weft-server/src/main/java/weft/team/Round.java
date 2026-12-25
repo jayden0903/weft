@@ -35,6 +35,17 @@ abstract class Round {
         return false;
     }
 
+    /** What the main thread does first while the others begin with the turns that nobody holds back, or null. */
+    @Nullable
+    Runnable before() {
+        return null;
+    }
+
+    /** Whether the turn at this place has to wait until {@link #before} is over. Any thread, while the plan is made. {@code boxes} are those of {@link PlayerPlan}. */
+    boolean isHeld(final int place, final double[] boxes) {
+        return false;
+    }
+
     /** Whether the player at this place is about to call a plugin. */
     boolean isLoud(final int place) {
         return false;

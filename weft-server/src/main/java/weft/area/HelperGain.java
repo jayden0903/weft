@@ -36,6 +36,9 @@ public final class HelperGain {
     /** Nanoseconds. Below that it does not matter. */
     private static final long LEAST = 1_000_000L;
 
+    /** Off: a trial goes on to its end whatever it costs. */
+    private static final Switch SHORT = Switch.of("areas.gain.short", true);
+
     private static final BlockTrial TRIAL = new BlockTrial();
     private static final long[] recent = new long[CYCLE];
     private static int seen;
@@ -79,7 +82,10 @@ public final class HelperGain {
         }
         final long nanos = System.nanoTime() - start;
         if (TRIAL.isRunning()) {
-            if (TRIAL.add(MinecraftServer.currentTick % CYCLE, nanos)) {
+            if (!TRIAL.wantsThreads() && SHORT.on() && TRIAL.isTooDear(nanos)) {
+                decide(true, (double)nanos / TRIAL.first(), TRIAL.first(), nanos);
+                TRIAL.stop();
+            } else if (TRIAL.add(MinecraftServer.currentTick % CYCLE, nanos)) {
                 decide();
             }
             return;
@@ -105,16 +111,21 @@ public final class HelperGain {
     }
 
     private static void decide() {
-        gain = TRIAL.gain();
+        final double measured = TRIAL.gain();
+        decide(measured >= (helps ? 1.0 : GAIN), measured, TRIAL.middle(true), TRIAL.middle(false));
+    }
+
+    private static void decide(final boolean answer, final double measured, final long together, final long alone) {
+        gain = measured;
         final boolean before = helps;
-        helps = gain >= (before ? 1.0 : GAIN);
-        usual = TRIAL.middle(helps);
+        helps = answer;
+        usual = answer ? together : alone;
         seen = 0;
         pause = helps == before ? Math.min(SELDOM, pause * 2) : SOON;
         left = pause;
         if (helps != before || LOG) {
             LOGGER.info("[weft-areas] {}: a tick with them takes {} ms, without {} ms", helps ? "The other threads help" : "The server thread is faster alone, the others sleep",
-                String.format(java.util.Locale.ROOT, "%.2f", TRIAL.middle(true) / 1.0E6), String.format(java.util.Locale.ROOT, "%.2f", TRIAL.middle(false) / 1.0E6));
+                String.format(java.util.Locale.ROOT, "%.2f", together / 1.0E6), String.format(java.util.Locale.ROOT, "%.2f", alone / 1.0E6));
         }
     }
 

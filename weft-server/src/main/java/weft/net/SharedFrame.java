@@ -118,6 +118,11 @@ public final class SharedFrame {
         }
     }
 
+    /** What the shared bytes are made of. */
+    Packet<?> packet() {
+        return this.packet;
+    }
+
     /** Verify mode: whether another packet for this frame would have become the same bytes. */
     void verify(final String check, final Channel channel, final StockPipeline pipeline, final Packet<?> packet) throws Exception {
         final Encoded encoded = this.encoded;

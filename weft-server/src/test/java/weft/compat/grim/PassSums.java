@@ -30,7 +30,13 @@ final class PassSums {
         EVENTS + "wrapper/play/server/WrapperPlayServerEntityMetadata",
         HANDLERS + "util/viaversion/ViaVersionUtil", HANDLERS + "injector/connection/ServerConnectionInitializer",
         "GrimAPI", "utils/anticheat/PlayerDataManager", "player/GrimPlayer", "utils/latency/CompensatedEntities", "manager/init/start/PacketManager", "checks/type/PacketSendListener",
-        "checks/type/PreViaPacketSendListener");
+        "utils/data/TrackerData", "utils/data/interpolation/EntityMovementTransaction", "utils/latency/LatencyUtils", EVENTS + "util/LogManager",
+        EVENTS + "wrapper/play/server/WrapperPlayServerEntityRelativeMove", EVENTS + "wrapper/play/server/WrapperPlayServerEntityRelativeMoveAndRotation",
+        EVENTS + "wrapper/play/server/WrapperPlayServerEntityRotation", EVENTS + "wrapper/play/server/WrapperPlayServerEntityPositionSync",
+        EVENTS + "protocol/entity/EntityPositionData",
+        "checks/type/PreViaPacketSendListener", "checks/type/PacketReceiveListener", "checks/type/PreViaPacketReceiveListener",
+        EVENTS + "event/PacketReceiveEvent", EVENTS + "event/simple/PacketPlayReceiveEvent", EVENTS + "protocol/packettype/PacketType$Play$Client",
+        EVENTS + "wrapper/play/client/WrapperPlayClientPlayerFlying");
 
     private static final List<String> VIA_RELIED = List.of("bukkit/handlers/BukkitEncodeHandler", "platform/ViaEncodeHandler", "connection/UserConnectionImpl", "api/connection/UserConnection",
         "api/protocol/packet/PacketTracker", "bukkit/handlers/BukkitChannelInitializer");
@@ -43,6 +49,9 @@ final class PassSums {
         GRIM_RELIED.forEach(name -> names.add(GRIM + name));
         names.addAll(PassPart.CHANGED);
         for (final Map<String, ?> table : Listeners.tables()) {
+            table.keySet().forEach(name -> names.add(name.replace('.', '/')));
+        }
+        for (final Map<String, ?> table : Receivers.tables()) {
             table.keySet().forEach(name -> names.add(name.replace('.', '/')));
         }
         for (final String name : List.copyOf(names)) { // what they inherit

@@ -28,8 +28,8 @@ import weft.Switch;
  * <p><b>Plugins</b> that go through the server wait like that too. Those that open the files themselves are kept right in two ways:</p>
  * <ul>
  *   <li>A plugin that names one of the folders in its classes ({@link FileReaders}): from then on files of that kind are written at once by whoever saves, as in Paper.</li>
- *   <li>The others, whose paths come from a script or a configuration: what a leaving player has left behind is on the disk before {@code PlayerList.remove} returns
- *   ({@link #left}). Whoever kicks a player finds his files, and may delete or replace them, in the next line, as in Paper. Only a listener that is called inside of the leave,
+ *   <li>The others, whose paths come from a script or a configuration: what a leaving player has left behind is in its files before {@code PlayerList.remove} returns
+ *   ({@link #left}). That the disk confirms them is not waited for ({@link DiskConfirm}). Whoever kicks a player finds his files, and may delete or replace them, in the next line, as in Paper. Only a listener that is called inside of the leave,
  *   after the save (dismounting, the entity removed from the world), could still see the older file.</li>
  * </ul>
  *
@@ -224,8 +224,16 @@ public final class PlayerFiles {
         }
     }
 
-    /** The same for all files: before somebody looks at a whole folder, or the server says that everything is saved. Any thread. */
+    /** The same for all files: before the server says that everything is saved. The disk has confirmed them too. Any thread. */
     public static void awaitAll() {
+        awaitThere();
+        if (Thread.currentThread() != writer) {
+            DiskConfirm.awaitAll();
+        }
+    }
+
+    /** All files are there for everybody who looks: before somebody looks at a whole folder. Any thread. */
+    public static void awaitThere() {
         final long until = given;
         if (done >= until || Thread.currentThread() == writer) {
             return;
@@ -255,7 +263,7 @@ public final class PlayerFiles {
             return;
         }
         final long start = SaveCount.start();
-        awaitAll();
+        awaitThere();
         SaveCount.end(SaveCount.What.SETTLE_NS, start);
     }
 }

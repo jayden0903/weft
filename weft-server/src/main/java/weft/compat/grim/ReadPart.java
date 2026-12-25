@@ -6,6 +6,15 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import weft.Switch;
 import weft.compat.ClassTemplate;
 import weft.compat.PatchedPlugin;
 
@@ -100,6 +109,56 @@ public final class ReadPart implements PatchedPlugin {
         return out;
     }
 
+    private static final String COMPONENTS = EVENTS + "protocol/component/PatchableComponentMap";
+    private static final Switch SHARED = Grim.part("components");
+
+    /**
+     * The components of a kind of item, which every item of this kind has, lie in a map that nobody can change. An item that is read or copied makes a copy of it all the
+     * same, and GrimAC copies what a player holds with every movement. A map that this class or the one for the kinds has made is used as it is.
+     */
+    private static byte[] shareComponents(final byte[] original) {
+        final ClassNode node = new ClassNode();
+        new ClassReader(original).accept(node, 0);
+        final String registries = 'L' + EVENTS + "util/mappings/IRegistryHolder;", usual = "(Ljava/util/Map;Ljava/util/Map;" + registries + ")V";
+        final String shares = usual.replace(")V", "Ljava/lang/Void;)V");
+        int changed = 0;
+        for (final MethodNode method : node.methods) {
+            final boolean ofKind = method.name.equals("<init>") && method.desc.startsWith("(L" + EVENTS + "protocol/component/StaticComponentMap;");
+            if (!ofKind && !method.name.equals("copy") && !method.name.equals("withRegistries")) {
+                continue;
+            }
+            for (final AbstractInsnNode instruction : method.instructions) {
+                if (instruction instanceof final MethodInsnNode call && call.owner.equals(node.name) && call.name.equals("<init>")) {
+                    if (!call.desc.equals(usual)) {
+                        throw new IllegalStateException("not the code that is known: " + node.name + '.' + method.name + method.desc);
+                    }
+                    method.instructions.insertBefore(call, new InsnNode(Opcodes.ACONST_NULL));
+                    call.desc = shares;
+                    ++method.maxStack;
+                    ++changed;
+                }
+            }
+        }
+        if (changed != 6) {
+            throw new IllegalStateException("not the code that is known: " + node.name);
+        }
+        final MethodNode constructor = new MethodNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC, "<init>", shares, null, null);
+        constructor.visitVarInsn(Opcodes.ALOAD, 0);
+        constructor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        final String[] fields = {"base", "patches", "registries"};
+        for (int i = 0; i < fields.length; ++i) {
+            constructor.visitVarInsn(Opcodes.ALOAD, 0);
+            constructor.visitVarInsn(Opcodes.ALOAD, i + 1);
+            constructor.visitFieldInsn(Opcodes.PUTFIELD, node.name, fields[i], i == 2 ? registries : "Ljava/util/Map;");
+        }
+        constructor.visitInsn(Opcodes.RETURN);
+        constructor.visitMaxs(2, 5);
+        node.methods.add(constructor);
+        final ClassWriter writer = new ClassWriter(0);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
     @Override
     public Map<String, byte[]> patch(final String version, final Map<String, byte[]> classes) throws IOException {
         Reads.forget();
@@ -108,6 +167,9 @@ public final class ReadPart implements PatchedPlugin {
             try (final InputStream in = ReadPart.class.getResourceAsStream('/' + CODE + name + ".class")) {
                 out.put(name + ".class", ClassTemplate.apply(classes.get(name + ".class"), in.readAllBytes(), CODE, Map.of()));
             }
+        }
+        if (SHARED.enabled()) {
+            out.put(COMPONENTS + ".class", shareComponents(classes.get(COMPONENTS + ".class")));
         }
         return out;
     }

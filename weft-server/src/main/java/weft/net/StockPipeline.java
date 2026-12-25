@@ -137,14 +137,17 @@ public final class StockPipeline {
         if (connection.weft$playProtocol != this.protocol) {
             return false;
         }
-        ChannelHandlerContext context = channel.pipeline().firstContext();
-        for (final ChannelHandlerContext expected : this.contexts) {
-            if (context != expected) {
+        final ChannelHandlerContext[] contexts = this.contexts;
+        final int count = contexts.length;
+        if (channel.pipeline().firstContext() != (count == 0 ? null : contexts[0])) {
+            return false;
+        }
+        for (int i = 0; i < count; ++i) { // each is asked for the next one without waiting for the answer of the one before: for most players they come from the main memory
+            if (Handlers.next(contexts[i]) != (i + 1 < count ? contexts[i + 1] : null)) {
                 return false;
             }
-            context = Handlers.next(context);
         }
-        return context == null;
+        return true;
     }
 
     /**

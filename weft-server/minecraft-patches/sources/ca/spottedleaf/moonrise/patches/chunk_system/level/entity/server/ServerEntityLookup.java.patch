@@ -1,5 +1,13 @@
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
+@@ -61,6 +_,7 @@
+                                                final int oldSectionX, final int oldSectionY, final int oldSectionZ,
+                                                final int newSectionX, final int newSectionY, final int newSectionZ) {
+         if (entity instanceof ServerPlayer player) {
++            if (player.weft$comesBack) player.weft$wasAway = true; else // Weft - players pushed over the border of a chunk
+             ((ChunkSystemServerLevel)this.serverWorld).moonrise$getNearbyPlayers().tickPlayer(player);
+         }
+         PlatformHooks.get().entityMove(
 @@ -87,14 +_,17 @@
      @Override
      protected void entityStartLoaded(final Entity entity) {

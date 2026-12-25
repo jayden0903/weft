@@ -1010,6 +1010,15 @@
              if (this.sendParticles(serverPlayer, overrideLimiter, posX, posY, posZ, clientboundLevelParticlesPacket)) {
                  i++;
              }
+@@ -2022,7 +_,7 @@
+         if (player.level() != this) {
+             return false;
+         } else {
+-            BlockPos blockPos = player.blockPosition();
++            BlockPos blockPos = player.weft$playerSlot != null && weft.team.Team.isBeforeTurns() ? player.weft$playerSlot.standsAt() : player.blockPosition(); // Weft - block entities beside players
+             if (blockPos.closerToCenterThan(new Vec3(posX, posY, posZ), longDistance ? 512.0 : 32.0)) {
+                 player.connection.send(packet);
+                 return true;
 @@ -2035,12 +_,12 @@
      @Nullable
      @Override

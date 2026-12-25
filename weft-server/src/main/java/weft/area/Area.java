@@ -77,6 +77,8 @@ public final class Area {
     private volatile boolean wanted;
     /** Its thread waits for {@link #release} and has given up its core. */
     private volatile boolean sleeps;
+    /** The main thread waits until it is at rest and has given up its core. Written by the main thread only. */
+    private volatile boolean awaited;
     /** Who runs it, for the watchdog and for {@link #atRest}. */
     @Nullable
     private volatile Here runner;
@@ -162,6 +164,20 @@ public final class Area {
     public final ArrayList<BlockEventData> waitingEvents = new ArrayList<>(0);
     @Nullable
     private final Set<ChunkHolder> changedChunks;
+    /**
+     * Another number whenever something may have changed that the marks of its players in the {@link TickTable} are made from: where they stand, whether they are spectators, how far away mobs may appear around
+     * them, and which mobs are full for them. For whoever runs the area.
+     */
+    public int playerMarks;
+
+    /** Before or after such a change for a player. By the thread that runs his area. */
+    public static void marksChange(final ServerPlayer player) {
+        final Area area = player.weft$area;
+        if (area != null) {
+            ++area.current().playerMarks;
+        }
+    }
+
     /** Its players, in the order of the level. Replaced, not changed. Volatile: threads that do not run the area look at it for packets, see {@link PacketRound#isWaiting}. */
     volatile List<ServerPlayer> players = List.of();
     @Nullable
@@ -429,9 +445,26 @@ public final class Area {
             if (!this.wanted || !here.ofAreaThread) { // the main thread wants nothing while it runs an area itself
                 return;
             }
-            this.state = State.REST;
+            this.rests(State.REST);
             this.awaitRelease();
         }
+    }
+
+    /** The main thread may write here from now on. If it sleeps until then, it goes on now: it looked at the state after it had written that it sleeps. */
+    private void rests(final State state) {
+        this.state = state;
+        if (this.awaited) {
+            weft.lane.Lane.wakeWaiting();
+        }
+    }
+
+    /** Main thread, only for {@link weft.lane.Lane}: sleeps until the area comes to rest. It can also return before that. */
+    public void sleepUntilRest() {
+        this.awaited = true;
+        if (!this.isAtRest()) {
+            weft.engine.Nap.untilWoken(this);
+        }
+        this.awaited = false;
     }
 
     /** The thread runs no more turns here in this tick. */
@@ -440,13 +473,13 @@ public final class Area {
             return; // the main thread is only between two turns
         }
         this.runner = null;
-        this.state = State.REST;
+        this.rests(State.REST);
     }
 
     /** Between two turns, by the thread that runs the area: here the main thread gets it if it wants it. One volatile read if it does not. */
     public void between(final Here here) {
         if (this.wanted && here.ofAreaThread) {
-            this.state = State.REST;
+            this.rests(State.REST);
             this.awaitRelease();
             this.begin(here);
         }
@@ -458,7 +491,7 @@ public final class Area {
             this.team.atCall(Here.now());
             return;
         }
-        this.state = State.CALL;
+        this.rests(State.CALL);
     }
 
     public void resume(final Here here) {
@@ -519,7 +552,7 @@ public final class Area {
             } else {
                 this.sleeps = true;
                 if (this.wanted) {
-                    LockSupport.parkNanos(this, 100_000L);
+                    weft.engine.Nap.untilWoken(this);
                 }
                 this.sleeps = false;
             }
@@ -552,6 +585,11 @@ public final class Area {
     /** Block entities that tick. */
     public List<TickingBlockEntity> tickers() {
         return this.tickers != null ? this.tickers.list() : this.level.blockEntityTickers;
+    }
+
+    /** Where these are and how far they reach. Only of an area with lists of its own, by whoever runs it, before {@link #tickBlockEntities}. */
+    public weft.team.BlocksNear blocksNear(final boolean looksAgain) {
+        return this.tickers.near(looksAgain);
     }
 
     public List<ServerPlayer> players() {

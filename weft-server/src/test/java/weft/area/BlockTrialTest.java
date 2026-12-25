@@ -50,6 +50,32 @@ class BlockTrialTest {
         assertEquals(1.2, trial.gain(), 1.0E-6);
     }
 
+    /** @return how many ticks the server thread did alone until the trial was given up, or -1 if it was not */
+    private static int alone(final Cost cost) {
+        final BlockTrial trial = new BlockTrial();
+        trial.start();
+        for (int tick = 0, alone = 0; trial.isRunning(); ++tick) {
+            final long nanos = (long)cost.of(tick, trial.wantsThreads());
+            if (!trial.wantsThreads()) {
+                ++alone;
+                if (trial.isTooDear(nanos)) {
+                    return alone;
+                }
+            }
+            trial.add(tick % BlockTrial.CYCLE, nanos);
+        }
+        return -1;
+    }
+
+    @Test
+    void whatIsClearEndsSoon() {
+        assertEquals(2, alone((tick, threads) -> threads ? 8.0E7 : 2.5E8));
+        assertEquals(4, alone((tick, threads) -> threads ? 1.5E7 : 3.4E7));
+        assertEquals(-1, alone((tick, threads) -> threads ? 8.0E6 : 2.0E7)); // nobody notices these
+        assertEquals(-1, alone((tick, threads) -> 5.0E7)); // slow, but not for want of threads
+        assertEquals(-1, alone((tick, threads) -> tick == 30 ? 3.0E8 : 1.0E7));
+    }
+
     @Test
     void aFewDearTicksDoNotDecide() {
         final BlockTrial trial = run(0, (tick, threads) -> threads && tick % 9 == 0 ? 6.0E7 : threads ? 8.0E6 : 9.6E6);

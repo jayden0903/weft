@@ -230,6 +230,13 @@ final class Kind {
         return this.seen;
     }
 
+    /** Null if nobody has seen one of its class before: then the main thread has to ask for it. Any thread. */
+    @javax.annotation.Nullable
+    static Kind known(final Entity entity) {
+        final Kind kind = CACHE.get(entity.getClass());
+        return kind.seen ? kind : null;
+    }
+
     static Kind of(final Entity entity) {
         final Kind kind = CACHE.get(entity.getClass());
         if (!kind.seen) {

@@ -1,5 +1,51 @@
 --- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
 +++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -222,7 +_,7 @@
+             ListTag list7 = tag.getList("sections", 10);
+             List<SerializableChunkData.SectionData> list8 = new ArrayList<>(list7.size());
+             Registry<Biome> registry = registries.lookupOrThrow(Registries.BIOME);
+-            Codec<PalettedContainer<Holder<Biome>>> codec = makeBiomeCodecRW(registry); // CraftBukkit - read/write
++            Codec<PalettedContainer<Holder<Biome>>> codec = null; // CraftBukkit - read/write // Weft - sections loaded without codecs - made when it is needed
+ 
+             for (int i2 = 0; i2 < list7.size(); i2++) {
+                 CompoundTag compound2 = list7.getCompound(i2); final CompoundTag sectionData = compound2; // Paper - Anti-Xray - OBFHELPER
+@@ -232,6 +_,12 @@
+                     // Paper start - Anti-Xray - Add preset block states
+                     BlockState[] presetBlockStates = serverLevel.chunkPacketBlockController.getPresetBlockStates(serverLevel, chunkPos, _byte);
+                     PalettedContainer<BlockState> palettedContainer;
++                    // Weft start - sections loaded without codecs
++                    final PalettedContainer<BlockState> weftBlocks = compound2.contains("block_states", 10) ? weft.world.LoadSections.blocks(sectionData.getCompound("block_states"), presetBlockStates) : null;
++                    if (weftBlocks != null && !weft.Weft.VERIFY) {
++                        palettedContainer = weftBlocks;
++                    } else
++                    // Weft end - sections loaded without codecs
+                     if (compound2.contains("block_states", 10)) {
+                         Codec<PalettedContainer<BlockState>> blockStateCodec = presetBlockStates == null ? BLOCK_STATE_CODEC : PalettedContainer.codecRW(Block.BLOCK_STATE_REGISTRY, BlockState.CODEC, PalettedContainer.Strategy.SECTION_STATES, Blocks.AIR.defaultBlockState(), presetBlockStates); // Paper - Anti-Xray
+                         palettedContainer = blockStateCodec.parse(NbtOps.INSTANCE, sectionData.getCompound("block_states")) // Paper - Anti-Xray
+@@ -244,7 +_,15 @@
+                     }
+ 
+                     PalettedContainer<Holder<Biome>> palettedContainerRo; // CraftBukkit - read/write
++                    // Weft start - sections loaded without codecs
++                    if (weftBlocks != null) weft.world.LoadSections.check(weftBlocks, palettedContainer, 4096);
++                    final PalettedContainer<Holder<Biome>> weftBiomes = compound2.contains("biomes", 10) ? weft.world.LoadSections.biomes(compound2.getCompound("biomes"), registry) : null;
++                    if (weftBiomes != null && !weft.Weft.VERIFY) {
++                        palettedContainerRo = weftBiomes;
++                    } else
++                    // Weft end - sections loaded without codecs
+                     if (compound2.contains("biomes", 10)) {
++                        if (codec == null) codec = makeBiomeCodecRW(registry); // Weft - sections loaded without codecs
+                         palettedContainerRo = codec.parse(NbtOps.INSTANCE, compound2.getCompound("biomes"))
+                             .promotePartial(string -> logErrors(chunkPos, _byte, string))
+                             .getOrThrow(SerializableChunkData.ChunkReadException::new);
+@@ -254,6 +_,7 @@
+                         );
+                     }
+ 
++                    if (weftBiomes != null) weft.world.LoadSections.check(weftBiomes, palettedContainerRo, 64); // Weft - sections loaded without codecs
+                     levelChunkSection = new LevelChunkSection(palettedContainer, palettedContainerRo);
+                 } else {
+                     levelChunkSection = null;
 @@ -498,6 +_,12 @@
      // CraftBukkit end
  

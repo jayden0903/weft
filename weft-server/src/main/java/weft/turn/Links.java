@@ -62,6 +62,67 @@ public final class Links {
         }
     }
 
+    private static final weft.Switch FLAT = weft.Switch.of("links.flat", true);
+
+    /** Where the fields of an entity or a goal are that can refer to an entity. */
+    public static long[] fields(final Object object) {
+        return FIELDS.get(object.getClass());
+    }
+
+    /**
+     * Whether a mob refers to somebody else who is still there and is not a player: the same as to look at all that {@link #of} finds. Every turn of many mobs ends with this question, and the answer is
+     * mostly no.
+     */
+    public static boolean refersToSomebody(final Mob mob, final List<Entity> scratch) {
+        if (!FLAT.on() || !(mob.goalSelector.weft$set() instanceof final weft.entity.GoalSet goals) || !(mob.targetSelector.weft$set() instanceof final weft.entity.GoalSet targets)) {
+            return somebody(mob, scratch);
+        }
+        final Object[] inGoals = goals.holders();
+        final Object[] inTargets = targets.holders();
+        if (inGoals == null || inTargets == null) {
+            return somebody(mob, scratch);
+        }
+        boolean found = false;
+        for (final long offset : FIELDS.get(mob.getClass())) {
+            found |= isSomebody(UNSAFE.getObject(mob, offset), mob);
+        }
+        found = found || isSomebody(inGoals, goals.fields(), mob) || isSomebody(inTargets, targets.fields(), mob);
+        if (!found && mob.getBrain().weft$isUsed()) {
+            ofMemories(mob.getBrain(), scratch);
+            for (int i = 0; i < scratch.size() && !found; ++i) {
+                found = isSomebody(scratch.get(i), mob);
+            }
+            scratch.clear();
+        }
+        if (weft.Weft.VERIFY) {
+            weft.Verify.check("links.flat", found == somebody(mob, scratch), mob::toString);
+        }
+        return found;
+    }
+
+    private static boolean somebody(final Mob mob, final List<Entity> scratch) {
+        of(mob, scratch);
+        boolean found = false;
+        for (int i = 0; i < scratch.size() && !found; ++i) {
+            found = isSomebody(scratch.get(i), mob);
+        }
+        scratch.clear();
+        return found;
+    }
+
+    private static boolean isSomebody(final Object[] holders, final long[] offsets, final Mob mob) {
+        for (int i = 0; i < holders.length; ++i) {
+            if (isSomebody(UNSAFE.getObject(holders[i], offsets[i]), mob)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSomebody(final Object other, final Mob mob) {
+        return other instanceof final Entity entity && entity != mob && !(entity instanceof Player) && !entity.isRemoved();
+    }
+
     /** What the fields of an entity or a goal refer to. */
     public static void ofFields(final Object object, final List<Entity> into) {
         for (final long offset : FIELDS.get(object.getClass())) {

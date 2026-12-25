@@ -321,6 +321,166 @@ class PassPartTest {
         assertNull(new PassPart().table("2.3.75"));
     }
 
+    /** One player of GrimAC that sees some entities, and what he has been sent. */
+    private static final class Seen {
+
+        final Object player = blank(GRIM + "player.GrimPlayer");
+        final Object entities = blank(GRIM + "events.packets.PacketEntityReplication");
+        final List<Object> tasks = new java.util.LinkedList<>();
+        final Map<Integer, Object> places;
+        final AtomicInteger sent = new AtomicInteger(5);
+        final StringBuilder log = new StringBuilder();
+
+        Seen() throws Exception {
+            final Object world = blank(GRIM + "utils.latency.CompensatedEntities"), tasks = blank(GRIM + "utils.latency.LatencyUtils");
+            this.places = (Map<Integer, Object>) field(world, "serverPositionsMap").getType().getConstructor().newInstance();
+            put(world, "serverPositionsMap", this.places);
+            put(world, "selfTrackedEntity", place(0));
+            put(world, "player", this.player);
+            for (int entity = OTHER; entity < OTHER + 6; ++entity) {
+                this.places.put(entity, place(entity));
+            }
+            put(tasks, "player", this.player);
+            final Field list = field(tasks, "transactionMap");
+            if (list.getType().isAssignableFrom(java.util.LinkedList.class)) {
+                list.set(tasks, this.tasks);
+            }
+            put(this.player, "user", type(EVENTS + "protocol.player.User").getConstructors()[0].newInstance(this, constant(EVENTS + "protocol.ConnectionState", "PLAY"), client, null));
+            put(this.player, "entityID", HIS);
+            put(this.player, "compensatedEntities", world);
+            put(this.player, "latencyUtils", tasks);
+            put(this.player, "lastTransactionSent", this.sent);
+            put(this.player, "lastTransactionReceived", new AtomicInteger(0));
+            put(this.player, "transactionIDCounter", new AtomicInteger(0));
+            put(this.player, "didWeSendThatTrans", java.util.concurrent.ConcurrentHashMap.newKeySet());
+            put(this.entities, "player", this.player);
+            put(this.entities, "hasSentPreWavePacket", new java.util.concurrent.atomic.AtomicBoolean(true));
+        }
+
+        private static Object place(final int entity) throws Exception {
+            return type(GRIM + "utils.data.TrackerData").getConstructor(double.class, double.class, double.class, float.class, float.class, type(EVENTS + "protocol.entity.type.EntityType"), int.class)
+                .newInstance(entity * 1.25, 64.0, -entity / 3.0, 10.0F, -5.0F, null, 5);
+        }
+
+        /** Everything that the packets have left, in the end with the tasks. */
+        String state(final boolean all) throws Exception {
+            final StringBuilder out = new StringBuilder(this.log).append(this.sent);
+            for (final Map.Entry<Integer, Object> entry : new java.util.TreeMap<>(this.places).entrySet()) {
+                out.append('\n').append(entry.getKey()).append(entry.getValue());
+            }
+            out.append(get(get(this.player, "compensatedEntities"), "selfTrackedEntity")).append(this.tasks.size());
+            for (final Object pair : all ? this.tasks : this.tasks.subList(Math.max(0, this.tasks.size() - 2), this.tasks.size())) {
+                out.append('\n').append(get(pair, "first"));
+                final Object task = get(pair, "second");
+                for (final Field field : task.getClass().getDeclaredFields()) {
+                    field.setAccessible(true);
+                    if (!Modifier.isStatic(field.getModifiers()) && !field.getName().equals("player")) {
+                        out.append(' ').append(field.get(task));
+                    }
+                }
+            }
+            return out.toString();
+        }
+    }
+
+    /** What {@link Moves} takes from the bytes leaves the same as the packet itself. */
+    @Test
+    void moves() throws Exception {
+        final Object sender = mock(type(EVENTS + "manager.protocol.ProtocolManager"), call -> {
+            if (call.getMethod().getName().equals("writePacket")) {
+                final Seen to = call.getArgument(0);
+                to.log.append(" ping after ").append(to.sent.getAndIncrement());
+            }
+            return null;
+        });
+        doReturn(sender).when(api);
+        type(EVENTS + "PacketEventsAPI").getMethod("getProtocolManager").invoke(api);
+        final Seen usual = new Seen(), direct = new Seen();
+        final Method whole = usual.entities.getClass().getMethod("onPacketSend", type(EVENTS + "event.PacketSendEvent"));
+        final Method raw = usual.entities.getClass().getMethod("weft$move", int.class, byte[].class, int.class, int.class);
+        final Method knows = usual.entities.getClass().getMethod("weft$knows", int.class);
+        final Method expects = usual.entities.getClass().getMethod("weft$expects", int.class, byte[].class, int.class, int.class, boolean.class, boolean.class);
+        final java.util.Random random = new java.util.Random(26);
+        int written = 0, done = 0;
+        for (int i = 0; i < 20_000; ++i) {
+            final int kind = random.nextInt(4);
+            final int entity = random.nextInt(20) == 0 ? HIS : random.nextInt(20) == 0 ? 5_000_000 : OTHER + random.nextInt(6);
+            final Object type = constant(EVENTS + "protocol.packettype.PacketType$Play$Server", Moves.TYPES.get(kind));
+            final ByteBuf bytes = packet(numberOf(Moves.TYPES.get(kind)), entity);
+            if (kind == Moves.SYNC) {
+                for (int d = 0; d < 6; ++d) {
+                    bytes.writeDouble(random.nextGaussian() * 1000.0);
+                }
+                bytes.writeFloat(random.nextFloat() * 360.0F).writeFloat(random.nextFloat() * 90.0F);
+            } else {
+                if (kind != Moves.ROTATION) {
+                    bytes.writeShort(random.nextInt()).writeShort(random.nextInt()).writeShort(random.nextInt());
+                }
+                if (kind != Moves.STEP) {
+                    bytes.writeByte(random.nextInt()).writeByte(random.nextInt());
+                }
+            }
+            bytes.writeBoolean(random.nextBoolean());
+            for (final Seen seen : List.of(usual, direct)) {
+                if (i % 7 == 0) {
+                    ((java.util.concurrent.atomic.AtomicBoolean) get(seen.entities, "hasSentPreWavePacket")).set(false);
+                }
+                if (i % 11 == 0) {
+                    seen.sent.incrementAndGet(); // a ping of the server
+                }
+            }
+            final byte[] shifted = new byte[bytes.readableBytes() + 5];
+            bytes.getBytes(bytes.readerIndex(), shifted, 3, bytes.readableBytes());
+            final int to = shifted.length - 2;
+            final Object expected = expects.invoke(usual.entities, kind, shifted, 3, to, true, false);
+            if (i % 7 == 0) { // just what the start of a tick does
+                assertEquals(expected, expects.invoke(usual.entities, kind, shifted, 3, to, true, true));
+            }
+            bytes.skipBytes(1);
+            final Object event = event(type, bytes);
+            put(event, "user", get(usual.player, "user"));
+            whole.invoke(usual.entities, event);
+            assertEquals(expected, knows.invoke(usual.entities, entity));
+            assertFalse((boolean) event.getClass().getMethod("isCancelled").invoke(event));
+            final int before = direct.sent.get();
+            final int did = (int) raw.invoke(direct.entities, kind, shifted, 3, to);
+            assertEquals(direct.sent.get() == before ? PacketWatcher.DONE : PacketWatcher.WROTE, did);
+            assertEquals(usual.state(false), direct.state(false));
+            assertEquals(PacketWatcher.CANNOT, raw.invoke(direct.entities, kind, shifted, 3, to - 1)); // not as long as it has to be
+            assertEquals(PacketWatcher.CANNOT, raw.invoke(direct.entities, kind, shifted, 3, to + 1));
+            if (did == PacketWatcher.WROTE) {
+                ++written;
+            } else {
+                ++done;
+            }
+        }
+        assertEquals(usual.state(true), direct.state(true));
+        assertTrue(written > 2000 && done > 2000 && usual.tasks.size() > 30_000, written + " " + done + " " + usual.tasks.size());
+    }
+
+    /** The tables for what clients send are what comes out when every listener and check is run with every type of packet. */
+    @Test
+    void receivers() throws Exception {
+        final Path via = Path.of(System.getProperty("weft.via.jar"));
+        final String[] bases = {ReceiveTable.LISTENER, ReceiveTable.CHECK, ReceiveTable.EARLY};
+        for (int what = 0; what < bases.length; ++what) {
+            assertEquals(ReceiveTable.text(ReceiveTable.make(file, via, bases[what], what == Receivers.EARLY_CHECK ? "onPreViaPacketReceive" : "onPacketReceive")), Receivers.text(what), "run ReceiveTable");
+        }
+        // who has to be called is, in the same order
+        final Object[] all = (Object[]) checks(Receivers.tables().get(Receivers.CHECK).keySet(), GRIM + "checks.type.PacketReceiveListener");
+        final Object[] acting = Receivers.acting(all, Receivers.CHECK, "PONG");
+        assertTrue(acting.length > 0 && acting.length < all.length / 2, acting.length + " of " + all.length);
+        assertSame(all.getClass(), acting.getClass());
+        int next = 0;
+        for (final Object check : all) {
+            final Set<String> types = Receivers.tables().get(Receivers.CHECK).get(check.getClass().getName());
+            if (types.contains("@all") || types.contains("PONG")) {
+                assertSame(check, acting[next++]);
+            }
+        }
+        assertEquals(acting.length, next);
+    }
+
     /** Every class in the jar that can be a listener or a check for packets that are sent is in the tables. */
     @Test
     void complete() throws Exception {
@@ -358,11 +518,11 @@ class PassPartTest {
             names.add(((Enum<?>) type).name());
         }
         for (final Map<String, Set<String>> table : Listeners.tables()) {
-            table.values().forEach(acts -> acts.forEach(type -> assertTrue(names.contains(type.replace("*", "")), type)));
+            table.values().forEach(acts -> acts.forEach(type -> assertTrue(names.contains(type.replace("*", "").replace("+", "")), type)));
         }
     }
 
-    private static boolean is(final Map<String, ClassReader> all, final String name, final String what) {
+    static boolean is(final Map<String, ClassReader> all, final String name, final String what) {
         final ClassReader reader = name == null ? null : all.get(name);
         if (name != null && name.equals(what)) {
             return true;
@@ -391,7 +551,7 @@ class PassPartTest {
                 }
                 for (final Object type : types) {
                     final String name = ((Enum<?>) type).name();
-                    if (entry.getValue().contains(name)) {
+                    if (entry.getValue().contains(name) || entry.getValue().contains(name + '+')) {
                         continue;
                     }
                     final boolean reads = entry.getValue().contains(name + '*');
@@ -443,6 +603,7 @@ class PassPartTest {
         available.setAccessible(true);
         available.set(null, constant(HANDLERS + "util.viaversion.ViaState", "ENABLED"));
         final PacketWatcher first = (PacketWatcher) late, second = (PacketWatcher) early;
+        final int given = PassPart.DIRECT.on() ? PacketWatcher.DOES : PacketWatcher.ACTS;
         assertEquals(PacketWatcher.IGNORES, first.weft$look(numberOf("ENTITY_HEAD_LOOK")));
         assertEquals(PacketWatcher.IGNORES, second.weft$look(numberOf("ENTITY_HEAD_LOOK")));
         assertEquals(PacketWatcher.IGNORES, first.weft$look(numberOf("PARTICLE")));
@@ -450,12 +611,12 @@ class PassPartTest {
         assertEquals(PacketWatcher.IGNORES, second.weft$look(numberOf("ENTITY_VELOCITY")));
         assertEquals(PacketWatcher.ASKS, first.weft$look(numberOf("ENTITY_ANIMATION")));
         assertEquals(PacketWatcher.ASKS, second.weft$look(numberOf("ENTITY_ANIMATION")));
-        assertEquals(PacketWatcher.ACTS, first.weft$look(numberOf("ENTITY_METADATA")));
+        assertEquals(given, first.weft$look(numberOf("ENTITY_METADATA")));
         assertEquals(PacketWatcher.ASKS, second.weft$look(numberOf("ENTITY_METADATA")));
-        assertEquals(PacketWatcher.ACTS, first.weft$look(numberOf("PING")));
+        assertEquals(given, first.weft$look(numberOf("PING")));
         assertEquals(PacketWatcher.IGNORES, second.weft$look(numberOf("PING")));
         assertEquals(PacketWatcher.IGNORES, first.weft$look(numberOf("BUNDLE")));
-        assertEquals(PacketWatcher.ACTS, second.weft$look(numberOf("BUNDLE")));
+        assertEquals(given, second.weft$look(numberOf("BUNDLE")));
         assertEquals(PacketWatcher.ACTS, first.weft$look(200)); // no such packet
         assertEquals(PacketWatcher.ACTS, first.weft$look(1000));
         assertTrue(first.weft$isHis(HIS));
@@ -465,7 +626,7 @@ class PassPartTest {
         put(vehicles, "serverPlayerVehicle", null);
         assertFalse(first.weft$isHis(VEHICLE));
         available.set(null, constant(HANDLERS + "util.viaversion.ViaState", "DISABLED"));
-        assertEquals(PacketWatcher.ACTS, first.weft$look(numberOf("BUNDLE")));
+        assertEquals(given, first.weft$look(numberOf("BUNDLE")));
         assertEquals(PacketWatcher.ASKS, first.weft$look(numberOf("ENTITY_ANIMATION")));
         available.set(null, constant(HANDLERS + "util.viaversion.ViaState", "ENABLED"));
 

@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/PacketEncoder.java
 +++ b/net/minecraft/network/PacketEncoder.java
-@@ -51,6 +_,109 @@
+@@ -51,6 +_,110 @@
          }
      }
  
@@ -61,9 +61,10 @@
 +        ByteBuf handedOn = null;
 +        try {
 +            this.encode(context, packet, buffer);
-+            if (pass.takes(buffer)) {
++            final int answer = pass.takes(buffer, promise);
++            if (weft.net.Pass.isPast(answer)) {
 +                collector.write(pass.prepender(), buffer, pass.compressor(), pass.compressorContext(), promise);
-+            } else {
++            } else if (!weft.net.Pass.isGone(answer)) {
 +                handedOn = context.alloc().ioBuffer(Math.max(buffer.readableBytes(), 256)).writeBytes(buffer);
 +            }
 +        } catch (io.netty.handler.codec.EncoderException exception) {

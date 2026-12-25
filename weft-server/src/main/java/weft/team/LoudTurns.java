@@ -31,6 +31,8 @@ final class LoudTurns {
     static final Switch SWITCH = Switch.of("team.loud", false);
     /** Listeners of the main thread stop the others only when they ask for more than the turn may touch by the plan. */
     private static final Switch BOX = Switch.of("lane.box", true);
+    /** The two rules below for a pass without loud turns as well: who picks something up while a plugin hears it does not make everybody rest. */
+    private static final Switch QUIET_PASS = Switch.of("lane.box.always", true);
     /** The same for listeners that it runs for a quiet turn of another thread. */
     private static final Switch CALLS = Switch.of("lane.box.calls", true);
     /** Off: every projectile is loud whose hits a plugin hears, whether anything is in its way or not. */
@@ -65,7 +67,7 @@ final class LoudTurns {
     /** Server thread, before a pass or a plan that is made ahead for one. */
     void prepare(final int size, final int capacity, final double part) {
         this.on = SWITCH.on();
-        this.box = this.on && BOX.on();
+        this.box = (this.on || QUIET_PASS.on()) && BOX.on();
         this.boxCalls = this.box && CALLS.on();
         this.hits = this.on && (has(ProjectileHitEvent.getHandlerList()) || has(PotionSplashEvent.getHandlerList()) || has(LingeringPotionSplashEvent.getHandlerList()) || has(EntityDamageEvent.getHandlerList()));
         if (this.how.length < capacity) {

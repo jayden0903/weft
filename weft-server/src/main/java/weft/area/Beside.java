@@ -101,6 +101,11 @@ public abstract class Beside extends Work {
         return this.closed;
     }
 
+    /** Any thread: whether there is a piece that nobody has taken. */
+    final boolean hasPieces() {
+        return this.next.get() < this.size && this.failure == null;
+    }
+
     /** Everything that is there has been begun when this returns. More can come. */
     protected final void takePart() {
         if (!this.busy) {
@@ -247,7 +252,11 @@ public abstract class Beside extends Work {
         long waits = 0L;
         for (;;) {
             if (Crew.isAsideFor(slot)) {
-                Crew.runAside();
+                if (!weft.world.LoaderPass.isOn()) {
+                    Crew.runAside();
+                } else if (later == null || later.isEmpty()) {
+                    return; // that takes longer than all of this, and the server thread waits until nobody is in here
+                }
             }
             final boolean last = this.closed; // before the size: then nothing comes after it
             final int index = this.next.get();
@@ -271,6 +280,8 @@ public abstract class Beside extends Work {
                 this.run(later.removeFirst(), slot);
             } else if (last || leaves) {
                 return;
+            } else if (Crew.hasBeside(this)) {
+                return; // it comes back when there is something here again
             } else {
                 final long now = System.nanoTime();
                 if (waits == 0L) {

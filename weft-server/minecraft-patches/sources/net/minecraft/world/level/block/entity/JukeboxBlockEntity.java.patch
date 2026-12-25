@@ -1,16 +1,24 @@
 --- a/net/minecraft/world/level/block/entity/JukeboxBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/JukeboxBlockEntity.java
-@@ -98,6 +_,13 @@
+@@ -78,6 +_,7 @@
+ 
+     private void notifyItemChangedInJukebox(boolean hasRecord) {
+         if (this.level != null && this.level.getBlockState(this.getBlockPos()) == this.getBlockState()) {
++            weft.team.Team.reachesFar(); // Weft - block entities beside players
+             this.level.setBlock(this.getBlockPos(), this.getBlockState().setValue(JukeboxBlock.HAS_RECORD, Boolean.valueOf(hasRecord)), 2);
+             this.level.gameEvent(GameEvent.BLOCK_CHANGE, this.getBlockPos(), GameEvent.Context.of(this.getBlockState()));
+         }
+@@ -97,6 +_,13 @@
+             }
          }
      }
- 
++
 +    // Weft start - skip idle block entities
 +    @Override
 +    public boolean weft$isIdle(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.chunk.LevelChunk chunk) {
 +        return !this.jukeboxSongPlayer.isPlaying();
 +    }
 +    // Weft end - skip idle block entities
-+
+ 
      public static void tick(Level level, BlockPos pos, BlockState state, JukeboxBlockEntity jukebox) {
          jukebox.jukeboxSongPlayer.tick(level, state);
-     }

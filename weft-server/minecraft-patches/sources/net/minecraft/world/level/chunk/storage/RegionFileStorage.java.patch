@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
++++ b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+@@ -230,6 +_,7 @@
+         final int chunkX, final int chunkZ, final ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController.ReadData readData
+     ) throws IOException {
+         try {
++            if (weft.save.NbtInput.SWITCH.on()) return weft.save.NbtInput.read(readData.input()); // Weft - names of tags read once
+             return NbtIo.read(readData.input());
+         } finally {
+             readData.input().close();

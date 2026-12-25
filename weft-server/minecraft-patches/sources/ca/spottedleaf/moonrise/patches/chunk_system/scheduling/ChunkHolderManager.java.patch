@@ -74,7 +74,7 @@
                  ++autoSaved;
              }
  
-@@ -409,14 +_,14 @@
+@@ -409,19 +_,33 @@
      }
  
      public String getTicketDebugString(final long coordinate) {
@@ -91,6 +91,25 @@
              }
          }
      }
++
++    // Weft start - chunk loaders by several threads
++    /** For verify mode. */
++    public <T> boolean weft$hasTicket(final long coordinate, final TicketType<T> type, final int level, final T key) {
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, CoordinateUtils.getChunkX(coordinate), CoordinateUtils.getChunkZ(coordinate));
++        try {
++            final SortedArraySet<Ticket<?>> tickets = this.tickets.get(coordinate);
++            return tickets != null && tickets.contains(new Ticket<>(type, level, key));
++        } finally {
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock);
++        }
++    }
++    // Weft end - chunk loaders by several threads
+ 
+     public Long2ObjectOpenHashMap<SortedArraySet<Ticket<?>>> getTicketsCopy() {
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
+         final Long2ObjectOpenHashMap<SortedArraySet<Ticket<?>>> ret = new Long2ObjectOpenHashMap<>();
+         final Long2ObjectOpenHashMap<LongArrayList> sections = new Long2ObjectOpenHashMap<>();
+         final int sectionShift = this.taskScheduler.getChunkSystemLockShift();
 @@ -444,7 +_,7 @@
              final long sectionKey = entry.getLongKey();
              final LongArrayList coordinates = entry.getValue();
@@ -109,9 +128,11 @@
              }
          }
  
-@@ -469,7 +_,7 @@
+@@ -468,8 +_,9 @@
+ 
      // Paper start
      public Collection<org.bukkit.plugin.Plugin> getPluginChunkTickets(int x, int z) {
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
          com.google.common.collect.ImmutableList.Builder<org.bukkit.plugin.Plugin> ret;
 -        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(x, z);
 +        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, x, z); // Weft - lane
@@ -160,6 +181,15 @@
      private void removeExpireCount(final int chunkX, final int chunkZ) {
          final long chunkKey = CoordinateUtils.getChunkKey(chunkX, chunkZ);
  
+@@ -555,6 +_,8 @@
+     }
+ 
+     <T> boolean addTicketAtLevel(final TicketType<T> type, final long chunk, final int level, final T identifier, final boolean lock) {
++        if (lock) weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
++        if (weft.Weft.VERIFY && ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) weft.world.TicketTurn.verifyTicket(this); // Weft - chunk loaders by several threads
+         final long removeDelay = type.timeout <= 0 ? NO_TIMEOUT_MARKER : type.timeout;
+         if (level > MAX_TICKET_LEVEL) {
+             return false;
 @@ -565,7 +_,7 @@
          final Ticket<T> ticket = new Ticket<>(type, level, identifier);
          ((ChunkSystemTicket<T>)(Object)ticket).moonrise$setRemoveDelay(removeDelay);
@@ -186,6 +216,15 @@
              }
          }
      }
+@@ -616,6 +_,8 @@
+     }
+ 
+     <T> boolean removeTicketAtLevel(final TicketType<T> type, final long chunk, final int level, final T identifier, final boolean lock) {
++        if (lock) weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
++        if (weft.Weft.VERIFY && ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) weft.world.TicketTurn.verifyTicket(this); // Weft - chunk loaders by several threads
+         if (level > MAX_TICKET_LEVEL) {
+             return false;
+         }
 @@ -624,7 +_,7 @@
          final int chunkZ = CoordinateUtils.getChunkZ(chunk);
          final Ticket<T> probe = new Ticket<>(type, level, identifier);
@@ -212,11 +251,12 @@
              }
          }
      }
-@@ -666,19 +_,19 @@
+@@ -666,19 +_,21 @@
      // atomic with respect to all add/remove/addandremove ticket calls for the given chunk
      public <T, V> void addAndRemoveTickets(final long chunk, final TicketType<T> addType, final int addLevel, final T addIdentifier,
                                             final TicketType<V> removeType, final int removeLevel, final V removeIdentifier) {
 -        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk));
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
 +        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk)); // Weft - lane
          try {
              this.addTicketAtLevel(addType, chunk, addLevel, addIdentifier, false);
@@ -231,6 +271,7 @@
      public <T, V> boolean addIfRemovedTicket(final long chunk, final TicketType<T> addType, final int addLevel, final T addIdentifier,
                                               final TicketType<V> removeType, final int removeLevel, final V removeIdentifier) {
 -        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk));
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
 +        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk)); // Weft - lane
          try {
              if (this.removeTicketAtLevel(removeType, chunk, removeLevel, removeIdentifier, false)) {
@@ -244,6 +285,14 @@
          }
      }
  
+@@ -694,6 +_,7 @@
+         if (ticketLevel > MAX_TICKET_LEVEL) {
+             return;
+         }
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
+ 
+         final Long2ObjectOpenHashMap<LongArrayList> sections = new Long2ObjectOpenHashMap<>();
+         final int sectionShift = this.taskScheduler.getChunkSystemLockShift();
 @@ -716,7 +_,7 @@
              final long sectionKey = entry.getLongKey();
              final LongArrayList coordinates = entry.getValue();
@@ -253,7 +302,7 @@
                  CoordinateUtils.getChunkX(sectionKey) << sectionShift,
                  CoordinateUtils.getChunkZ(sectionKey) << sectionShift
              );
-@@ -726,13 +_,21 @@
+@@ -726,13 +_,41 @@
                      this.removeTicketAtLevel(ticketType, coord, ticketLevel, ticketIdentifier, false);
                  }
              } finally {
@@ -262,11 +311,31 @@
              }
          }
      }
++
++    private final weft.world.ExpiryPace weft$expiryPace = new weft.world.ExpiryPace(); // Weft - many chunks at once
  
      public void tick() {
 +        // Weft start - areas
 +        this.weft$tick(true);
 +    }
++
++    // Weft start - chunk loaders by several threads
++    private volatile long weft$expiryNanos; // how long that takes, smoothed
++
++    /** {@link #weft$tick} before the areas, and the levels of the chunks after it, by another thread if that is worth it. Which chunks change their status is known when somebody asks. */
++    public void weft$tickBeside() {
++        if (!weft.world.TicketTurn.expire(this, this.weft$expiryNanos, this::weft$expire)) {
++            this.weft$expire();
++        }
++    }
++
++    private void weft$expire() {
++        final long start = System.nanoTime();
++        this.weft$tick(false);
++        this.weft$processTicketUpdates(false); // else the main thread does it a moment later
++        this.weft$expiryNanos += (System.nanoTime() - start - this.weft$expiryNanos) / 8L;
++    }
++    // Weft end - chunk loaders by several threads
 +
 +    /** @param now false if the chunks that lost a ticket get their status later, see {@link weft.area.ChunkWork} */
 +    public void weft$tick(final boolean now) {
@@ -276,7 +345,17 @@
  
          final int sectionShift = ((ChunkSystemServerLevel)this.world).moonrise$getRegionChunkShift();
  
-@@ -754,7 +_,7 @@
+@@ -746,15 +_,16 @@
+             return removeDelay <= 0L;
+         };
+ 
+-        for (final PrimitiveIterator.OfLong iterator = this.sectionToChunkToExpireCount.keyIterator(); iterator.hasNext();) {
++        for (final PrimitiveIterator.OfLong iterator = this.weft$expiryPace.regions(this.sectionToChunkToExpireCount.keyIterator()); iterator.hasNext();) { // Weft - many chunks at once
+             final long sectionKey = iterator.nextLong();
++            if (this.weft$expiryPace.postpones(sectionKey)) continue; // Weft - many chunks at once
+ 
+             if (!this.sectionToChunkToExpireCount.containsKey(sectionKey)) {
+                 // removed concurrently
                  continue;
              }
  
@@ -285,7 +364,7 @@
                  CoordinateUtils.getChunkX(sectionKey) << sectionShift,
                  CoordinateUtils.getChunkZ(sectionKey) << sectionShift
              );
-@@ -765,18 +_,44 @@
+@@ -765,18 +_,45 @@
                      // lost to some race
                      continue;
                  }
@@ -297,8 +376,8 @@
 +                // Weft end - ticket clock
  
 +                // Weft start - ticket clock
-+                if (weft.world.TicketClock.isShort(chunkToExpireCount, weftExpireNow)) {
-+                    weft.world.TicketClock.forEachDue(chunkToExpireCount, (final long chunkKey, final java.util.List<Ticket<?>> weftDue) -> {
++                if (weft.world.TicketClock.isShort(chunkToExpireCount, weftExpireNow, this.weft$expiryPace)) {
++                    weft.world.TicketClock.forEachDue(chunkToExpireCount, sectionKey, this.weft$expiryPace, (final long chunkKey, final java.util.List<Ticket<?>> weftDue) -> {
 +                        final SortedArraySet<Ticket<?>> tickets = this.tickets.get(chunkKey);
 +                        final int levelBefore = getTicketLevelAt(tickets);
 +                        final int gone = weft.world.TicketClock.expire(chunkToExpireCount, weftDue, tickets);
@@ -308,6 +387,7 @@
 +                        }
 +                        if (levelBefore != levelAfter) {
 +                            this.updateTicketLevel(chunkKey, levelAfter);
++                            this.weft$expiryPace.count(); // Weft - many chunks at once
 +                        }
 +                        return gone;
 +                    });
@@ -331,6 +411,14 @@
                      final int sizeAfter = tickets.size();
                      final int levelAfter = getTicketLevelAt(tickets);
  
+@@ -785,6 +_,7 @@
+                     }
+                     if (levelBefore != levelAfter) {
+                         this.updateTicketLevel(chunkKey, levelAfter);
++                        this.weft$expiryPace.count(); // Weft - many chunks at once
+                     }
+ 
+                     final int newExpireCount = expireCount - (sizeBefore - sizeAfter);
 @@ -804,11 +_,15 @@
                      this.sectionToChunkToExpireCount.remove(sectionKey);
                  }
@@ -348,11 +436,12 @@
      }
  
      public NewChunkHolder getChunkHolder(final int chunkX, final int chunkZ) {
-@@ -894,10 +_,10 @@
+@@ -894,10 +_,11 @@
          final Thread waiter = Thread.currentThread();
          final Long entityLoadId = ChunkTaskScheduler.getNextEntityLoadId();
          NewChunkHolder.GenericDataLoadTaskCallback loadTask = null;
 -        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(chunkX, chunkZ);
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads - not with the lock, whoever writes them needs it too
 +        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ); // Weft - lane
          try {
              this.addTicketAtLevel(ChunkTaskScheduler.ENTITY_LOAD, chunkX, chunkZ, MAX_TICKET_LEVEL, entityLoadId);
@@ -374,11 +463,26 @@
          }
  
          if (loadTask != null) {
-@@ -977,10 +_,10 @@
+@@ -933,11 +_,13 @@
+ 
+         if (!transientChunk) {
+             // Note: no need to busy wait on the chunk queue, entity load will complete off-main
++            final long weftSince = weft.worldgen.GiveWay.hurry(); // Weft - generation gives way to the tick
+             boolean interrupted = false;
+             while (!isCompleted.get()) {
+                 interrupted |= Thread.interrupted();
+                 LockSupport.park();
+             }
++            weft.worldgen.GiveWay.calm(weftSince); // Weft - generation gives way to the tick
+ 
+             if (interrupted) {
+                 Thread.currentThread().interrupt();
+@@ -977,10 +_,11 @@
          final Thread waiter = Thread.currentThread();
          final Long poiLoadId = ChunkTaskScheduler.getNextPoiLoadId();
          NewChunkHolder.GenericDataLoadTaskCallback loadTask = null;
 -        final ReentrantAreaLock.Node ticketLock = this.ticketLockArea.lock(chunkX, chunkZ);
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads - not with the lock, whoever writes them needs it too
 +        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ); // Weft - lane
          try {
              this.addTicketAtLevel(ChunkTaskScheduler.POI_LOAD, chunkX, chunkZ, MAX_TICKET_LEVEL, poiLoadId);
@@ -400,12 +504,135 @@
          }
  
          if (loadTask != null) {
-@@ -1031,15 +_,15 @@
+@@ -1007,11 +_,13 @@
+ 
+             // Note: no need to busy wait on the chunk queue, poi load will complete off-main
+ 
++            final long weftSince = weft.worldgen.GiveWay.hurry(); // Weft - generation gives way to the tick
+             boolean interrupted = false;
+             while (!isCompleted.get()) {
+                 interrupted |= Thread.interrupted();
+                 LockSupport.park();
+             }
++            weft.worldgen.GiveWay.calm(weftSince); // Weft - generation gives way to the tick
+ 
+             if (interrupted) {
+                 Thread.currentThread().interrupt();
+@@ -1027,19 +_,124 @@
+         return ret;
+     }
+ 
++    // Weft start - points of interest of many chunks at once
++    /** {@link #loadPoiChunk} for all of these. They are read beside each other. */
++    public void weft$loadPoiChunks(final List<net.minecraft.world.level.ChunkPos> positions) {
++        final PoiChunk[] loaded = new PoiChunk[positions.size()];
++        final Long[] ids = new Long[loaded.length];
++        final java.util.concurrent.atomic.AtomicInteger left = new java.util.concurrent.atomic.AtomicInteger(1);
++        final Thread waiter = Thread.currentThread();
++        final long since = weft.worldgen.GiveWay.hurry();
++        try {
++            for (int i = 0; i < loaded.length; ++i) {
++                final int index = i;
++                final int chunkX = positions.get(i).x;
++                final int chunkZ = positions.get(i).z;
++                TickThread.ensureTickThread(this.world, chunkX, chunkZ, "Cannot create poi chunk off-main");
++                ids[i] = ChunkTaskScheduler.getNextPoiLoadId();
++                NewChunkHolder.GenericDataLoadTaskCallback loadTask = null;
++                weft.world.TicketTurn.beforeTickets(this); // not with the lock, whoever writes them needs it too
++                final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ);
++                try {
++                    this.addTicketAtLevel(ChunkTaskScheduler.POI_LOAD, chunkX, chunkZ, MAX_TICKET_LEVEL, ids[i]);
++                    final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.taskScheduler.schedulingLockArea, chunkX, chunkZ);
++                    try {
++                        final NewChunkHolder current = this.getOrCreateChunkHolder(chunkX, chunkZ);
++                        if (null == (loaded[i] = current.getPoiChunk())) {
++                            left.incrementAndGet();
++                            loadTask = current.getOrLoadPoiData((final GenericDataLoadTask.TaskResult<PoiChunk, Throwable> result) -> {
++                                loaded[index] = result.left();
++                                if (left.decrementAndGet() == 0) {
++                                    LockSupport.unpark(waiter);
++                                }
++                            });
++                            final ChunkLoadTask.PoiDataLoadTask poiLoad = current.getPoiDataLoadTask();
++                            if (poiLoad != null) {
++                                poiLoad.raisePriority(Priority.BLOCKING);
++                            }
++                        }
++                    } finally {
++                        weft.lane.Locks.unlock(this.taskScheduler.schedulingLockArea, schedulingLock);
++                    }
++                } finally {
++                    weft.lane.Locks.unlock(this.ticketLockArea, ticketLock);
++                }
++                if (loadTask != null) {
++                    loadTask.schedule();
++                }
++            }
++            if (left.decrementAndGet() != 0) {
++                boolean interrupted = false;
++                while (left.get() != 0) {
++                    interrupted |= Thread.interrupted();
++                    LockSupport.park();
++                }
++                if (interrupted) {
++                    Thread.currentThread().interrupt();
++                }
++            }
++        } finally {
++            weft.worldgen.GiveWay.calm(since);
++        }
++        for (int i = 0; i < loaded.length; ++i) {
++            if (loaded[i] != null) {
++                loaded[i].load();
++            }
++            this.removeTicketAtLevel(ChunkTaskScheduler.POI_LOAD, positions.get(i).x, positions.get(i).z, MAX_TICKET_LEVEL, ids[i]);
++        }
++    }
++
++    /** Keeps what was read until whoever has asked for it comes again. */
++    private static final net.minecraft.server.level.TicketType<Long> weft$POI_AHEAD = net.minecraft.server.level.TicketType.create("weft:poi_ahead", Long::compareTo, 100);
++
++    /** Has the points of interest of a chunk read beside the tick. {@link #loadPoiChunk} does not wait once {@link #weft$hasPoiData} says yes. */
++    public void weft$readPoiAhead(final int chunkX, final int chunkZ) {
++        TickThread.ensureTickThread(this.world, chunkX, chunkZ, "Cannot create poi chunk off-main");
++        NewChunkHolder.GenericDataLoadTaskCallback loadTask = null;
++        weft.world.TicketTurn.beforeTickets(this); // not with the lock, whoever writes them needs it too
++        final ReentrantAreaLock.Node ticketLock = weft.lane.Locks.lock(this.ticketLockArea, chunkX, chunkZ);
++        try {
++            this.addTicketAtLevel(weft$POI_AHEAD, chunkX, chunkZ, MAX_TICKET_LEVEL, Long.valueOf(0L));
++            final ReentrantAreaLock.Node schedulingLock = weft.lane.Locks.lock(this.taskScheduler.schedulingLockArea, chunkX, chunkZ);
++            try {
++                final NewChunkHolder holder = this.getOrCreateChunkHolder(chunkX, chunkZ);
++                if (!holder.isPoiChunkLoaded()) {
++                    loadTask = holder.getOrLoadPoiData((final GenericDataLoadTask.TaskResult<PoiChunk, Throwable> result) -> {});
++                    final ChunkLoadTask.PoiDataLoadTask poiLoad = holder.getPoiDataLoadTask();
++                    if (poiLoad != null) {
++                        poiLoad.raisePriority(Priority.HIGHER);
++                    }
++                }
++            } finally {
++                weft.lane.Locks.unlock(this.taskScheduler.schedulingLockArea, schedulingLock);
++            }
++        } finally {
++            weft.lane.Locks.unlock(this.ticketLockArea, ticketLock);
++        }
++        if (loadTask != null) {
++            loadTask.schedule();
++        }
++    }
++
++    public boolean weft$hasPoiData(final int chunkX, final int chunkZ) {
++        return this.getPoiChunkIfLoaded(chunkX, chunkZ, false) != null;
++    }
++    // Weft end - points of interest of many chunks at once
++
+     void addChangedStatuses(final List<NewChunkHolder> changedFullStatus) {
          if (changedFullStatus.isEmpty()) {
              return;
          }
 -        if (!TickThread.isTickThread()) {
 -            this.taskScheduler.scheduleChunkTask(() -> {
++        if (weft.world.TicketTurn.keeps(changedFullStatus)) return; // Weft - chunk loaders by several threads
 +        if (!weft.area.Here.onServerThread()) { // Weft - areas - was isTickThread()
 +            this.taskScheduler.scheduleChunkTask(new weft.area.ChunkWork.Note(() -> { // Weft - areas
                  final ArrayDeque<NewChunkHolder> pendingFullLoadUpdate = ChunkHolderManager.this.pendingFullLoadUpdate;
@@ -520,7 +747,7 @@
      }
  
      public enum TicketOperationType {
-@@ -1300,11 +_,64 @@
+@@ -1300,11 +_,96 @@
      }
  
      public void performTicketUpdates(final Collection<TicketOperation<?, ?>> operations) {
@@ -534,7 +761,8 @@
 +    private static final weft.Switch weft$ONE_LOCK = weft.Switch.of("tickets.onelock", true);
 +
 +    /** The same operations in the same order. The lock is given back only where the next chunk belongs to another one. */
-+    private void weft$performTicketUpdates(final Collection<TicketOperation<?, ?>> operations) {
++    private void weft$performTicketUpdates(final Iterable<TicketOperation<?, ?>> operations) {
++        weft.world.TicketTurn.beforeTickets(this); // before the lock: the operations themselves are done with it
 +        final int shift = this.taskScheduler.getChunkSystemLockShift();
 +        ReentrantAreaLock.Node ticketLock = null;
 +        int lockedX = 0;
@@ -582,16 +810,48 @@
 +    }
 +    // Weft end - one lock for a player's tickets
 +
++    // Weft start - chunk loaders by several threads
++    /** The first ones of them, and takes them out. */
++    public void weft$performTicketUpdates(final ArrayDeque<TicketOperation<?, ?>> operations, final int count) {
++        if (weft$ONE_LOCK.on() && count > 1) {
++            this.weft$performTicketUpdates(() -> new java.util.Iterator<>() {
++                private int left = count;
++
++                @Override
++                public boolean hasNext() {
++                    return this.left != 0;
++                }
++
++                @Override
++                public TicketOperation<?, ?> next() {
++                    --this.left;
++                    return operations.pollFirst();
++                }
++            });
++            return;
++        }
++        for (int i = 0; i < count; ++i) {
++            this.processTicketOp(operations.pollFirst());
++        }
++    }
++
++    /** Main thread: these chunks have to change their status, as if it had found that out itself. */
++    public void weft$addChanged(final List<NewChunkHolder> changedFullStatus) {
++        this.pendingFullLoadUpdate.addAll(changedFullStatus);
++    }
++    // Weft end - chunk loaders by several threads
++
      private final ThreadLocal<Boolean> BLOCK_TICKET_UPDATES = ThreadLocal.withInitial(() -> {
          return Boolean.FALSE;
      });
-@@ -1319,10 +_,42 @@
+@@ -1319,10 +_,43 @@
          BLOCK_TICKET_UPDATES.set(before);
      }
  
 +    // Weft start - mid-tick precheck
 +    /** Main thread only. False proves that {@link #processTicketUpdates()} would do nothing and return false. */
 +    public boolean weft$hasTicketUpdates() {
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
 +        return this.ticketLevelPropagator.hasPendingUpdates() || !this.pendingFullLoadUpdate.isEmpty();
 +    }
 +    // Weft end - mid-tick precheck
@@ -628,6 +888,14 @@
      private static final ThreadLocal<List<ChunkProgressionTask>> CURRENT_TICKET_UPDATE_SCHEDULING = new ThreadLocal<>();
  
      static List<ChunkProgressionTask> getCurrentTicketUpdateScheduling() {
+@@ -1330,6 +_,7 @@
+     }
+ 
+     private boolean processTicketUpdates(final boolean processFullUpdates, List<ChunkProgressionTask> scheduledTasks) {
++        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
+         if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot update ticket level while unloading chunks or updating entity manager");
+         }
 @@ -1339,7 +_,7 @@
  
          List<NewChunkHolder> changedFullStatus = null;

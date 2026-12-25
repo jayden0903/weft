@@ -32,7 +32,7 @@
          net.minecraft.commands.Commands commands = this.getHandle().getServer().getCommands();
          com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher = commands.getDispatcher();
          com.mojang.brigadier.ParseResults<CommandSourceStack> results = dispatcher.parse(commandLine, sourceStack);
-@@ -1050,6 +_,7 @@
+@@ -1050,11 +_,13 @@
  
      @Override
      public void reload() {
@@ -40,6 +40,12 @@
          // Paper start - lifecycle events
          if (io.papermc.paper.plugin.lifecycle.event.LifecycleEventRunner.INSTANCE.blocksPluginReloading()) {
              throw new IllegalStateException(org.bukkit.command.defaults.ReloadCommand.RELOADING_DISABLED_MESSAGE);
+         }
+         // Paper end - lifecycle events
++        weft.net.LeaveQueue.finish(this.console.getConnection().getConnections()); // Weft - many leaves at once
+         org.spigotmc.WatchdogThread.hasStarted = false; // Paper - Disable watchdog early timeout on reload
+         this.reloadCount++;
+         this.configuration = YamlConfiguration.loadConfiguration(this.getConfigFile());
 @@ -1189,17 +_,20 @@
  
      @Override

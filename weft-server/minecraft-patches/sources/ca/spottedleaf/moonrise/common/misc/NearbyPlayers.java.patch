@@ -8,7 +8,7 @@
  import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
  import net.minecraft.core.BlockPos;
  import net.minecraft.server.level.ServerLevel;
-@@ -59,48 +_,120 @@
+@@ -59,48 +_,124 @@
      public static final int GENERAL_REALLY_SMALL_AREA_VIEW_DISTANCE_BLOCKS = (GENERAL_REALLY_SMALL_VIEW_DISTANCE << 4);
  
      private final ServerLevel world;
@@ -109,16 +109,19 @@
  
          // update view distances
          this.tickPlayer(player);
++        newTrackers[NearbyMapType.SPAWN_RANGE.ordinal()].weft$count = newTrackers[NearbyMapType.TICK_VIEW_DISTANCE.ordinal()]; player.weft$nearby = newTrackers[NearbyMapType.SPAWN_RANGE.ordinal()]; // Weft - tick table
 +        } // Weft - state
      }
  
      public void removePlayer(final ServerPlayer player) {
++        weft.world.LoopAhead.beforeLeaving(); // Weft - tick table
 +        synchronized (this.weft$lock()) { // Weft - state
          final TrackedPlayer[] players = this.players.remove(player);
          if (players == null) {
              return; // May be called during teleportation before the player is actually placed
          }
  
++        if (player.weft$nearby == players[NearbyMapType.SPAWN_RANGE.ordinal()]) player.weft$nearby = null; // Weft - tick table
 +        if (this.world.weft$tickTable != null) players[NearbyMapType.SPAWN_RANGE.ordinal()].weft$around.leave(); // Weft - tick table
          for (final TrackedPlayer tracker : players) {
              tracker.remove();
@@ -128,6 +131,7 @@
      }
  
      public void clear() {
++        weft.world.LoopAhead.beforeLeaving(); // Weft - tick table
 +        synchronized (this.weft$lock()) { // Weft - state
          if (this.players.isEmpty()) {
              return;
@@ -149,7 +153,7 @@
  
          final ChunkPos chunk = player.chunkPosition();
  
-@@ -124,33 +_,78 @@
+@@ -124,33 +_,127 @@
          players[NearbyMapType.TICK_VIEW_DISTANCE.ordinal()].update(chunk.x, chunk.z, PlatformHooks.get().getTickViewDistance(player));
          players[NearbyMapType.VIEW_DISTANCE.ordinal()].update(chunk.x, chunk.z, PlatformHooks.get().getViewDistance(player));
          players[NearbyMapType.SPAWN_RANGE.ordinal()].update(chunk.x, chunk.z, ChunkTickConstants.PLAYER_SPAWN_TRACK_RANGE); // Moonrise - chunk tick iteration
@@ -157,6 +161,50 @@
 +        } // Weft - state
 +    }
 +
++    // Weft start - players pushed over the border of a chunk
++    // In his tick a player moves by what has pushed him, and at its end he is put back to where his client says he is. The last one of a heap is pushed by all others, and if that takes him over the
++    // border of a chunk, everything here was written twice in every tick. Nobody asks for it in between: spawning and the tracker have their time before the players. What differs afterwards is that he is
++    // not the last one in some lists far away, and only listeners that hear who is shown an entity can see their order.
++    private static final weft.Switch WEFT_PUT_BACK = weft.Switch.of("player.putback", true);
++
++    /** Before the part of his tick at whose end he is put back. @return him if {@link #weft$isBack} has to follow, or null */
++    public static ServerPlayer weft$goes(final ServerPlayer player) {
++        if (player.weft$comesBack || !WEFT_PUT_BACK.on() || io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length != 0 && !weft.team.PlayerTurns.isRunning()) {
++            return null;
++        }
++        player.weft$wasAway = false;
++        player.weft$comesBack = true;
++        return player;
++    }
++
++    public static void weft$isBack(final ServerPlayer player) {
++        player.weft$comesBack = false;
++        if (player.weft$wasAway) {
++            player.weft$wasAway = false;
++            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)player.serverLevel()).moonrise$getNearbyPlayers().weft$follow(player);
++        }
++    }
++
++    /** Somebody can have teleported him meanwhile, also to here or away. */
++    private void weft$follow(final ServerPlayer player) {
++        synchronized (this.weft$lock()) {
++            final TrackedPlayer[] trackers = this.players.get(player);
++            if (trackers == null) {
++                return;
++            }
++            final TrackedPlayer known = trackers[NearbyMapType.VIEW_DISTANCE.ordinal()];
++            final ChunkPos chunk = player.chunkPosition();
++            if (known.getLastChunkX() != chunk.x || known.getLastChunkZ() != chunk.z) {
++                this.tickPlayer(player);
++            } else if (weft.Weft.VERIFY) {
++                for (int i = 0; i < TOTAL_MAP_TYPES; ++i) {
++                    final TrackedPlayer map = trackers[i];
++                    weft.Verify.check("player.putback", this.weft$unused[i] || map.getLastChunkX() == chunk.x && map.getLastChunkZ() == chunk.z, () -> player + " is in " + chunk + ", and not in the lists around it");
++                }
++            }
++        }
++    }
++    // Weft end - players pushed over the border of a chunk
 +    // Weft start - player grid
 +    /** Visits every player with the squares of chunks in whose SPAWN_RANGE and TICK_VIEW_DISTANCE lists he is. */
 +    public void weft$forEachPlayer(final weft.spawn.PlayerSquares visitor) {
@@ -182,6 +230,11 @@
 +
 +    /** The same for one player, by the thread that runs his area. */
 +    public void weft$visitAround(final ServerPlayer player, final weft.world.TickTable.AroundVisitor visitor) {
++        if (player.weft$nearby instanceof final TrackedPlayer near && near.weft$isOf(this)) { // nobody else writes them
++            final TrackedPlayer count = near.weft$count;
++            visitor.accept(player, near.weft$around, near.getLastChunkX(), near.getLastChunkZ(), near.getLastDistance(), count.getLastChunkX(), count.getLastChunkZ(), count.getLastDistance());
++            return;
++        }
 +        final TrackedPlayer[] trackers;
 +        synchronized (this.weft$lock()) {
 +            trackers = this.players.get(player);
@@ -258,7 +311,7 @@
  
          public TrackedChunk(final long chunkKey, final NearbyPlayers nearbyPlayers) {
              this.chunkKey = chunkKey;
-@@ -178,55 +_,83 @@
+@@ -178,55 +_,86 @@
          }
  
          public ReferenceList<ServerPlayer> getPlayers(final NearbyMapType type) {
@@ -345,6 +398,9 @@
  
          private final NearbyMapType type;
 +        final weft.world.TickTable.Around weft$around; // Weft - tick table - null except for SPAWN_RANGE
++        TrackedPlayer weft$count; // Weft - tick table - the one for TICK_VIEW_DISTANCE
++
++        boolean weft$isOf(final NearbyPlayers players) { return NearbyPlayers.this == players; } // Weft - tick table
  
          public TrackedPlayer(final ServerPlayer player, final NearbyMapType type) {
              super(player);

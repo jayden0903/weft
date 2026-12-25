@@ -8,11 +8,12 @@
      // CraftBukkit start - data containers
      private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
      public org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer;
-@@ -76,6 +_,7 @@
+@@ -76,6 +_,8 @@
      }
  
      protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 +        this.weft$wake(); // Weft - sleeping block entities
++        if (this.level instanceof final net.minecraft.server.level.ServerLevel serverLevel && weft.team.BlocksNear.canReachElse(this)) serverLevel.weft$areas.reachesElse(this.worldPosition); // Weft - block entities beside players
          // Paper start - read persistent data container
          this.persistentDataContainer.clear(); // Paper - clear instead of init
  

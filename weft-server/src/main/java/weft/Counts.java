@@ -20,7 +20,7 @@ public final class Counts {
     private static final boolean FAST = Boolean.getBoolean("weft.counts.fast");
     /** Per kind of core: instructions, cycles, time in user mode and in the kernel, that is {@link #READ}. Then the clock on the wall, the time that the thread has waited for the main thread (code of plugins), and how often. */
     private static final int FIELDS = 11;
-    private static final int READ = 8;
+    public static final int READ = 8;
     private static final Of[] ALL = new Of[ON ? Crew.THREADS + Crew.SPARES + 1 : 0];
 
     static {
@@ -70,6 +70,13 @@ public final class Counts {
             this.next[READ + 1] = here.waited;
             this.next[READ + 2] = here.calls;
         }
+    }
+
+    /** What the calling thread has counted so far, {@link #READ} numbers. */
+    public static void look(final long[] into) {
+        final Of own = own();
+        Counts.read(own.address);
+        own.now.get(0, into, 0, READ);
     }
 
     private static Of own() {

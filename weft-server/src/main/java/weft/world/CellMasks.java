@@ -61,6 +61,26 @@ public record CellMasks(long fluidCells, long solidQuarts) {
         final int size = storage.getSize();
         final long idMask = (1L << bits) - 1L;
         int index = 0;
+        if (bits == 4 && size == 4096 && kinds != null) {
+            // a word is a row of 16 blocks along x, and most rows are like the one before
+            long last = ~storage.getRaw()[0];
+            int row = 0; // for each of the four cells of the row: bit i for a fluid, bit 4 + i for one that is not solid
+            for (long word : storage.getRaw()) {
+                if (word != last) {
+                    last = word;
+                    row = 0;
+                    for (int x = 0; x < 16; ++x, word >>>= 4) {
+                        final int kind = kinds[(int)word & 15];
+                        row |= ((kind & FLUID) | (kind & NOT_CONDUCTOR) << 3) << (x >> 2);
+                    }
+                }
+                final int cells = ((index >> 6) & 3) << 2 | ((index >> 10) & 3) << 4;
+                fluid |= (row & 15L) << cells;
+                notSolid |= (row >> 4 & 15L) << cells;
+                index += 16;
+            }
+            return new CellMasks(fluid, ~notSolid);
+        }
         // reads the words of SimpleBitStorage in order, which is almost twice as fast as storage.get(index)
         for (long word : storage.getRaw()) {
             for (int left = 64 / bits; left > 0 && index < size; --left, ++index, word >>>= bits) {

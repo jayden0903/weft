@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.Items;
 import weft.entity.PlayerIndex;
 import weft.Weft;
 import weft.Switch;
@@ -37,6 +38,11 @@ public final class PlayerTurns {
     private static int dumped;
 
     private static final Switch REST = Switch.of("team.playersRest", true);
+    /**
+     * The block entities of a crowded area run on the server thread beside the second halves of players who are nowhere near one. With 400 players in a town it saves 0.05 to 0.1 ms of 2.6 on 6 and on 8
+     * threads.
+     */
+    private static final Switch BESIDE_BLOCKS = Switch.of("crowd.blocks", true);
     /** For how many connections nothing is left to do in this tick. Main thread. */
     private static int rested;
 
@@ -100,7 +106,7 @@ public final class PlayerTurns {
             Areas.begin(false);
             here.enter(level.weft$areas.all().get(0));
             try {
-                Team.run(here, here.area, new Players(players.toArray(ServerPlayer[]::new), LoudTurns.SWITCH.on() ? PlayerCalls.calling(players) : null), threadsFor(players.size()));
+                Team.run(here, here.area, new Players(players.toArray(ServerPlayer[]::new), LoudTurns.SWITCH.on() ? PlayerCalls.calling(players) : null, null, null), threadsFor(players.size()));
             } finally {
                 here.leave();
                 Areas.end();
@@ -115,15 +121,40 @@ public final class PlayerTurns {
         return done == connections && connections != 0;
     }
 
+    /** The same, only together with it, for what the turns of the entities have sent: the server thread takes it to the players before the block entities, instead of at the end of that pass. */
+    private static final Switch BESIDE_SENDS = Switch.of("crowd.entitysends", true);
+
+    /** At the end of the turns of the entities, see {@link weft.net.TapeStrips#keep}. */
+    static boolean canSendBesideHalves(final Area area) {
+        return BESIDE_SENDS.on() && canGoBesideBlocks(area, false); // asked again before they go
+    }
+
+    /**
+     * Whether the second halves of a crowded area can begin while its block entities run. Main thread, before both.
+     *
+     * <p>Two waits become one, and the plan of the second halves is made meanwhile. The result is that of one after the other: whoever is near a block entity, looks into one or does something that is not
+     * only his own waits until they are over ({@link Players#isHeld}), and so does everybody who wants the write right or calls a plugin.</p>
+     */
+    public static boolean canGoBesideBlocks(final Area area) {
+        return canGoBesideBlocks(area, true);
+    }
+
+    private static boolean canGoBesideBlocks(final Area area, final boolean looksAgain) {
+        return BESIDE_BLOCKS.on() && area.ownsLists() && Team.canHaveWorkBefore() && SWITCH.on() && area.connections.size() >= LEAST && !area.comparesEach() && threadsFor(area.connections.size()) > 1
+            && !area.tickers().isEmpty() && area.blocksNear(looksAgain).areAllNear(area.level.getGameTime());
+    }
+
     /**
      * The same for the players of a crowded area. Main thread, which runs it.
      *
-     * @return whether they have had their turns. {@link #over} wants to know it afterwards
+     * @param blocks what the main thread does first while the others begin, or null, see {@link #canGoBesideBlocks}
+     * @return whether they have had their turns. {@link #over} wants to know it afterwards. If not, nobody has done the other thing either
      */
-    public static boolean run(final Here here, final Area area) {
+    public static boolean run(final Here here, final Area area, @Nullable final Runnable blocks) {
         if (!Team.isWorthwhile() || !SWITCH.on() || area.connections.size() < LEAST && !Team.ALONE || area.comparesEach() && !area.playersWorth.wantsTeam()) {
             return false;
         }
+        final long x15p = weft.Timings.start();
         final List<ServerPlayer> players = new ArrayList<>(area.connections.size());
         for (final Connection connection : area.connections) {
             if (connection.isConnected() && connection.getPacketListener() instanceof final ServerGamePacketListenerImpl listener && !PluginTurns.isOfPlugin(connection, listener)) {
@@ -131,10 +162,11 @@ public final class PlayerTurns {
             }
         }
         if (LoudTurns.SWITCH.on()) {
-            return players.size() >= LEAST && Team.run(here, area, new Players(players.toArray(ServerPlayer[]::new), PlayerCalls.calling(players)), threadsFor(players.size()));
+            return players.size() >= LEAST && Team.run(here, area, new Players(players.toArray(ServerPlayer[]::new), PlayerCalls.calling(players), null, null), threadsFor(players.size()));
         }
         final ServerPlayer[] team = PlayerCalls.without(players);
-        return team.length >= LEAST && Team.run(here, area, new Players(team, null), threadsFor(team.length));
+        weft.Timings.end(weft.Timings.Phase.X_PLAYERS_LIST, x15p);
+        return team.length >= LEAST && Team.run(here, area, new Players(team, null, blocks, blocks == null ? null : area.blocksNear(false)), threadsFor(team.length));
     }
 
     /** The loop over the connections of a crowded area is over: where plugins hear many turns, it is compared how long it takes with a team and without. */
@@ -168,7 +200,12 @@ public final class PlayerTurns {
      */
     @Nullable
     public static ServerPlayer inTurn() {
-        return Team.isRunningPlayers() && Here.now().turn.member.entity instanceof final ServerPlayer player ? player : null;
+        return Team.isRunningPlayers() && Here.now().turn.entity instanceof final ServerPlayer player ? player : null;
+    }
+
+    /** Goes after what a turn takes now, but not after a single one that had to wait. */
+    static int cost(final int before, final int now) {
+        return before == 0 ? now : now > before ? Math.min(now, before + (before >> 1) + 2000) : Math.max(now, before - (before >> 2) - 500);
     }
 
     private static final class Players extends Round {
@@ -185,9 +222,16 @@ public final class PlayerTurns {
         @Nullable
         private final boolean[] loud;
 
-        private Players(final ServerPlayer[] players, @Nullable final boolean[] loud) {
+        @Nullable
+        private final Runnable before;
+        @Nullable
+        private final BlocksNear near;
+
+        private Players(final ServerPlayer[] players, @Nullable final boolean[] loud, @Nullable final Runnable before, @Nullable final BlocksNear near) {
             this.players = players;
             this.loud = loud;
+            this.before = before;
+            this.near = near;
             this.rested = new boolean[players.length];
             this.times = DUMP.length == 3 && MinecraftServer.currentTick % Integer.parseInt(DUMP[2]) == 0 && dumped < Integer.parseInt(DUMP[1]) ? new long[players.length * 3] : null;
         }
@@ -237,6 +281,23 @@ public final class PlayerTurns {
             return true;
         }
 
+        @Nullable
+        @Override
+        Runnable before() {
+            return this.before;
+        }
+
+        /**
+         * Whoever is where a block entity can do something, has a menu open, goes through a portal, draws a map of the land, or has written something that is not his own in the last tick, which most who
+         * do that do again. This is for the order of what plugins and players see. If somebody is missed here he waits in the middle of his turn, for the write right or for the server thread.
+         */
+        @Override
+        boolean isHeld(final int place, final double[] boxes) {
+            final ServerPlayer player = this.players[place];
+            return player.containerMenu != player.inventoryMenu || player.weft$hadRight == MinecraftServer.currentTick - 1 || player.portalProcess != null
+                || player.getMainHandItem().is(Items.FILLED_MAP) || player.getOffhandItem().is(Items.FILLED_MAP) || this.near.meets(boxes, place);
+        }
+
         @Override
         boolean isLoud(final int place) {
             return this.loud != null && this.loud[place];
@@ -257,7 +318,8 @@ public final class PlayerTurns {
             if (Weft.VERIFY) {
                 player.weft$stands = player.position();
             }
-            final long start = this.times == null ? 0L : System.nanoTime();
+            final boolean isTimed = PlayerPlan.COST.on() && (MinecraftServer.currentTick + player.getId() & 3) == 0;
+            final long start = this.times == null && !isTimed ? 0L : System.nanoTime();
             try {
                 player.connection.tick();
                 if (REST.on() && player.connection.player == player) {
@@ -265,6 +327,12 @@ public final class PlayerTurns {
                 }
             } catch (final Throwable thrown) {
                 player.weft$secondHalfFailure = thrown; // the loop over the connections kicks for that
+            }
+            if (isTimed) {
+                player.weft$turnCost = cost(player.weft$turnCost, (int)Math.min(System.nanoTime() - start, 1_000_000L));
+            }
+            if (Here.now().turn.member.hasRight) {
+                player.weft$hadRight = MinecraftServer.currentTick;
             }
             final PlayerIndex.Slot slot = player.weft$playerSlot;
             if (slot != null) {

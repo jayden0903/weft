@@ -389,10 +389,19 @@
          } else {
              Optional<LongStream> optional = packedData.storage();
              if (optional.isEmpty()) {
-@@ -340,6 +_,37 @@
+@@ -340,6 +_,46 @@
          return DataResult.success(new PalettedContainer<>(registry, strategy, configuration, bitStorage, list, defaultValue, presetValues)); // Paper - Anti-Xray - Add preset values
      }
  
++    // Weft start - sections loaded without codecs
++    /** What the codec does with the values of a palette and the words of its storage. Null if the two do not belong together. */
++    public static <T> @org.jetbrains.annotations.Nullable PalettedContainer<T> weft$unpack(
++        final IdMap<T> registry, final PalettedContainer.Strategy strategy, final List<T> entries, final long @org.jetbrains.annotations.Nullable [] words, final T defaultValue, final T @org.jetbrains.annotations.Nullable [] presetValues
++    ) {
++        return unpack(registry, strategy, new PalettedContainerRO.PackedData<>(entries, words == null ? Optional.empty() : Optional.of(LongStream.of(words))), defaultValue, presetValues).result().orElse(null);
++    }
++    // Weft end - sections loaded without codecs
++
 +    // Weft start - sections saved without codecs
 +    /** What {@link #pack} finds out. The list of values stays empty if this has to be asked for instead; without a storage there is only one value. */
 +    public final synchronized long @org.jetbrains.annotations.Nullable [] weft$pack(final List<T> entries, final PalettedContainer.Strategy strategy) {

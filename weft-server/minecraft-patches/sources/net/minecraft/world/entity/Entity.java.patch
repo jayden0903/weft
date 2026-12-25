@@ -220,8 +220,8 @@
  
      // Paper start - detailed watchdog information
      public final Object posLock = new Object(); // Paper - log detailed entity tick information
-+    /** The member of a team that may write it until its turn is over, or null. */
-+    @Nullable public volatile Object weft$holder; // Weft - team - behind Paper's: plugins look for the first field of a type
++    /** The number of the member of a team that may write it until its turn is over, or 0. */
++    public volatile int weft$holder; // Weft - team - behind Paper's: plugins look for the first field of a type
 +    // Weft start - team
 +    /** Set as long as they know everything about this entity that the plan of a team asks for, see {@code Cards}. */
 +    @Nullable public weft.team.Cards weft$cards;
@@ -1026,7 +1026,7 @@
 +        if (weftId != 0) return weftId; // Weft - team
 +        // Weft start - areas - an area has some of its own, so that they do not depend on what others do meanwhile
 +        final weft.area.Here here = weft.area.Areas.isRunning() ? weft.area.Here.orNull() : null;
-+        if (here != null && here.area != null && here.area.ownsLists() && here.area.team == null) return here.area.nextEntityId();
++        if (here != null && here.area != null && here.area.ownsLists() && (here.area.team == null || weft.team.Team.isBeforeTurns())) return here.area.nextEntityId();
 +        // Weft end - areas
          return ENTITY_COUNTER.incrementAndGet();
      }

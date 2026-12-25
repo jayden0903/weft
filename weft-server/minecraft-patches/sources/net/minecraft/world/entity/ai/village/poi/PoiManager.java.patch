@@ -48,16 +48,21 @@
                  return manager.loadPoiChunk(chunkX, chunkZ).getSectionForVanilla(chunkY);
              }
          }
-@@ -169,6 +_,8 @@
+@@ -169,6 +_,9 @@
      }
      // Paper end - rewrite chunk system
  
++    public final weft.ai.PoiLoads weft$loads; // Weft - points of interest of many chunks at once
 +    @javax.annotation.Nullable public final weft.ai.PoiAbsence weft$absence = weft.ai.AiSwitches.POI_ABSENCE.enabled() ? new weft.ai.PoiAbsence(this) : null; // Weft - free points of interest - null if the switch is off
 +
      public PoiManager(
          RegionStorageInfo info,
          Path folder,
-@@ -193,10 +_,12 @@
+@@ -190,13 +_,16 @@
+         );
+         this.distanceTracker = new PoiManager.DistanceTracker();
+         this.world = (net.minecraft.server.level.ServerLevel)levelHeightAccessor; // Paper - rewrite chunk system
++        this.weft$loads = new weft.ai.PoiLoads(this.world); // Weft - points of interest of many chunks at once
      }
  
      public void add(BlockPos pos, Holder<PoiType> type) {
@@ -70,6 +75,15 @@
          this.getOrLoad(SectionPos.asLong(pos)).ifPresent(section -> section.remove(pos));
      }
  
+@@ -210,7 +_,7 @@
+ 
+     public Stream<PoiRecord> getInSquare(Predicate<Holder<PoiType>> typePredicate, BlockPos pos, int distance, PoiManager.Occupancy status) {
+         int i = Math.floorDiv(distance, 16) + 1;
+-        return ChunkPos.rangeClosed(new ChunkPos(pos), i).flatMap(chunkPos -> this.getInChunk(typePredicate, chunkPos, status)).filter(poiRecord -> {
++        return this.weft$loads.square(new ChunkPos(pos), i).flatMap(chunkPos -> this.getInChunk(typePredicate, chunkPos, status)).filter(poiRecord -> {
+             BlockPos pos1 = poiRecord.getPos();
+             return Math.abs(pos1.getX() - pos.getX()) <= distance && Math.abs(pos1.getZ() - pos.getZ()) <= distance;
+         });
 @@ -296,6 +_,7 @@
          return Optional.ofNullable(closest)
              // Paper end - re-route to faster logic

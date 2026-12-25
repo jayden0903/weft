@@ -22,6 +22,11 @@ public final class PassCheck {
             | (cancelled ? 1 : 0) | (writesAgain ? 2 : 0) | (tasks ? 4 : 0) | (tasksAfterwards ? 8 : 0);
     }
 
+    /** Whether the packet is to be handed on as it was. */
+    public static boolean leaves(final boolean cancelled, final @Nullable Object wrapper) {
+        return !cancelled && wrapper == null;
+    }
+
     public static void same(final String what, final Object listener, final Object packet, final long before, final long after) {
         Verify.check(what, before == after, () -> listener.getClass().getName() + " does something with " + packet);
     }

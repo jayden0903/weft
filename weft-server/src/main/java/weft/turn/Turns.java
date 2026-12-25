@@ -57,6 +57,7 @@ public final class Turns {
         final long seed = !ownRandom ? 0L : here.area != null && here.area.ownsLists() ? here.area.entitySeed() : level.random.nextLong();
         final boolean ownList = here.area != null && here.area.ownsLists();
         final int tick = net.minecraft.server.MinecraftServer.currentTick;
+        final boolean recorded = weft.team.Record.ON && here.area != null && weft.team.Record.beginSerial();
         list.forEach(entity -> {
             if (here.area != null) {
                 Lane.between(here);
@@ -69,6 +70,7 @@ public final class Turns {
             }
             final Turn current = here.turn;
             final long start = weft.Picture.start();
+            final long record = recorded ? weft.team.Record.serialTurn() : 0L;
             if (ownRandom) {
                 current.begin(entity, seed);
             } else {
@@ -82,7 +84,13 @@ public final class Turns {
             if (start != 0L) {
                 weft.Picture.end(weft.Picture.Piece.TURN, weft.Picture.turn(0, entity), start);
             }
+            if (record != 0L) {
+                weft.team.Record.endSerialTurn(entity, record);
+            }
         });
+        if (recorded) {
+            weft.team.Record.endSerial();
+        }
     }
 
     /** The numbers of the turn, or the given ones if it has none of its own. */

@@ -1,6 +1,9 @@
 package weft.team;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import javax.annotation.Nullable;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -63,6 +66,210 @@ final class CardPlan extends Plan {
     /** The plan was made before this pass. */
     void renew() {
         this.pass = Team.passes() + 1;
+    }
+
+    /** More new ones than that, and the plan is made again. */
+    private static final int LATE = 16;
+    private int[] reachers = {};
+    /** Turns that refer to one of the new ones, and the place of that one. */
+    private final Member.Ints referring = new Member.Ints();
+    private final Member.Ints referred = new Member.Ints();
+    private final List<Entity> known = new ArrayList<>();
+
+    /**
+     * Somebody has come into the list since the plan was made. He is at its end, so his turn comes after all others, and the server thread takes it when these are over. The plan only has to know who of
+     * the others reaches him: they keep their order for that, as with anybody else.
+     *
+     * @param end so many places the list has now
+     * @return false if the plan has to be made again
+     */
+    boolean follow(final int end, final int threads) {
+        final int first = this.size;
+        if (end <= first || end - first > LATE || end > this.waits.length || this.cards.entities != this.entities || this.cards.kinds != this.kinds) {
+            return false;
+        }
+        if (!this.findReferring(first, end)) {
+            return false;
+        }
+        if (this.reachers.length < first + this.referring.size) {
+            this.reachers = new int[this.waits.length + this.referring.size];
+        }
+        boolean linked = false;
+        for (int place = first; place < end; ++place) {
+            this.loud.how[place] = LoudTurns.FENCE;
+            final Entity entity = this.entities[place];
+            if (entity == null) {
+                continue;
+            }
+            final int count = this.collect(entity, place, first);
+            if (count < 0) {
+                return false;
+            } else if (count > 1) {
+                this.linkMore(this.reachers, count);
+                linked = true;
+            }
+        }
+        if (linked) {
+            this.leaveOut(threads);
+        }
+        return true;
+    }
+
+    /**
+     * Whoever comes into the list does not have to be new in the world: a mob that ticks again as somebody has come near, or a player who is back. Others can still refer to him, from any distance: the
+     * same rules as in the second step.
+     *
+     * @return false if that is not so simple
+     */
+    private boolean findReferring(final int first, final int end) {
+        this.referring.size = this.referred.size = 0;
+        boolean seen = false; // nobody looks at players
+        boolean hears = false;
+        for (int place = first; place < end; ++place) {
+            final Entity entity = this.entities[place];
+            seen |= entity != null && !(entity instanceof Player);
+            hears |= entity instanceof ReputationEventHandler;
+        }
+        for (int who = 0; who < first; ++who) {
+            final Entity entity = this.entities[who];
+            if (entity == null || !this.cards.refers(who)) {
+                continue;
+            } else if (entity instanceof final Projectile projectile) {
+                if (hears || this.isAmong(projectile.cachedOwner, first, end)) {
+                    return false; // it writes its owner, and those who see a villager that it hits
+                }
+            } else if (seen && entity instanceof final Mob mob) {
+                final LivingEntity target = mob.getTarget();
+                if (hears && target instanceof Villager) {
+                    return false;
+                }
+                final Kind kind = this.kinds[who];
+                final int state = this.stateOf(who);
+                this.known.add(target);
+                if (mob.isLeashed()) {
+                    this.known.add(mob.getLeashHolder());
+                }
+                if ((kind.links >>> state & 1) != 0) {
+                    Links.of(mob, this.known);
+                }
+                if (LOOKS && (kind.sees >>> state & 1) != 0) {
+                    Links.ofSeen(mob.getBrain(), this.known);
+                }
+                for (int i = 0; i < this.known.size(); ++i) {
+                    final Entity other = this.known.get(i);
+                    if (!(other instanceof Player) && this.isAmong(other, first, end)) {
+                        final int turn = mob.isPassenger() ? this.placeOf(mob.getRootVehicle()) : who;
+                        if (turn < 0) {
+                            this.known.clear();
+                            return false;
+                        }
+                        this.referring.add(turn);
+                        this.referred.add(other.weft$cardPlace);
+                    }
+                }
+                this.known.clear();
+            }
+        }
+        return true;
+    }
+
+    private boolean isAmong(@Nullable final Entity entity, final int first, final int end) {
+        return entity != null && entity.weft$cardPlace >= first && entity.weft$cardPlace < end && this.entities[entity.weft$cardPlace] == entity;
+    }
+
+    /** Everybody before this place who reaches somebody at another one, or refers to him. -1 if there is somebody of whom that is not so simple. */
+    private int collect(final Entity entity, final int place, final int first) {
+        final int[] cards = this.cards.cards;
+        for (final Entity bound : entity.getRootVehicle().getSelfAndPassengers().toList()) {
+            if (bound != entity && this.placeOf(bound) >= 0 && this.placeOf(bound) < first) {
+                return -1; // the turn of the one is a part of that of the other
+            }
+        }
+        int count = 0;
+        for (int who = 0; who < first; ++who) {
+            final Kind kind = this.kinds[who];
+            if (this.entities[who] == null) {
+                continue;
+            } else if (kind.type == Vex.class) {
+                return -1; // it looks for what its owner looks for
+            }
+            final int mode = this.reaches(who, kind, place);
+            if (mode < 0) {
+                continue;
+            } else if (kind.group == Kind.PROJECTILE) {
+                return -1; // whoever hits somebody can be loud
+            }
+            int turn = who;
+            if ((cards[(who << Cards.CARD) + Cards.BITS] & Cards.LOOK) != 0 && this.entities[who].isPassenger()) {
+                turn = this.placeOf(this.entities[who].getRootVehicle());
+                if (turn < 0) {
+                    return -1;
+                }
+            }
+            this.reachers[count++] = turn << 1 | mode;
+        }
+        for (int i = 0; i < this.referring.size; ++i) {
+            if (this.referred.values[i] == place) {
+                this.reachers[count++] = this.referring.values[i] << 1 | READ;
+            }
+        }
+        return count;
+    }
+
+    /** For tests: makes the whole plan as well and says how many turns reach one of the new ones there and were not found by {@link #follow}. */
+    static int missedBy(final CardPlan plan, final int end) {
+        final CardPlan whole = new CardPlan();
+        final Member member = new Member(0);
+        whole.prepare(plan.cards, end, 1, 1.0);
+        whole.enter(member);
+        for (int piece = 0; piece < whole.pieceCount; ++piece) {
+            whole.use(piece);
+        }
+        int missed = 0;
+        for (int place = plan.size; place < end; ++place) {
+            if (plan.entities[place] == null || whole.resource[place] != place) {
+                continue; // everybody in a crowded tile counts as one there
+            }
+            final int count = plan.collect(plan.entities[place], place, plan.size);
+            for (int turn = 0; turn < plan.size; ++turn) {
+                final int mode = whole.modeOf(turn, place);
+                boolean found = mode < 0;
+                for (int i = 0; i < count && !found; ++i) {
+                    found = plan.reachers[i] >> 1 == turn && (plan.reachers[i] & 1) >= mode;
+                }
+                missed += found ? 0 : 1;
+            }
+        }
+        return missed;
+    }
+
+    /** Whether somebody writes the other one in his turn, looks at him, or neither: -1. The same rules as in the second step, for a single pair. */
+    private int reaches(final int who, final Kind kind, final int other) {
+        final int[] cards = this.cards.cards;
+        final int at = who << Cards.CARD;
+        final int there = other << Cards.CARD;
+        final int meets = kind.group == Kind.LIVING && (cards[at + Cards.BITS] & Cards.LOOTS) == 0 ? kind.meets & ~(1 << Kind.ITEM) : kind.meets;
+        if ((cards[there + Cards.BITS] & meets) != 0 && this.isWithin(at, there, cards[at + Cards.REACH_X], cards[at + Cards.REACH_Y], cards[at + Cards.REACH_Z])) {
+            return WRITE;
+        }
+        final Kind its = this.kinds[other];
+        if (LOOKS && its.group != Kind.PLAYER) {
+            final int state = cards[at + Cards.STATE];
+            for (long left = kind.wants[state] & its.member; left != 0L; left &= left - 1L) {
+                final int index = state * Interests.MOST + Long.numberOfTrailingZeros(left);
+                final int range = Cards.high(kind.range[index] + MOVES);
+                if (this.isWithin(at, there, range, Cards.high(kind.high[index] + MOVES), range)) {
+                    return READ;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private boolean isWithin(final int at, final int there, final int x, final int y, final int z) {
+        final int[] cards = this.cards.cards;
+        return cards[there] <= cards[at + Cards.MAX_X] + x && cards[there + Cards.MAX_X] >= cards[at] - x && cards[there + Cards.MIN_Z] <= cards[at + Cards.MAX_Z] + z
+            && cards[there + Cards.MAX_Z] >= cards[at + Cards.MIN_Z] - z && cards[there + Cards.MIN_Y] <= cards[at + Cards.MAX_Y] + y && cards[there + Cards.MAX_Y] >= cards[at + Cards.MIN_Y] - y;
     }
 
     @Override
@@ -199,6 +406,7 @@ final class CardPlan extends Plan {
             final int first = member.uses;
             final int own = this.resource[i];
             if (own != i) {
+                Record.because(Record.OWN);
                 add(member, i, own, WRITE);
             }
             if (this.loud.how[i] == LoudTurns.BESIDE && this.loud.aims(i, kind) && !this.mayHit(i, kind)) {
@@ -238,6 +446,7 @@ final class CardPlan extends Plan {
         this.touch(turn, who, kind, state, own, present, member);
         if (entity instanceof final Mob mob) {
             final LivingEntity target = mob.getTarget();
+            Record.because(Record.TARGET);
             this.refer(turn, target, READ, own, member);
             if (target instanceof Villager) {
                 this.referToWitnesses(turn, target, own, member);
@@ -250,11 +459,13 @@ final class CardPlan extends Plan {
                 }
             }
             if (mob.isLeashed()) {
+                Record.because(Record.LEASH);
                 this.refer(turn, mob.getLeashHolder(), READ, own, member);
             }
             if ((kind.links >>> state & 1) != 0) {
                 Links.of(mob, member.known);
             }
+            Record.because(Record.BRAIN);
             if (LOOKS && (kind.sees >>> state & 1) != 0) {
                 Links.ofSeen(mob.getBrain(), member.known);
             }
@@ -263,6 +474,7 @@ final class CardPlan extends Plan {
             }
             member.known.clear();
         } else if (entity instanceof final Projectile projectile) {
+            Record.because(Record.OWNER);
             this.refer(turn, projectile.cachedOwner, WRITE, own, member); // an ender pearl keeps the chunks of its owner's list
             this.hitVillagers(turn, who, own, present, member);
         }
@@ -271,6 +483,7 @@ final class CardPlan extends Plan {
     /** If a villager dies the others that it sees hear of it, in the turn of whoever has killed it. */
     private void referToWitnesses(final int turn, final LivingEntity villager, final int own, final Member member) {
         Links.ofSeen(villager.getBrain(), member.known);
+        Record.because(Record.WITNESS);
         for (int i = 0; i < member.known.size(); ++i) {
             if (member.known.get(i) instanceof ReputationEventHandler) {
                 this.refer(turn, member.known.get(i), WRITE, own, member);
@@ -312,9 +525,11 @@ final class CardPlan extends Plan {
     /** What an entity can touch in this turn, which is its own or that of its vehicle. */
     private void touch(final int turn, final int who, final Kind kind, final int state, final int own, final long present, final Member member) {
         if (kind.meets != 0) {
+            Record.because(Record.MEET);
             this.meet(turn, who, kind.group == Kind.LIVING && (this.cards.cards[(who << Cards.CARD) + Cards.BITS] & Cards.LOOTS) == 0 ? kind.meets & ~(1 << Kind.ITEM) : kind.meets, own, member);
         }
         for (long left = kind.wants[state] & present; left != 0L; left &= left - 1L) {
+            Record.because(Record.WANT + Long.numberOfTrailingZeros(left));
             this.want(turn, who, kind, state, Long.numberOfTrailingZeros(left), own, member);
         }
     }

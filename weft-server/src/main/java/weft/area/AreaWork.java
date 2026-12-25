@@ -29,6 +29,12 @@ final class AreaWork extends Work {
     /** With fewer threads than that there is little to fill up. */
     private static final int LATER_FROM = Integer.getInteger("weft.areas.laterFrom", 3);
 
+    /** Off: a thread that finds nothing stays awake until the last area is done, however long that takes. */
+    private static final Switch DOZE = Switch.of("areas.doze", true);
+    /** So long a thread looks for something to do before it sleeps. Whoever opens a second half and whoever is the last one wakes it; for packets it looks again after a while. */
+    private static final long AWAKE_NANOS = 300_000L;
+    private static final long LOOK_NANOS = 1_000_000L;
+
     /** The first half is over, and whoever comes may do the second one. */
     private static final int OPEN = 1;
     /** Somebody has it. */
@@ -46,6 +52,8 @@ final class AreaWork extends Work {
     private final AtomicIntegerArray states;
     /** So many threads look for a second half or for packets. */
     private final AtomicInteger looking = new AtomicInteger();
+    /** The main thread takes all of them. */
+    private final boolean alone;
     private final boolean later;
     private final boolean early;
     /** The main thread unloads chunks in them before it takes areas. */
@@ -56,12 +64,13 @@ final class AreaWork extends Work {
     @Nullable
     private ServerLevel where;
 
-    AreaWork(final Area[] areas, final Area[] loud, final List<ServerLevel> levels, final ChunkWork chunks) {
+    AreaWork(final Area[] areas, final Area[] loud, final List<ServerLevel> levels, final ChunkWork chunks, final boolean alone) {
         this.areas = areas;
         this.loud = loud;
         this.states = new AtomicIntegerArray(areas.length);
-        this.later = Crew.parallelism() >= LATER_FROM && LATER.on();
-        this.early = Crew.parallelism() > 1 && PacketRound.isEarly();
+        this.alone = alone;
+        this.later = !alone && Crew.parallelism() >= LATER_FROM && LATER.on();
+        this.early = !alone && Crew.parallelism() > 1 && PacketRound.isEarly();
         this.levels = levels;
         this.chunks = chunks;
     }
@@ -69,7 +78,7 @@ final class AreaWork extends Work {
     /** Main thread. Returns when all are done. */
     void run() {
         this.chunks(this.chunks::hold);
-        if (Crew.parallelism() == 1 || this.areas.length == 0) {
+        if (Crew.parallelism() == 1 || this.areas.length == 0 || this.alone) {
             this.chunks(this.chunks::first);
             this.chunks();
             this.runLoud();
@@ -192,6 +201,8 @@ final class AreaWork extends Work {
                 if (opens) {
                     this.open.incrementAndGet();
                     this.states.set(index, OPEN);
+                    Crew.rouse();
+                    Lane.wakeMain();
                 } else {
                     this.finished(index);
                 }
@@ -202,6 +213,7 @@ final class AreaWork extends Work {
     private void finished(final int index) {
         this.states.set(index, DONE);
         if (this.done.incrementAndGet() == this.areas.length) {
+            Crew.rouse();
             Lane.wakeMain();
         }
     }
@@ -215,6 +227,7 @@ final class AreaWork extends Work {
         try {
             final int slot = Crew.slot();
             boolean own = true;
+            long since = 0L; // when it has begun to find nothing
             while (this.areTicking() && (!here.ofAreaThread || Crew.mayGoOn((AreaThread)here.thread))) {
                 boolean found = false;
                 for (int i = 0; i < this.areas.length && this.areTicking(); ++i) {
@@ -232,9 +245,18 @@ final class AreaWork extends Work {
                 }
                 if (own) {
                     own = false;
-                } else if (!found) {
+                } else if (found) {
+                    since = 0L;
+                } else {
                     if (!here.ofAreaThread || !Crew.haveOwnCores()) {
                         return;
+                    }
+                    final long now = System.nanoTime();
+                    if (since == 0L) {
+                        since = now;
+                    }
+                    if (now - since > AWAKE_NANOS && DOZE.on()) { // somebody has a long turn, perhaps because he waits for a thread that this one keeps from its core
+                        Crew.doze((AreaThread)here.thread, () -> this.areTicking() && this.open.get() == 0, LOOK_NANOS);
                     }
                     for (int i = 0; i < 50 && this.areTicking(); ++i) {
                         Thread.onSpinWait();

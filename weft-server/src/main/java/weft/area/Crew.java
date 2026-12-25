@@ -4,11 +4,14 @@ import javax.annotation.Nullable;
 import com.mojang.logging.LogUtils;
 import java.lang.management.ThreadMXBean;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import weft.Picture;
 import weft.ScaleTest;
 import weft.Weft;
+import weft.state.AreaState;
+import weft.state.TurnState;
 
 /**
  * The main thread and the {@link AreaThread}s. One {@link Work} at a time: the main thread publishes it, takes part, waits until it is over
@@ -87,11 +90,15 @@ public final class Crew {
 
     public static void stop() {
         held = kept = 0;
-        beside = null;
+        besides = NOTHING;
         final AreaThread[] stopped = started;
         threads = started = NONE;
         for (final AreaThread thread : stopped) {
             wake(thread);
+        }
+        final Runnable left = errand;
+        if (left != null) { // twice does no harm, not at all would
+            left.run();
         }
     }
 
@@ -147,28 +154,87 @@ public final class Crew {
         Picture.end(Picture.Piece.PUBLISH, publishedKind, start);
     }
 
-    /** What the threads look at before {@link #current}, and beside it. */
-    @Nullable private static volatile Work beside;
+    private static final Beside[] NOTHING = {};
+    /** More at once than anybody needs: whoever puts pieces down and does not end leaves them here. */
+    private static final int MOST_BESIDE = 8;
+    /** What the threads look at before {@link #current}, and beside it, in the order in which it was put down. Never written into, always replaced. */
+    private static volatile Beside[] besides = NOTHING;
 
     /**
      * For work that the other threads do while the main thread goes on with something of its own, which it cannot share: they begin at once, before they take part in anything that is published
      * meanwhile, and the main thread comes to it when it is done with that, and waits for those that are still at it. Nobody is woken: that is for {@link #keep}. Main thread only.
      *
+     * <p>There can be several at a time: a thread takes pieces of the first one that has any. {@link Beside#leave} ends each of them.</p>
+     *
      * @return whether the others do it. If not, nothing has happened and the caller does it itself, at the place where it always was
      */
-    public static boolean beside(final Work work) {
-        if (threads.length == 0 || beside != null || Thread.currentThread() != owner) {
+    public static boolean beside(final Beside work) {
+        final Beside[] before = besides;
+        if (threads.length == 0 || before.length == MOST_BESIDE || Thread.currentThread() != owner) {
             return false;
         }
         work.id = ++lastId == 0 ? ++lastId : lastId;
-        beside = work;
+        final Beside[] after = Arrays.copyOf(before, before.length + 1);
+        after[before.length] = work;
+        besides = after;
         return true;
     }
 
+    /** Small pieces of which every thread takes some before it goes on with anything else. */
+    public interface Pieces {
+
+        /** Whether there is one that nobody has begun with. */
+        boolean has();
+
+        /** Takes them until there are none left. By a thread that is in no area. */
+        void take();
+    }
+
+    @Nullable private static volatile Pieces pieces;
+
+    /** Any thread. Nobody is woken. Null when they are over: whoever is at one of them has to be waited for by whoever offered them. */
+    public static void offer(@Nullable final Pieces offered) {
+        pieces = offered;
+    }
+
+    private static boolean takePieces() {
+        final Pieces offered = pieces;
+        if (offered == null || !offered.has()) {
+            return false;
+        }
+        offered.take();
+        return true;
+    }
+
+    private static boolean hasPieces() {
+        final Pieces offered = pieces;
+        return offered != null && offered.has();
+    }
+
+    /** Whether another one of them has a piece that nobody has begun with. Any thread. */
+    static boolean hasBeside(final Beside than) {
+        for (final Beside work : besides) {
+            if (work != than && work.hasPieces()) {
+                return true;
+            }
+        }
+        return hasPieces();
+    }
+
     /** Nobody begins with it any more, and nobody is in it. */
-    static void over(final Work work) {
-        if (beside == work) {
-            beside = null;
+    static void over(final Beside work) {
+        final Beside[] before = besides;
+        for (int i = 0; i < before.length; ++i) {
+            if (before[i] == work) {
+                if (before.length == 1) {
+                    besides = NOTHING;
+                } else {
+                    final Beside[] after = Arrays.copyOf(before, before.length - 1);
+                    System.arraycopy(before, i + 1, after, i, after.length - i);
+                    besides = after;
+                }
+                return;
+            }
         }
     }
 
@@ -265,13 +331,51 @@ public final class Crew {
         }
     }
 
-    @Nullable private static volatile Runnable aside;
+    /** A small job each for the first threads. */
+    private static final AtomicReferenceArray<Runnable> ASIDE = new AtomicReferenceArray<>(3);
 
     /** A small job for one thread that has no work now. Nobody may rely on it: it is run soon, later or never. Main thread. */
     public static void aside(final Runnable job) {
-        if (threads.length != 0) {
-            aside = job;
-            wake(threads[0]);
+        aside(job, 0);
+    }
+
+    /**
+     * Also by the thread that runs the first job of these.
+     *
+     * @param index which of the first three threads should do it. If there are not so many, it is the last one. A job that it has not begun yet is forgotten
+     */
+    public static void aside(final Runnable job, final int index) {
+        final AreaThread[] helpers = threads;
+        if (helpers.length != 0) {
+            final int thread = Math.min(index, helpers.length - 1);
+            ASIDE.set(thread, job);
+            wake(helpers[thread]);
+        }
+    }
+
+    @Nullable private static volatile Runnable errand;
+
+    /**
+     * Something that has to happen soon but that nobody waits for, and that takes the main thread longer than to wake somebody: the first thread does it, before anything else. Main thread.
+     *
+     * @return false if nobody can, or if that thread is not done with the last one. Then nothing has happened and the caller does it itself
+     */
+    public static boolean send(final Runnable job) {
+        if (threads.length == 0 || errand != null || Thread.currentThread() != owner) {
+            return false;
+        }
+        errand = job;
+        wake(threads[0]);
+        return true;
+    }
+
+    private static void runErrand() {
+        try {
+            errand.run(); // only this thread takes it away
+        } catch (final Throwable thrown) {
+            LOGGER.error("A small job of the server thread has failed", thrown);
+        } finally {
+            errand = null;
         }
     }
 
@@ -293,6 +397,12 @@ public final class Crew {
     static void run(final AreaThread thread) {
         int seen = 0;
         while (isRunning(thread)) {
+            if (thread.index == 0 && errand != null) {
+                runErrand();
+            }
+            if (isAsideFor(thread.index + 1) && weft.world.LoaderPass.isOn()) { // not inside of a work that the main thread waits for
+                runAside();
+            }
             besideOnce(thread);
             final int id = workOnce(thread, seen);
             if (id != seen) {
@@ -320,22 +430,46 @@ public final class Crew {
 
     // for the same reason
     private static void besideOnce(final AreaThread thread) {
-        final Work work = beside;
-        if (work != null && work.id != thread.seenBeside && takesPart(thread)) {
-            thread.seenBeside = work.id;
+        if (takesPart(thread) && takePieces()) {
+            return;
+        }
+        final Beside work = nextBeside(thread);
+        if (work != null) {
+            if (work.id - thread.seenBeside > 0) {
+                thread.seenBeside = work.id;
+            }
             final long start = Picture.start();
             work.work();
             Picture.end(Picture.Piece.IN, Picture.ON ? kindOf(work) : 0, start);
         }
     }
 
+    /** The first one with a piece for this thread. If none has any, one that is new to it and can still get some: there it waits for a while. */
+    @Nullable
+    private static Beside nextBeside(final AreaThread thread) {
+        final Beside[] besides = Crew.besides;
+        if (besides.length == 0 || !takesPart(thread) || thread.index + 1 >= teamSize()) { // whoever is one too many would look for a piece again and again and never take it
+            return null;
+        }
+        for (final Beside work : besides) {
+            if (work.hasPieces()) {
+                return work;
+            }
+        }
+        for (final Beside work : besides) {
+            if (work.id - thread.seenBeside > 0 && !work.isClosed()) {
+                return work;
+            }
+        }
+        return null;
+    }
+
     private static boolean hasWork(final AreaThread thread, final int seen) {
         final Work work = current;
-        if (work != null && work.id != seen && takesPart(thread)) {
+        if (work != null && work.id != seen && takesPart(thread) || thread.index == 0 && errand != null) {
             return true;
         }
-        final Work besides = beside;
-        return besides != null && besides.id != thread.seenBeside && takesPart(thread);
+        return nextBeside(thread) != null || hasPieces() && takesPart(thread);
     }
 
     private static boolean takesPart(final AreaThread thread) {
@@ -373,7 +507,7 @@ public final class Crew {
                 Picture.end(Picture.Piece.AWAIT, 0, looks);
                 return;
             }
-            if (aside != null && thread.index == 0) {
+            if (isAsideFor(thread.index + 1)) {
                 runAside();
             } else if (!waits(thread)) {
                 Thread.onSpinWait();
@@ -381,7 +515,7 @@ public final class Crew {
         }
         // first announce, then look again: either this thread sees what changed or the main thread sees the flag
         thread.parked = true;
-        if (!hasWork(thread, seen) && (!isHeld(thread) || System.nanoTime() - start >= HELD_NANOS) && isRunning(thread) && (aside == null || thread.index != 0)) {
+        if (!hasWork(thread, seen) && (!isHeld(thread) || System.nanoTime() - start >= HELD_NANOS) && isRunning(thread) && !isAsideFor(thread.index + 1)) {
             final long sleeps = Picture.next(Picture.Piece.AWAIT, 0, looks);
             LockSupport.park(thread);
             Picture.end(Picture.Piece.PARK, 0, sleeps);
@@ -394,16 +528,26 @@ public final class Crew {
 
     /** Whether the thread with this {@link #slot} should do the {@link #aside small job} before it goes on with a work that others share. */
     public static boolean isAsideFor(final int slot) {
-        return slot == 1 && aside != null;
+        return slot > 0 && slot <= ASIDE.length() && ASIDE.get(slot - 1) != null;
     }
 
-    /** By that thread. */
+    /** By that thread, also between two pieces of a work: the job begins without an area, as on a thread that has nothing to do, and the work has its area again afterwards. */
     public static void runAside() {
-        final Runnable job = aside;
-        aside = null; // only this thread takes one
+        final Runnable job = ASIDE.getAndSet(slot() - 1, null);
         if (job != null) {
             final long start = Picture.start();
-            job.run();
+            final Here here = Here.now();
+            final TurnState turn = TurnState.now();
+            final Area area = here.area;
+            final AreaState state = turn.area;
+            here.area = null;
+            turn.area = null;
+            try {
+                job.run();
+            } finally {
+                here.area = area;
+                turn.area = state;
+            }
             Picture.end(Picture.Piece.ASIDE, 0, start);
         }
     }
@@ -418,6 +562,32 @@ public final class Crew {
         for (final AreaThread thread : threads) {
             if (isHeld(thread) && wake(thread) && onlyOne) {
                 return;
+            }
+        }
+    }
+
+    /** How many threads are in {@link #doze}. */
+    private static final java.util.concurrent.atomic.AtomicInteger DOZING = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** A thread that has found nothing to do for a while in a work that goes on: sleeps until {@link #rouse}, or for this long. */
+    static void doze(final AreaThread thread, final java.util.function.BooleanSupplier hasReason, final long nanos) {
+        thread.dozes = true;
+        DOZING.incrementAndGet();
+        if (hasReason.getAsBoolean()) { // first announce, then look again
+            LockSupport.parkNanos(thread, nanos);
+        }
+        thread.dozes = false;
+        DOZING.decrementAndGet();
+    }
+
+    /** After something was written that those who doze wait for. Any thread. */
+    static void rouse() {
+        if (DOZING.get() == 0) {
+            return;
+        }
+        for (final AreaThread thread : started) {
+            if (thread.dozes) {
+                LockSupport.unpark(thread);
             }
         }
     }

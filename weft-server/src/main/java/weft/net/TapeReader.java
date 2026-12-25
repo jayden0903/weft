@@ -35,6 +35,9 @@ final class TapeReader {
 
     /** Counts up, never 0 while packets are read. */
     long drain;
+    // for the packets of one connection, see TapeConnection#ahead
+    int[] nextPackets = new int[256];
+    int[] nextEntities = new int[256];
     final List<TapeConnection> touched = new ArrayList<>(); // in this drain
     private final List<TapeConnection> connections = new ArrayList<>();
     private volatile int size;

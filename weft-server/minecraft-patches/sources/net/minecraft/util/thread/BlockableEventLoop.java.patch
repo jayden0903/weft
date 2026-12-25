@@ -101,7 +101,8 @@
      protected void waitForTasks() {
 +        if (this.isSameThread()) weft.net.News.flushIfDue(); // Weft - flush rule between ticks
          Thread.yield();
-         LockSupport.parkNanos("waiting for tasks", 100000L);
+-        LockSupport.parkNanos("waiting for tasks", 100000L);
++        weft.engine.Nap.nanos("waiting for tasks", 100000L);
      }
  
      protected void doRunTask(R task) {

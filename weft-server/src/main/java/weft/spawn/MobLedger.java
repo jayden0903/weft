@@ -59,6 +59,8 @@ public final class MobLedger {
     private boolean countsInAreas;
     private int tablesVersion;
     private int nextCheck;
+    /** Another number whenever {@code ServerPlayer.weft$mobsAround} of somebody has changed. With the lock. */
+    private int changes;
 
     public MobLedger(final ServerLevel level) {
         this.level = level;
@@ -182,6 +184,7 @@ public final class MobLedger {
 
         final ReferenceList<ServerPlayer> players = this.level.moonrise$getNearbyPlayers().getPlayersByChunk(mob.weft$ledgerX, mob.weft$ledgerZ, NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
         if (players != null) {
+            ++this.changes;
             final ServerPlayer[] raw = players.getRawDataUnchecked();
             for (int i = 0, size = players.size(); i < size; ++i) {
                 raw[i].weft$mobsAround[category] += by;
@@ -194,6 +197,7 @@ public final class MobLedger {
         synchronized (this.lock()) {
             final int[] counts = this.chunks.get(CoordinateUtils.getChunkKey(chunkX, chunkZ));
             if (counts != null) {
+                ++this.changes;
                 for (int category = 0; category < MobCategory.MISC.ordinal(); ++category) {
                     player.weft$mobsAround[category] += by * counts[category];
                 }
@@ -226,6 +230,35 @@ public final class MobLedger {
         for (int i = 0; i < players.size(); ++i) {
             forget(players.get(i));
             take(players.get(i));
+        }
+        this.checkInArea(area);
+    }
+
+    /** The same for one player, once in a tick. By any thread, while nobody writes the ledger. */
+    public void countInArea(final ServerPlayer player) {
+        if (this.countsInAreas && SWITCH.on()) {
+            forget(player);
+            take(player);
+        }
+    }
+
+    /** If the ledger has changed since then. */
+    public void countAgain(final ServerPlayer player) {
+        if (this.countsInAreas && SWITCH.on()) {
+            Arrays.fill(player.mobCounts, 0);
+            take(player);
+        }
+    }
+
+    /** If this is the same number as before, all players still have the counts from then. For a time in which only one thread ticks. */
+    public int changes() {
+        return this.changes;
+    }
+
+    /** One look per tick for changes that nobody has reported. Whoever runs the area. */
+    public void checkInArea(final weft.area.Area area) {
+        if (!this.countsInAreas || !SWITCH.on()) {
+            return;
         }
         final ReferenceList<Entity> tracked = area.tracked();
         if (tracked.size() != 0) {

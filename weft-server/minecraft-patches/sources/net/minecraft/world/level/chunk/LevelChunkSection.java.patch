@@ -144,8 +144,25 @@
      }
      // Paper end - block counting
  
-@@ -250,7 +_,34 @@
+@@ -200,6 +_,13 @@
+             final int paletteSize = palette.getSize();
+             final net.minecraft.util.BitStorage storage = data.storage();
+ 
++            // Weft start - count without lists
++            final weft.world.BlockCounts weftCounts = paletteSize == 1 ? null : weft.world.BlockCounts.of(storage);
++            if (weftCounts != null) {
++                this.weft$count(weftCounts, palette);
++                if (weft.Weft.VERIFY) this.weft$verifyCounts(palette, storage);
++            } else {
++            // Weft end - count without lists
+             final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<it.unimi.dsi.fastutil.shorts.ShortArrayList> counts;
+             if (paletteSize == 1) {
+                 counts = new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>(1);
+@@ -248,9 +_,97 @@
+                     }
+                 }
              }
++            } // Weft - count without lists
          }
          // Paper end - block counting
 -    }
@@ -154,6 +171,66 @@
 +        if (this.weft$randomTickOwner != null) this.weft$randomTickOwner.weft$startsChanged(); // Weft - tick table
 +        if (this.weft$randomTickOwner != null && weft.world.LiveTicks.SWITCH.enabled()) weft.world.LiveTicks.forgetAround(this.weft$randomTickOwner); // Weft - live ticks
 +    }
++
++    // Weft start - count without lists
++    /** The loop of {@link #recalcBlockCounts}, with the places of those blocks only that tick by chance. */
++    private void weft$count(final weft.world.BlockCounts counts, final Palette<BlockState> palette) {
++        final int[] ticking = new int[counts.known()];
++        int kinds = 0;
++        for (int i = 0; i < counts.known(); ++i) {
++            final int id = counts.id(i);
++            final int count = counts.count(id);
++            final BlockState state = palette.valueFor(id);
++            if (state.isAir()) {
++                continue;
++            }
++            if (ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(state)) {
++                this.specialCollidingBlocks += (short)count;
++            }
++            this.nonEmptyBlockCount += (short)count;
++            if (state.isRandomlyTicking()) {
++                this.tickingBlockCount += (short)count;
++                ticking[kinds++] = id;
++            }
++            final FluidState fluid = state.getFluidState();
++            if (!fluid.isEmpty() && fluid.isRandomlyTicking()) {
++                this.tickingFluidCount += (short)count;
++            }
++        }
++        final int[] order = counts.inPapersOrder(ticking, kinds);
++        for (int i = 0; i < kinds; ++i) {
++            final short[] places = counts.places(order[i]);
++            this.tickingBlocks.setMinCapacity(Math.min((places.length + this.tickingBlocks.size()) * 3 / 2, SECTION_SIZE));
++            for (final short place : places) {
++                this.tickingBlocks.add(place);
++            }
++        }
++    }
++
++    private void weft$verifyCounts(final Palette<BlockState> palette, final net.minecraft.util.BitStorage storage) {
++        int filled = 0, ticking = 0, fluids = 0, special = 0;
++        final it.unimi.dsi.fastutil.shorts.ShortArrayList places = new it.unimi.dsi.fastutil.shorts.ShortArrayList();
++        for (final var iterator = ((ca.spottedleaf.moonrise.patches.block_counting.BlockCountingBitStorage)storage).moonrise$countEntries().int2ObjectEntrySet().fastIterator(); iterator.hasNext();) {
++            final var entry = iterator.next();
++            final BlockState state = palette.valueFor(entry.getIntKey());
++            final int count = entry.getValue().size();
++            if (!state.isAir()) {
++                filled += count;
++                special += ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(state) ? count : 0;
++                fluids += !state.getFluidState().isEmpty() && state.getFluidState().isRandomlyTicking() ? count : 0;
++                if (state.isRandomlyTicking()) {
++                    ticking += count;
++                    places.addAll(entry.getValue());
++                }
++            }
++        }
++        boolean same = filled == this.nonEmptyBlockCount && ticking == this.tickingBlockCount && fluids == this.tickingFluidCount && special == this.specialCollidingBlocks && places.size() == this.tickingBlocks.size();
++        for (int i = 0; i < places.size() && same; ++i) {
++            same = places.getShort(i) == this.tickingBlocks.getRaw(i);
++        }
++        weft.Verify.check("load.counts", same, () -> this.nonEmptyBlockCount + " blocks, " + this.tickingBlockCount + " tick, " + this.tickingFluidCount + " fluids, " + this.specialCollidingBlocks + " special");
++    }
++    // Weft end - count without lists
 +
 +    // Weft start - noise step
 +    /**

@@ -85,6 +85,7 @@ class TicketClockTest {
             final Long2IntOpenHashMap paper = new Long2IntOpenHashMap();
             final Map<Long, SortedArraySet<Ticket<?>>> tickets = new HashMap<>();
             final Map<Long, Map<Integer, Long>> countdown = new HashMap<>();
+            final ExpiryPace pace = new ExpiryPace();
             for (int tick = 0; tick < 600; ++tick) {
                 for (int i = random.nextInt(12) == 0 ? random.nextInt(1, 60) : 0; i > 0; --i) {
                     final long chunk = random.nextInt(16) | (long) random.nextInt(16) << 32; // with 0, which the map treats differently
@@ -121,7 +122,7 @@ class TicketClockTest {
                 final Predicate<Ticket<?>> expired = TicketClock.tick(section, null, null);
                 final List<Long> visited = new java.util.ArrayList<>();
                 if (expired != null) {
-                    if (!TicketClock.isShort(section, expired)) {
+                    if (!TicketClock.isShort(section, expired, pace)) {
                         // as the server does then
                         for (final Iterator<it.unimi.dsi.fastutil.longs.Long2IntMap.Entry> iterator = section.long2IntEntrySet().fastIterator(); iterator.hasNext();) {
                             final it.unimi.dsi.fastutil.longs.Long2IntMap.Entry entry = iterator.next();
@@ -138,7 +139,7 @@ class TicketClockTest {
                         }
                     } else {
                         ++shorter;
-                        TicketClock.forEachDue(section, (chunk, due) -> {
+                        TicketClock.forEachDue(section, 0L, pace, (chunk, due) -> {
                             visited.add(chunk);
                             return TicketClock.expire(section, due, tickets.get(chunk));
                         });
@@ -152,5 +153,65 @@ class TicketClockTest {
             }
         }
         assertTrue(together > 500 && shorter > 500, together + " ticks with several chunks, " + shorter + " by the short way");
+    }
+
+    /** Three regions whose chunks all run out in one tick, and one ticket that does so later: not more than allowed in a tick, in Paper's order, nothing twice and nothing forgotten. */
+    @Test
+    void tooManyChunksTakeSeveralTicks() {
+        final int each = 2000;
+        final Map<Long, Long2IntOpenHashMap> regions = new java.util.LinkedHashMap<>();
+        final Map<Long, SortedArraySet<Ticket<?>>> tickets = new HashMap<>();
+        for (long region = 1; region <= 3; ++region) {
+            final Long2IntOpenHashMap section = TicketClock.create();
+            org.junit.jupiter.api.Assumptions.assumeTrue(section instanceof TicketClock);
+            for (int i = 0; i < each; ++i) {
+                final long chunk = region << 32 | i;
+                final Ticket<Integer> ticket = new Ticket<>(TYPE, 33, 0);
+                ticket.moonrise$setRemoveDelay(i == 5 ? 4 : 3);
+                tickets.computeIfAbsent(chunk, c -> SortedArraySet.create(4)).add(ticket);
+                section.addTo(chunk, 1);
+                TicketClock.add(section, ticket, chunk);
+            }
+            regions.put(region, section);
+        }
+        final List<Long> paper = new java.util.ArrayList<>();
+        regions.values().forEach(section -> section.keySet().forEach((long chunk) -> paper.add(chunk)));
+        final List<Long> gone = new java.util.ArrayList<>();
+        final ExpiryPace pace = new ExpiryPace();
+        int most = 0, ticks = 0;
+        for (int tick = 1; tick < 40; ++tick) {
+            final int before = gone.size();
+            for (final java.util.PrimitiveIterator.OfLong iterator = pace.regions(regions.keySet().stream().mapToLong(Long::longValue).iterator()); iterator.hasNext();) {
+                final long region = iterator.nextLong();
+                if (pace.postpones(region)) {
+                    continue;
+                }
+                final Long2IntOpenHashMap section = regions.get(region);
+                final Predicate<Ticket<?>> expired = TicketClock.tick(section, null, null);
+                if (expired == null || section.isEmpty()) {
+                    continue;
+                }
+                assertTrue(TicketClock.isShort(section, expired, pace) || gone.size() - before + section.size() <= 1200, "Paper's loop, which can not stop");
+                TicketClock.forEachDue(section, region, pace, (chunk, due) -> {
+                    final int count = TicketClock.expire(section, due, tickets.get(chunk));
+                    if (count != 0) {
+                        gone.add(chunk);
+                        pace.count();
+                    }
+                    return count;
+                });
+            }
+            assertTrue(tick >= 3 || gone.isEmpty(), "too early");
+            most = Math.max(most, gone.size() - before);
+            ticks += gone.size() > before ? 1 : 0;
+        }
+        assertEquals(3 * each, gone.size());
+        assertEquals(3 * each, new java.util.HashSet<>(gone).size());
+        assertTrue(most <= 1200 && ticks >= 5, most + " in a tick, " + ticks + " ticks");
+        for (final List<Long> list : List.of(paper, gone)) {
+            list.removeIf(chunk -> (chunk & 0xFFFFFFFFL) == 5L); // they come a tick later, somewhere among the others
+        }
+        assertEquals(paper, gone);
+        regions.values().forEach(section -> assertTrue(section.isEmpty()));
     }
 }

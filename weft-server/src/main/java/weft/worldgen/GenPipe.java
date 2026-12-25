@@ -24,7 +24,7 @@ public final class GenPipe {
     /** A palette that has outgrown its storage: every value looked up once instead of every block. */
     public static final Switch RESIZE = Switch.of("gen.resize", true);
 
-    private static final int LINUX_NICE = Integer.getInteger("weft.gen.nicevalue", 5);
+    private static final int LINUX_NICE = Integer.getInteger("weft.gen.nicevalue", 10);
     private static final int MAC_QOS = Integer.getInteger("weft.gen.qos", 0x15); // default. "Utility" (0x11) means slower cores and a lower clock: 8 threads made 98 instead of 145 chunks per second
     private static final int MAC_RELATIVE = Integer.getInteger("weft.gen.qosrelative", -8); // within the class: the tick comes first
     private static final String OS = System.getProperty("os.name").toLowerCase(Locale.ROOT);

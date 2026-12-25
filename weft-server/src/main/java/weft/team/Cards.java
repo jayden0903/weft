@@ -88,6 +88,8 @@ public final class Cards {
     private int linksLearned;
     /** Changes with everything that a plan could see. Not while turns run. */
     int version;
+    /** The same changes by reason: cards that say something else, somebody gone, links learned, gaps closed, new ones. To look at. */
+    final int[] reasons = new int[5];
 
     // counted
     long written;
@@ -108,6 +110,9 @@ public final class Cards {
 
     /** Something was written that is on the card of this entity, or somebody is about to. Any thread that may write the entity. */
     public static void stale(final Entity entity) {
+        if (unsettled) {
+            Team.beforeWrite(); // it may be one of those whose cards another thread is writing at this moment. Only afterwards it is known whether it has one
+        }
         final Cards cards = entity.weft$cards;
         if (cards != null) {
             Team.beforeWrite();
@@ -115,6 +120,9 @@ public final class Cards {
             cards.add(entity);
         }
     }
+
+    /** From the moment when the main thread offers the plan until the other thread has written the cards of those that had changed: they do not tell that they are written again. */
+    public static volatile boolean unsettled;
 
     private synchronized void add(final Entity entity) {
         if (!this.valid) {
@@ -136,6 +144,7 @@ public final class Cards {
         } else if (place >= 0 && place < this.size && this.entities[place] == entity) {
             this.entities[place] = null;
             ++this.version;
+            ++this.reasons[1];
         }
     }
 
@@ -146,6 +155,8 @@ public final class Cards {
             this.valid = false;
             ++this.version;
             this.staleCount = 0;
+            Arrays.fill(this.left, 0, this.leftCount, null);
+            this.leftCount = 0;
             this.size = this.ordered = 0;
             Arrays.fill(this.entities, null);
         }
@@ -174,6 +185,40 @@ public final class Cards {
     /** The same if the turns have not run since the last time. Whether all cards are as they were then: if not, {@link #update} has to follow. */
     boolean isAsBefore() {
         final int before = this.version;
+        this.finishAhead();
+        this.refresh(false);
+        return this.version == before;
+    }
+
+    /** Main thread: the same for a plan that is made beside it. The cards of most of those that somebody has written are left to {@link #finishAhead}. */
+    void beginAhead() {
+        this.finishAhead();
+        this.refresh(true);
+    }
+
+    /** Whoever makes the plan. While blocks change, nobody is there who flies: only the main thread knows what is in his way. */
+    void finishAhead() {
+        for (; this.leftCount != 0; this.left[--this.leftCount] = null) {
+            final Entity entity = this.left[this.leftCount - 1];
+            final int place = this.placeOf(entity);
+            if (place >= 0) {
+                this.renew(entity, place);
+            }
+        }
+    }
+
+    private Entity[] left = new Entity[64];
+    private int leftCount;
+
+    private void renew(final Entity entity, final int place) {
+        final boolean referred = this.refers(place); // the card does not say to whom, and that can be another one now
+        final int now = this.write(entity, place) | referred | this.refers(place) ? 1 : 0;
+        this.version += now;
+        this.reasons[0] += now;
+        ++this.refreshed;
+    }
+
+    private void refresh(final boolean leaves) {
         this.valid = true;
         final int size = this.list.weft$end();
         if (size > this.entities.length) {
@@ -182,26 +227,32 @@ public final class Cards {
         for (int i = 0; i < this.staleCount; ++i) {
             final int place = this.stale[i];
             final Entity entity = place < this.size ? this.entities[place] : null;
-            if (entity != null) {
-                final boolean referred = this.refers(place); // the card does not say to whom, and that can be another one now
-                this.version += this.write(entity, place) | referred | this.refers(place) ? 1 : 0;
-                ++this.refreshed;
+            if (entity == null) {
+                continue;
+            }
+            if (leaves && this.kinds[place].group != Kind.PROJECTILE) {
+                if (this.leftCount == this.left.length) {
+                    this.left = Arrays.copyOf(this.left, this.leftCount * 2);
+                }
+                this.left[this.leftCount++] = entity;
+            } else {
+                this.renew(entity, place);
             }
         }
         this.staleCount = 0;
         if (this.linksLearned != Kind.linksLearned) { // nobody has looked for them when the cards were written
             this.linksLearned = Kind.linksLearned;
             ++this.version;
+            ++this.reasons[2];
             for (int at = BITS; at < this.size << CARD; at += 1 << CARD) {
                 this.cards[at] &= ~ALONE;
             }
         }
         this.follow(size);
-        return this.version == before;
     }
 
     /** Whether the plan has to ask the entity itself. */
-    private boolean refers(final int place) {
+    boolean refers(final int place) {
         final int bits = this.cards[(place << CARD) + BITS];
         final Kind kind = this.kinds[place];
         return (bits & LOOK) != 0 || (bits & ALONE) == 0 && ((kind.links | kind.sees) >>> this.cards[(place << CARD) + STATE] & 1) != 0;
@@ -252,8 +303,10 @@ public final class Cards {
             old = from + 1;
         }
         if (moved || place < before) {
+            ++this.reasons[3];
             this.reorder(place);
         }
+        this.reasons[4] += size > place ? 1 : 0;
         for (; place < size; ++place) {
             final Entity entity = this.list.rawGet(place);
             entities[place] = entity;
@@ -327,6 +380,12 @@ public final class Cards {
     }
 
     // ---- one card
+
+    /** The place of an entity in the list, or -1 if it was not there before the pass. */
+    int placeOf(final Entity entity) {
+        final int place = entity.weft$cardPlace;
+        return place >= 0 && place < this.size && this.entities[place] == entity ? place : -1;
+    }
 
     /** Whoever has written the entity, or the main thread before a pass. Whether anything is different. */
     boolean write(final Entity entity, final int place) {
@@ -409,10 +468,12 @@ public final class Cards {
 
     private static boolean refersToNobody(final Mob mob, final int sees) {
         final List<Entity> known = KNOWN.get();
-        Links.of(mob, known);
-        if (sees != 0) {
-            Links.ofSeen(mob.getBrain(), known);
+        if (Links.refersToSomebody(mob, known)) {
+            return false;
+        } else if (sees == 0) {
+            return true;
         }
+        Links.ofSeen(mob.getBrain(), known);
         boolean nobody = true;
         for (int i = 0; i < known.size() && nobody; ++i) {
             final Entity other = known.get(i);

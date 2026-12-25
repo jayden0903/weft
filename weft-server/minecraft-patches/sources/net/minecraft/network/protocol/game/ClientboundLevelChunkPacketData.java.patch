@@ -39,7 +39,7 @@
          this.blockEntitiesData = Lists.newArrayList();
          int totalTileEntities = 0; // Paper - Handle oversized block entities in chunks
  
-@@ -73,6 +_,31 @@
+@@ -73,6 +_,36 @@
              this.blockEntitiesData.add(ClientboundLevelChunkPacketData.BlockEntityInfo.create(entryx.getValue()));
          }
      }
@@ -62,6 +62,11 @@
 +        CompoundTag tag = new CompoundTag();
 +        heightmaps.forEach((type, data) -> tag.put(type.getSerializationKey(), new LongArrayTag(data)));
 +        return new ClientboundLevelChunkPacketData(tag, this.buffer);
++    }
++
++    /** For verify mode: with the heightmaps of another packet of the same chunk. Those of this one can be the live ones. */
++    ClientboundLevelChunkPacketData weft$copyWith(ClientboundLevelChunkPacketData other) {
++        return new ClientboundLevelChunkPacketData(other.heightmaps, this.buffer);
 +    }
 +
 +    void weft$unshare() {

@@ -59,4 +59,12 @@ class GiveWayTest {
         assertTrue(GiveWay.isShort(80_000_000L, 31_250_000L, 16_000_000L)); // and a real one is still seen
         assertFalse(GiveWay.isShort(20_000_000L, 0L, 0L));
     }
+
+    /** The number of the system: the pauses of the garbage collector and the waits for the disk are not in it. */
+    @Test
+    void whatTheSystemCounts() {
+        assertTrue(GiveWay.isShort(80_000_000L, 11_000_000L));
+        assertFalse(GiveWay.isShort(80_000_000L, 9_000_000L));
+        assertFalse(GiveWay.isShort(20_000_000L, 19_000_000L));
+    }
 }

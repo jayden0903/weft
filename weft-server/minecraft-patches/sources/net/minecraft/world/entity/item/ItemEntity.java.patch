@@ -116,14 +116,36 @@
          if (this.isInvulnerableToBase(damageSource)) {
              return false;
          } else if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING) && damageSource.getEntity() instanceof Mob) {
-@@ -430,6 +_,7 @@
+@@ -430,6 +_,14 @@
  
      @Override
      public void playerTouch(Player entity) {
-+        if (this.pickupDelay <= 0 && (weft.lane.Steps.isStep(org.bukkit.event.player.PlayerAttemptPickupItemEvent.getHandlerList(), org.bukkit.event.player.PlayerPickupItemEvent.getHandlerList()) || weft.lane.Steps.isStep(org.bukkit.event.entity.EntityPickupItemEvent.getHandlerList()))) { weft.lane.Lane.call(() -> { if (!this.isRemoved() && !entity.isRemoved()) this.playerTouch(entity); }); return; } // Weft - lane
++        if (this.pickupDelay <= 0 && (weft.lane.Steps.isStep(org.bukkit.event.player.PlayerAttemptPickupItemEvent.getHandlerList(), org.bukkit.event.player.PlayerPickupItemEvent.getHandlerList()) || weft.lane.Steps.isStep(org.bukkit.event.entity.EntityPickupItemEvent.getHandlerList()))) { final weft.lane.PickUp rest = weft.lane.PickUp.ifRestIsQuiet(); weft.lane.Lane.call(() -> { if (!this.isRemoved() && !entity.isRemoved()) this.weft$touch(entity, rest); }); if (rest != null && rest.item != null) this.weft$pickUp(entity, rest.item, rest.type, rest.count, rest.flies); return; } // Weft - lane
++        // Weft start - lane
++        this.weft$touch(entity, null);
++    }
++
++    /** @param rest to write down there what is left after the listeners, or null to do it at once */
++    private void weft$touch(Player entity, @Nullable weft.lane.PickUp rest) {
++        // Weft end - lane
          if (!this.level().isClientSide) {
              ItemStack item = this.getItem();
              Item item1 = item.getItem();
+@@ -496,6 +_,14 @@
+             }
+             // CraftBukkit end
+             // Paper end - PlayerAttemptPickupItemEvent
++            // Weft start - lane
++            if (rest != null) rest.leave(item, item1, count, flyAtPlayer); else this.weft$pickUp(entity, item, item1, count, flyAtPlayer);
++        }
++    }
++
++    private void weft$pickUp(Player entity, ItemStack item, Item item1, int count, boolean flyAtPlayer) {
++        {
++            // Weft end - lane
+             if (this.pickupDelay == 0 && (this.target == null || this.target.equals(entity.getUUID())) && entity.getInventory().add(item)) {
+                 if (flyAtPlayer) // Paper - PlayerPickupItemEvent
+                 entity.take(this, count);
 @@ -524,6 +_,7 @@
      @Nullable
      @Override

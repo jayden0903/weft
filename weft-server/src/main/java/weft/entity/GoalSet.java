@@ -45,6 +45,39 @@ public final class GoalSet extends ObjectLinkedOpenHashSet<WrappedGoal> {
         return this.array;
     }
 
+    /** The goals that have fields for entities, once for each of these, and where they are. Whom they refer to changes at any time, but not that. */
+    @Nullable
+    private Object[] holders;
+    private long[] offsets;
+    @Nullable
+    private WrappedGoal[] heldBy;
+
+    /** For {@link weft.turn.Links}: the goals and the fields of them that can refer to an entity, or null if a goal says itself what it wraps. {@link #fields} belongs to it. */
+    @Nullable
+    public Object[] holders() {
+        final WrappedGoal[] goals = this.array();
+        if (this.heldBy != goals) {
+            final java.util.List<Object> holders = new java.util.ArrayList<>();
+            final it.unimi.dsi.fastutil.longs.LongArrayList offsets = new it.unimi.dsi.fastutil.longs.LongArrayList();
+            boolean plain = true;
+            for (final WrappedGoal goal : goals) {
+                plain &= goal.getClass() == WrappedGoal.class;
+                for (final long offset : weft.turn.Links.fields(goal.getGoal())) {
+                    holders.add(goal.getGoal());
+                    offsets.add(offset);
+                }
+            }
+            this.holders = plain ? holders.toArray() : null;
+            this.offsets = offsets.toLongArray();
+            this.heldBy = goals;
+        }
+        return this.holders;
+    }
+
+    public long[] fields() {
+        return this.offsets;
+    }
+
     public void reportTo(final GoalDraws draws) {
         this.draws = draws;
     }

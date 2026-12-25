@@ -407,10 +407,14 @@ public final class BrainPlan<E extends LivingEntity> {
             }
             final BehaviorControl<? super E> behavior = this.all[i];
             if ((this.groups & 1L << group) != 0L && behavior.getStatus() == Behavior.Status.STOPPED) {
-                final long random = random(level.random) + 31L * random(entity.getRandom());
+                final long random = random(level.random);
+                final long own = random(entity.getRandom());
                 final boolean started = behavior.tryStart(level, entity, gameTime);
-                Verify.check("brain.plan.skipped", !started && random == random(level.random) + 31L * random(entity.getRandom()) && brain.weft$bits != null && this.present0 == brain.weft$bits.present0 && this.present1 == brain.weft$bits.present1,
-                    () -> behavior.debugString() + " of " + entity + " started");
+                final boolean drew = random != random(level.random);
+                final boolean drewOwn = own != random(entity.getRandom());
+                final boolean known = brain.weft$bits != null && this.present0 == brain.weft$bits.present0 && this.present1 == brain.weft$bits.present1;
+                Verify.check("brain.plan.skipped", !started && !drew && !drewOwn && known,
+                    () -> behavior.debugString() + " of " + entity + (started ? " started" : " did not start") + (drew ? ", a random number of the level was drawn" : "") + (drewOwn ? ", one of its own was drawn" : "") + (known ? "" : ", its memories changed"));
             }
         }
     }

@@ -24,6 +24,7 @@ import weft.area.Watcher;
 import weft.area.Work;
 import weft.state.Shared;
 import weft.state.TurnState;
+import weft.team.Team;
 
 /**
  * The entity tracker's loop for a level, by several threads. For an entity the tracker reads the entity and the players, and writes only what belongs to that entity's tracker.
@@ -144,7 +145,7 @@ public final class TrackerPass extends Work implements Watcher {
         }
         final int threads = Crew.teamSize();
         final TrackerPass pass = new TrackerPass(area, area.level.getChunkSource().chunkMap, view, entities, size, threads);
-        if (!TapeStrips.open(area.level, threads, pass.strips)) {
+        if (!TapeStrips.open(area.level, threads, pass.strips + 1)) { // and one for what the main thread does afterwards
             return null;
         }
         if (eyes.length < threads) {
@@ -209,6 +210,13 @@ public final class TrackerPass extends Work implements Watcher {
     }
 
     // ---- beside the chunks
+
+    /** Any thread, while the main thread waits, before {@link #begin}: what has changed about the players since the last tick. */
+    public static void ahead(final Area area) {
+        if (BESIDE.on() && ViewTracker.enabled() && area.view().wasServerOnly()) {
+            area.view().beginAhead(area.level, area.ownsLists() ? area.players() : null);
+        }
+    }
 
     /** Before the chunks of the area tick: the other threads begin with the tracker. Main thread, which runs the area. */
     public static void begin(final Area area) {
@@ -290,27 +298,61 @@ public final class TrackerPass extends Work implements Watcher {
     /** It is the tracker's turn: everything goes out in the order of the list, those who came last at the end. Main thread, which runs the area. */
     public static void end(final Area area) {
         final TrackerPass pass = beside;
+        boolean keeps = false;
         try {
             final long start = System.nanoTime();
-            ChangedBlocks.help(); // the others are still at the entities
+            final long x15h = weft.Timings.start(); ChangedBlocks.help(); weft.Timings.end(weft.Timings.Phase.X_BLOCKS_HELP, x15h); // the others are still at the entities
             final long blocks = System.nanoTime() - start;
-            pass.join();
+            final long x15j = weft.Timings.start(); pass.join(); weft.Timings.end(weft.Timings.Phase.X_TRACKER_JOIN, x15j);
             final long rest = System.nanoTime();
-            ChangedBlocks.end();
+            final long x15b = weft.Timings.start(); ChangedBlocks.end(); weft.Timings.end(weft.Timings.Phase.X_BLOCKS_END, x15b);
             spent -= blocks + System.nanoTime() - rest; // with one thread the tracker does not do that
+            keeps = KEEPS.on() && pass.failure == null && Team.sendsKept(area);
+            if (keeps) {
+                pass.endInStrip();
+            }
         } finally {
-            pass.close();
+            final long x15c = weft.Timings.start();
+            pass.unwatch();
+            if (!keeps || !TapeStrips.keep()) {
+                TapeStrips.close(); // nothing if it was done before
+            }
+            weft.Timings.end(weft.Timings.Phase.X_TRACKER_STRIPS, x15c);
             beside = null;
         }
         pass.throwFailure();
-        for (int i = 0; i < pass.added.size(); ++i) {
-            final Entity entity = pass.added.get(i);
+        pass.lookAtOthers(); // nobody any more if they were looked at before
+        TrackerBatch.finish();
+    }
+
+    /** What the threads have sent goes out when they are at the turns of the entities already, see {@link TapeStrips#keep}. */
+    private static final Switch KEEPS = Switch.of("crowd.trackersends", true);
+
+    /** Main thread, when everybody else is done: whoever has something to send comes behind all strips. */
+    private void endInStrip() {
+        final Here here = Here.now();
+        final TapeStrip before = here.turn.strip;
+        final TapeStrip tape = TapeStrips.of(0);
+        here.turn.strip = tape;
+        tape.begin(this.strips);
+        try {
+            this.lookAtOthers();
+        } finally {
+            TapeStrips.end(tape, this.strips);
+            here.turn.strip = before;
+        }
+    }
+
+    /** Main thread: those that have come since the threads began. */
+    private void lookAtOthers() {
+        for (int i = 0; i < this.added.size(); ++i) {
+            final Entity entity = this.added.get(i);
             final ChunkMap.TrackedEntity tracker = entity.moonrise$getTrackedEntity();
-            if (tracker != null && entity.level() == area.level) {
-                pass.map.weft$track(tracker, entity, pass.idle);
+            if (tracker != null && entity.level() == this.area.level) {
+                this.map.weft$track(tracker, entity, this.idle);
             }
         }
-        TrackerBatch.finish();
+        this.added.clear();
     }
 
     /** See {@link ChunkSends#stop}. */

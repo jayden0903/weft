@@ -4,8 +4,10 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.io.FastByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.Util;
@@ -39,6 +41,10 @@ public record PlayerData(Path folder, String uuid, String name, byte[] bytes, in
             try (GZIPOutputStream out = new GZIPOutputStream(compressed)) {
                 out.write(this.bytes, 0, this.length);
             }
+            if (DiskConfirm.isOn()) {
+                this.replace(compressed);
+                return;
+            }
             final Path latest = Files.createTempFile(this.folder, this.uuid + "-", ".dat");
             // like NbtIo, but in one piece: with SYNC the disk has to confirm every single one
             try (var out = Files.newOutputStream(latest, StandardOpenOption.SYNC, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
@@ -47,6 +53,29 @@ public record PlayerData(Path folder, String uuid, String name, byte[] bytes, in
             Util.safeReplaceFile(this.path(), latest, this.folder.resolve(this.uuid + ".dat_old"));
         } catch (final Exception e) {
             LogUtils.getLogger().warn("Failed to save player data for {}", this.name, e);
+        }
+    }
+
+    /** The same, but the disk confirms the file after it has got its name. */
+    private void replace(final FastByteArrayOutputStream compressed) throws IOException {
+        final Path path = this.path();
+        final boolean confirmed = DiskConfirm.settle(path);
+        final Path latest = Files.createTempFile(this.folder, this.uuid + "-", ".dat");
+        final FileChannel file = DiskConfirm.write(latest, compressed.array, compressed.length);
+        boolean isThere = false;
+        try {
+            if (confirmed) {
+                Util.safeReplaceFile(path, latest, this.folder.resolve(this.uuid + ".dat_old"));
+            } else {
+                Files.move(latest, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+            isThere = true;
+        } finally {
+            if (isThere) {
+                DiskConfirm.later(path, this.name, file);
+            } else { // what the disk says about this one says nothing about the file that still has the name
+                file.close();
+            }
         }
     }
 }

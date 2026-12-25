@@ -156,12 +156,12 @@
          }
  
          for (int i = 0, len = tasks.size(); i < len; ++i) {
-@@ -829,16 +_,24 @@
+@@ -829,16 +_,32 @@
       */
      @Deprecated
      public PrioritisedExecutor.PrioritisedTask scheduleChunkTask(final Runnable run, final Priority priority) {
 -        return this.mainThreadExecutor.queueTask(run, priority);
-+        return this.mainThreadExecutor.queueTask(weft.area.ChunkWork.task(this.world, 0, 0, run), priority); // Weft - areas
++        return weft$queued(this.mainThreadExecutor.queueTask(weft.area.ChunkWork.task(this.world, 0, 0, run), priority)); // Weft - areas, and wake the main thread
      }
  
      public PrioritisedExecutor.PrioritisedTask createChunkTask(final int chunkX, final int chunkZ, final Runnable run) {
@@ -169,7 +169,15 @@
      }
  
 +    // Weft start - the main thread sleeps until the next tick unless somebody wakes it
++    /** There is a task for the main thread: it goes on if it waits for a chunk, or for the areas. */
++    private static PrioritisedExecutor.PrioritisedTask weft$queued(final PrioritisedExecutor.PrioritisedTask task) {
++        weft.engine.Nap.chunkWork();
++        weft.lane.Lane.wakeMain();
++        return task;
++    }
++
 +    public void weft$wakeMain() {
++        weft$queued(null);
 +        if (weft.worldgen.GenPipe.WAKE.on()) {
 +            this.world.getServer().weft$wakeForChunks();
 +        }
@@ -188,7 +196,7 @@
      public PrioritisedExecutor.PrioritisedTask scheduleChunkTask(final int chunkX, final int chunkZ, final Runnable run,
                                                                   final Priority priority) {
 -        return this.mainThreadExecutor.queueTask(run, priority);
-+        return this.mainThreadExecutor.queueTask(weft.area.ChunkWork.task(this.world, chunkX, chunkZ, run), priority); // Weft - areas
++        return weft$queued(this.mainThreadExecutor.queueTask(weft.area.ChunkWork.task(this.world, chunkX, chunkZ, run), priority)); // Weft - areas, and wake the main thread
      }
  
      public boolean halt(final boolean sync, final long maxWaitNS) {

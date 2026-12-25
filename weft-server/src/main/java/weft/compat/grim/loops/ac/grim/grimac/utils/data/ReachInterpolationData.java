@@ -17,6 +17,16 @@ public class ReachInterpolationData {
         return this.targetLocation;
     }
 
+    /** See {@link weft.compat.grim.loops.ac.grim.grimac.utils.data.packetentity.PacketEntity#weft$ahead}. */
+    @Add
+    public int weft$ahead(final boolean moves) {
+        if (!moves) {
+            return this.interpolationSteps;
+        }
+        final SimpleCollisionBox start = this.startingLocation, target = this.targetLocation;
+        return this.interpolationSteps + (start == null ? 0 : (int) start.minX) + (target == null ? 0 : (int) target.minX);
+    }
+
     /** Whether every further step leaves this as it is: it is at the target, and cannot be anywhere else. */
     @Add
     public boolean weft$rests() {

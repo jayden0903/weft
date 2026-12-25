@@ -136,7 +136,7 @@ class LoopsTest {
                 classes.put(entry.getKey() + ".class", bytes);
             }
             final Map<String, byte[]> changed = part.patch("2.3.74", classes);
-            assertEquals(5, changed.size());
+            assertEquals(7, changed.size());
             final ClassLoader loader = new ClassLoader(LoopsTest.class.getClassLoader()) {
                 @Override
                 protected Class<?> findClass(final String name) throws ClassNotFoundException {

@@ -1,5 +1,6 @@
 package weft.compat.grim.loops.ac.grim.grimac.utils.data.packetentity;
 
+import java.util.List;
 import java.util.Optional;
 import weft.Weft;
 import weft.compat.ClassTemplate.Add;
@@ -8,6 +9,7 @@ import weft.compat.grim.Loops;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.attribute.Attribute;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.util.Vector3d;
 import weft.compat.grim.loops.ac.grim.grimac.utils.collisions.datatypes.SimpleCollisionBox;
 import weft.compat.grim.loops.ac.grim.grimac.utils.data.TrackedPosition;
 import weft.compat.grim.loops.ac.grim.grimac.utils.data.attribute.ValuedAttribute;
@@ -18,6 +20,7 @@ public class PacketEntity extends TypedPacketEntity {
 
     public TrackedPosition trackedServerPosition;
     private EntityInterpolation interpolation;
+    public final List<PacketEntity> passengers = null;
 
     /** Touches nothing, as no comparison with it is true. */
     @Add
@@ -48,6 +51,18 @@ public class PacketEntity extends TypedPacketEntity {
         final SimpleCollisionBox box = this.getPossibleCollisionBoxes();
         way.weft$measure(this.weft$reach());
         return box;
+    }
+
+    /** @param moves whether it is going to be told of a move, or only takes its next step. For {@link Loops#seen}. */
+    @Add
+    public final int weft$ahead(final boolean moves) {
+        int seen = this.passengers.size();
+        if (moves) {
+            final TrackedPosition tracked = this.trackedServerPosition;
+            final Vector3d place = tracked == null ? null : tracked.getPos();
+            seen += place == null ? 0 : (int) place.x;
+        }
+        return this.interpolation instanceof final LegacyEntityInterpolation way ? seen + way.weft$ahead(moves) : seen;
     }
 
     @Add

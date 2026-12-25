@@ -21,7 +21,7 @@ public final class Listeners {
 
     /**
      * Class: the types of packets that it acts on. With a star: only if the packet is about the player himself or what he rides, whose number
-     * comes first in the packet; for any other it reads the packet at most.
+     * comes first in the packet; for any other it reads the packet at most. With a plus: it can be told what is in the packet, see {@link Moves}.
      */
     private static final String TABLE = """
         events.packets.BedStateTracker: USE_BED ENTITY_ANIMATION*
@@ -57,7 +57,7 @@ public final class Listeners {
         checks.impl.velocity.ExplosionHandler: EXPLOSION
         checks.impl.velocity.KnockbackHandler: ENTITY_VELOCITY*
         events.packets.PacketChangeGameState: CHANGE_GAME_STATE
-        events.packets.PacketEntityReplication: SPAWN_LIVING_ENTITY SPAWN_PAINTING PLAYER_INFO SPAWN_PLAYER WINDOW_CONFIRMATION SPAWN_ENTITY WINDOW_ITEMS SET_SLOT ENTITY_STATUS OPEN_HORSE_WINDOW ENTITY_RELATIVE_MOVE ENTITY_RELATIVE_MOVE_AND_ROTATION ENTITY_ROTATION OPEN_WINDOW PING DESTROY_ENTITIES REMOVE_ENTITY_EFFECT ENTITY_METADATA ATTACH_ENTITY ENTITY_EQUIPMENT SET_PASSENGERS ENTITY_TELEPORT UPDATE_ATTRIBUTES ENTITY_EFFECT PLAYER_INFO_REMOVE PLAYER_INFO_UPDATE ENTITY_POSITION_SYNC
+        events.packets.PacketEntityReplication: SPAWN_LIVING_ENTITY SPAWN_PAINTING PLAYER_INFO SPAWN_PLAYER WINDOW_CONFIRMATION SPAWN_ENTITY WINDOW_ITEMS SET_SLOT ENTITY_STATUS OPEN_HORSE_WINDOW ENTITY_RELATIVE_MOVE+ ENTITY_RELATIVE_MOVE_AND_ROTATION+ ENTITY_ROTATION+ OPEN_WINDOW PING DESTROY_ENTITIES REMOVE_ENTITY_EFFECT ENTITY_METADATA ATTACH_ENTITY ENTITY_EQUIPMENT SET_PASSENGERS ENTITY_TELEPORT UPDATE_ATTRIBUTES ENTITY_EFFECT PLAYER_INFO_REMOVE PLAYER_INFO_UPDATE ENTITY_POSITION_SYNC+
         events.packets.PacketPlayerAbilities: PLAYER_ABILITIES
         events.packets.PacketWorldBorder: WORLD_BORDER INITIALIZE_WORLD_BORDER WORLD_BORDER_CENTER WORLD_BORDER_LERP_SIZE WORLD_BORDER_SIZE
         utils.latency.CompensatedInventory: CLOSE_WINDOW WINDOW_ITEMS SET_SLOT OPEN_HORSE_WINDOW OPEN_WINDOW SET_PLAYER_INVENTORY
@@ -105,7 +105,11 @@ public final class Listeners {
     /** What this one does with this type of packet, as in {@link PacketWatcher}. */
     private static int look(final Map<String, Set<String>> table, final Object listener, final String type) {
         final Set<String> types = table.get(listener.getClass().getName());
-        return types == null || types.contains(type) ? PacketWatcher.ACTS : types.contains(type + '*') ? PacketWatcher.ASKS : PacketWatcher.IGNORES;
+        if (types == null || types.contains(type)) {
+            return PacketWatcher.ACTS;
+        }
+        final boolean asks = types.contains(type + '*'), does = types.contains(type + '+');
+        return asks && does ? PacketWatcher.ACTS : asks ? PacketWatcher.ASKS : does ? PacketWatcher.DOES : PacketWatcher.IGNORES;
     }
 
     private final Object[] all;
@@ -116,6 +120,7 @@ public final class Listeners {
     private final Object[][] late;
     private final byte[] lookEarly; // by the number of the packet
     private final byte[] lookLate;
+    private final byte[] moves; // which of Moves it is
 
     /**
      * @param all     the listeners in their order, asked for by identity later
@@ -142,6 +147,15 @@ public final class Listeners {
         this.late = acting(all, early, false, types);
         this.lookEarly = looks(this.early, types, numbers);
         this.lookLate = looks(this.late, types, numbers);
+        this.moves = new byte[numbers.length];
+        for (int number = 0; number < numbers.length; ++number) {
+            final boolean isAlone = this.lookLate[number] == PacketWatcher.DOES && this.lookEarly[number] == PacketWatcher.IGNORES;
+            this.moves[number] = (byte) (isAlone ? Moves.TYPES.indexOf(types[numbers[number]]) : -1);
+            if (this.complete && numbers[number] >= 0) { // it is known who they are, so each of them can be given the packet
+                this.lookEarly[number] = given(this.lookEarly[number]);
+                this.lookLate[number] = given(this.lookLate[number]);
+            }
+        }
     }
 
     private static Object[][] acting(final Object[] all, final boolean[] early, final boolean which, final String[] types) {
@@ -174,8 +188,20 @@ public final class Listeners {
         return out;
     }
 
+    private static byte given(final byte look) {
+        return look == PacketWatcher.ACTS ? PacketWatcher.DOES : look;
+    }
+
+    /** What the two passes need together: whoever is given the packet does both. */
+    private static int given(final int one, final int other) {
+        return one == PacketWatcher.ACTS || other == PacketWatcher.ACTS ? PacketWatcher.ACTS : one == PacketWatcher.DOES || other == PacketWatcher.DOES ? PacketWatcher.DOES : both(one, other);
+    }
+
     private static int both(final int one, final int other) {
-        return one == PacketWatcher.ACTS || other == PacketWatcher.ACTS ? PacketWatcher.ACTS : Math.max(one, other);
+        if (one == PacketWatcher.IGNORES || other == PacketWatcher.IGNORES) {
+            return one == PacketWatcher.IGNORES ? other : one;
+        }
+        return one == PacketWatcher.ASKS && other == PacketWatcher.ASKS ? PacketWatcher.ASKS : PacketWatcher.ACTS;
     }
 
     /** Whether this was made for this list. */
@@ -202,7 +228,13 @@ public final class Listeners {
             return PacketWatcher.ACTS;
         }
         final int late = isLate ? this.lookLate[packet] : PacketWatcher.IGNORES;
-        return isEarly ? both(late, this.lookEarly[packet]) : late;
+        final int look = isEarly ? given(late, this.lookEarly[packet]) : late;
+        return look == PacketWatcher.DOES && !PassPart.DIRECT.on() && this.move(packet, client) < 0 ? PacketWatcher.ACTS : look;
+    }
+
+    /** Which of the {@link Moves} has this number, -1 for none. */
+    public int move(final int packet, final @Nullable Object client) {
+        return client == this.version && Moves.SWITCH.on() ? this.moves[packet] : -1;
     }
 
     /** Those checks of a player that have to be called, in their order, in an array of the same class. An unknown one always is. */

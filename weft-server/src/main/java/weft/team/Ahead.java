@@ -27,14 +27,31 @@ final class Ahead implements Runnable {
     @Nullable private Cards cards;
     private int version;
     private int threads;
+    private double part;
+    private boolean isPrepared;
     /** How many were known when it was begun. */
     private int interests;
 
+    /** The other thread also writes the cards of those that have changed since the last pass. */
+    private static final weft.Switch CARDS = weft.Switch.of("team.aheadCards", true);
+
+    /** New ones at the end of the list have their turns after the plan. Off: the plan is made again for them. */
+    private static final weft.Switch LATE = weft.Switch.of("team.late", true);
+
+    /** Other threads take pieces of the second step when they have nothing else to do: it is most of a plan, and the main thread can be at the turns before one thread is done with it. */
+    private static final weft.Switch PIECES = weft.Switch.of("team.aheadPieces", true);
+
+    private final weft.area.Split split = new weft.area.Split(this::use);
+
     // counted
     long used;
+    long followed;
     long late;
     long withdrawn;
     long changed;
+    /** By the set of reasons, see {@link Cards#reasons}. */
+    private final int[] why = new int[32];
+    private long changedCards;
     /** What the main thread needs for this, and the other one. */
     long nanos;
     long otherNanos;
@@ -47,16 +64,29 @@ final class Ahead implements Runnable {
     void begin(final Cards cards, final int threads, final double part) {
         final long start = System.nanoTime();
         this.drop();
-        cards.isAsBefore(); // the cards of those that somebody has written: nobody else can say when that is over. Everything else is for the other thread
-        this.plan.prepare(cards, cards.size, threads, part);
         this.member.reset();
         this.cards = cards;
-        this.version = cards.version;
         this.threads = threads;
-        this.interests = Interests.count();
+        this.part = part;
+        if (CARDS.on()) {
+            cards.beginAhead();
+            Cards.unsettled = true;
+            this.isPrepared = false;
+        } else {
+            cards.isAsBefore();
+            this.prepare();
+            this.isPrepared = true;
+        }
         this.state.set(OFFERED);
         Crew.aside(this);
         this.nanos += System.nanoTime() - start;
+    }
+
+    private void prepare() {
+        this.plan.prepare(this.cards, this.cards.size, this.threads, this.part);
+        this.version = this.cards.version;
+        java.util.Arrays.fill(this.cards.reasons, 0);
+        this.interests = Interests.count();
     }
 
     @Override
@@ -67,10 +97,19 @@ final class Ahead implements Runnable {
         final long start = System.nanoTime();
         int end = FAILED;
         try {
+            if (!this.isPrepared) {
+                this.cards.finishAhead(); // of those that somebody has written since the last pass
+                this.prepare();
+                Cards.unsettled = false;
+            }
             this.cards.sort();
             this.plan.enter(this.member);
-            for (int piece = 0; piece < this.plan.pieceCount; ++piece) {
-                this.plan.use(piece);
+            if (PIECES.on()) {
+                this.split.run(this.plan.pieceCount);
+            } else {
+                for (int piece = 0; piece < this.plan.pieceCount; ++piece) {
+                    this.plan.use(piece);
+                }
             }
             this.plan.link(this.member, this.threads);
             end = this.interests == Interests.count() ? DONE : FAILED;
@@ -79,9 +118,16 @@ final class Ahead implements Runnable {
                 LOGGER.error("A plan could not be made ahead", thrown);
             }
         } finally {
+            Cards.unsettled = false;
             this.otherNanos += System.nanoTime() - start;
             this.state.set(end);
         }
+    }
+
+    private void use(final int piece) {
+        final long start = weft.Picture.start();
+        this.plan.use(piece);
+        weft.Picture.end(weft.Picture.Piece.USE, piece, start);
     }
 
     boolean isBusy() {
@@ -98,6 +144,7 @@ final class Ahead implements Runnable {
     /** Afterwards nobody makes a plan. */
     private void stop() {
         if (this.state.compareAndSet(OFFERED, NOTHING)) {
+            Cards.unsettled = false;
             ++this.withdrawn;
             return;
         }
@@ -109,6 +156,9 @@ final class Ahead implements Runnable {
     /** Main thread, at the start of a pass. Whether there is a plan for it. If not, the cards are up to date, but nobody has planned. */
     boolean take(final Cards cards, final int threads) {
         final int before = this.state.get();
+        if (this.split.has()) {
+            this.split.take();
+        }
         this.stop();
         final int state = this.state.getAndSet(NOTHING);
         final boolean own = this.cards == cards;
@@ -122,7 +172,18 @@ final class Ahead implements Runnable {
             return false;
         }
         if (!cards.isAsBefore() || cards.version != this.version) {
+            if (LATE.on() && cards.version == this.version + 1 && cards.reasons[4] == 1 && cards.reasons[0] + cards.reasons[1] + cards.reasons[2] + cards.reasons[3] == 0 && this.plan.follow(cards.size, threads)) {
+                ++this.followed;
+                this.plan.renew();
+                return true;
+            }
             ++this.changed;
+            int kinds = 0;
+            for (int i = 0; i < cards.reasons.length; ++i) {
+                kinds |= cards.reasons[i] > 0 ? 1 << i : 0;
+            }
+            ++this.why[kinds];
+            this.changedCards += cards.reasons[0];
             cards.update();
             return false;
         }
@@ -144,10 +205,19 @@ final class Ahead implements Runnable {
     }
 
     String describe() {
-        final double passes = Math.max(1L, this.used + this.late + this.changed);
-        final String line = String.format(java.util.Locale.ROOT, "plan made ahead: used %d, not ready %d, withdrawn %d, somebody has moved %d; for each the main thread %.1f us, the other one %.1f us", this.used, this.late,
+        final double passes = Math.max(1L, this.used + this.followed + this.late + this.changed);
+        final String line = String.format(java.util.Locale.ROOT, "plan made ahead: used %d, with new ones behind it %d, not ready %d, withdrawn %d, somebody has moved %d; for each the main thread %.1f us, the other one %.1f us", this.used, this.followed, this.late,
             this.withdrawn, this.changed, this.nanos / passes / 1e3, this.otherNanos / passes / 1e3);
-        this.used = this.late = this.withdrawn = this.changed = this.nanos = this.otherNanos = 0L;
-        return line;
+        final StringBuilder reasons = new StringBuilder("; reasons (1 card, 2 gone, 4 links, 8 closed, 16 new):");
+        for (int i = 0; i < this.why.length; ++i) {
+            if (this.why[i] != 0) {
+                reasons.append(' ').append(i).append(':').append(this.why[i]);
+            }
+            this.why[i] = 0;
+        }
+        reasons.append(", cards changed ").append(this.changedCards);
+        this.changedCards = 0L;
+        this.used = this.followed = this.late = this.withdrawn = this.changed = this.nanos = this.otherNanos = 0L;
+        return line + reasons;
     }
 }

@@ -67,6 +67,14 @@
          return playerQuitEvent.quitMessage(); // Paper - Adventure
      }
  
+@@ -604,6 +_,7 @@
+         // if (this.bans.isBanned(gameProfile)) {
+         //     UserBanListEntry userBanListEntry = this.bans.get(gameProfile);
+         // Moved from processLogin
++        weft.net.LeaveQueue.beforeLogin(this, gameProfile); // Weft - many leaves at once
+         UUID uuid = gameProfile.getId();
+         List<ServerPlayer> list = Lists.newArrayList();
+ 
 @@ -841,6 +_,7 @@
          // Save player file again if they were disconnected
          if (player.connection.isDisconnected()) {

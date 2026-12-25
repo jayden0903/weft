@@ -72,20 +72,33 @@ public final class TapeStrip {
     private record Shown(ChunkMap.TrackedEntity tracker, Entity entity, PlayerNumbers numbers, List<ServerPlayer> viewers, Packet<?> packet) implements Step {
         @Override
         public void run() {
-            if (this.entity.moonrise$getTrackedEntity() != this.tracker) {
-                return;
-            }
+            this.decided().run();
+        }
+
+        /** Main thread, while nobody else writes what it reads. */
+        Told decided() {
             final List<ServerPlayer> left = new ArrayList<>(this.viewers.size());
+            if (this.entity.moonrise$getTrackedEntity() != this.tracker) {
+                return new Told(this.entity, this.numbers, left, null, this.packet);
+            }
             for (final ServerPlayer player : this.viewers) {
                 if (this.tracker.seenBy.contains(player.connection)) {
                     left.add(player);
                 }
             }
-            if (left.size() > 1 && Tape.MAIN.broadcast(this.numbers, this.packet, this.numbers.audience(left), true, this.entity)) {
+            return new Told(this.entity, this.numbers, left, left.size() > 1 ? this.numbers.audience(left) : null, this.packet);
+        }
+    }
+
+    /** The same after it was found out who sees it: nothing of the server is looked at any more. */
+    private record Told(Entity entity, PlayerNumbers numbers, List<ServerPlayer> viewers, @Nullable Audience audience, Packet<?> packet) implements Step {
+        @Override
+        public void run() {
+            if (this.audience != null && Tape.MAIN.broadcast(this.numbers, this.packet, this.audience, true, this.entity)) {
                 return;
             }
-            final SharedPacket shared = left.size() > 1 ? new SharedPacket(this.packet, true) : null; // a plugin may write into the object of one of them
-            for (final ServerPlayer player : left) {
+            final SharedPacket shared = this.viewers.size() > 1 ? new SharedPacket(this.packet, true) : null; // a plugin may write into the object of one of them
+            for (final ServerPlayer player : this.viewers) {
                 player.connection.send(shared == null ? this.packet : shared.object(player.connection.connection));
             }
         }
@@ -105,6 +118,10 @@ public final class TapeStrip {
     Audience[] audiences = new Audience[256];
     int size;
     private int end;
+    /** One of them is not only a packet: it looks at the server when its turn has come. */
+    boolean looks;
+    /** There is a {@link Shown} in it. */
+    private boolean shows;
 
     TapeStrip(final int slot) {
         this.slot = slot;
@@ -159,6 +176,7 @@ public final class TapeStrip {
         if (strip == null) {
             return false;
         }
+        strip.looks = true;
         strip.add(new Task(task));
         return true;
     }
@@ -169,6 +187,7 @@ public final class TapeStrip {
         if (strip == null) {
             return false;
         }
+        strip.shows = true;
         strip.add(new Shown((ChunkMap.TrackedEntity)tracker, entity, numbers, viewers, packet));
         return true;
     }
@@ -224,6 +243,7 @@ public final class TapeStrip {
             return false;
         }
         if (this.roster.injections != null && !this.roster.injections.ignores(packet, about, audience)) {
+            this.looks = true;
             this.add(new Seen(this.roster, numbers, packet, audience, ownObjects, about));
             return true;
         }
@@ -279,6 +299,9 @@ public final class TapeStrip {
         for (int i = from; i < to; ) {
             if (this.packets[i] instanceof final Step step) {
                 this.packets[i++] = null;
+                if (Weft.TIMINGS) { // counted only: a look at the clock for each packet takes longer than the packet, and the more threads have written them the longer
+                    TapeStrips.step(step instanceof final Single single ? single.packet : null);
+                }
                 step.run();
                 continue;
             }
@@ -287,7 +310,20 @@ public final class TapeStrip {
                 ++next;
             }
             tape.append(this, i, next);
+            TapeStrips.appended += next - i;
             i = next;
+        }
+    }
+
+    /** Main thread, when all are done: from now on nothing in it looks at the server when it is sent. */
+    void decide() {
+        if (this.shows) {
+            this.shows = false;
+            for (int i = 0; i < this.size; ++i) {
+                if (this.packets[i] instanceof final Shown shown) {
+                    this.packets[i] = shown.decided();
+                }
+            }
         }
     }
 
@@ -297,6 +333,7 @@ public final class TapeStrip {
         Arrays.fill(this.audiences, 0, this.size, null);
         this.size = 0;
         this.end = 0;
+        this.looks = this.shows = false;
         this.numbers = null;
         this.roster = null;
         this.place = -1;

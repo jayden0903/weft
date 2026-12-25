@@ -11,7 +11,9 @@ import weft.Weft;
  */
 public final class TapeStrips {
 
-    private static final TapeStrips LOOP = new TapeStrips();
+    private static TapeStrips loop = new TapeStrips();
+    /** Of the loop before that one, see {@link #keep}. */
+    private static TapeStrips kept = new TapeStrips();
     static final TapeStrips BLOCKS = new TapeStrips();
 
     private TapeStrip[] strips = {};
@@ -20,7 +22,38 @@ public final class TapeStrips {
     private int places;
     private boolean started;
 
+    // to look at, main thread: packets for several players, and what goes out one by one
+    static long appended;
+    private static long singles;
+    private static long others;
+
     private TapeStrips() {
+    }
+
+    /** With {@code -Dweft.team.ends=true}: which packets went to one player each. */
+    public static final java.util.Map<String, int[]> NAMES = Boolean.getBoolean("weft.team.ends") ? new java.util.TreeMap<>() : null;
+
+    /** @param single null if it is something else than a packet for one player */
+    static void step(final net.minecraft.network.protocol.@org.jspecify.annotations.Nullable Packet<?> single) {
+        if (single == null) {
+            ++others;
+            return;
+        }
+        ++singles;
+        if (NAMES != null) {
+            ++NAMES.computeIfAbsent(single.getClass().getSimpleName(), any -> new int[1])[0];
+        }
+    }
+
+    /** Adds what the last loop has sent. */
+    public static void countInto(final long[] sums) {
+        sums[0] += appended;
+        sums[1] += singles;
+        sums[2] += others;
+    }
+
+    public static String describe(final long[] sums, final double passes) {
+        return String.format(java.util.Locale.ROOT, "%.0f packets for several, %.0f for one and %.1f others", sums[0] / passes, sums[1] / passes, sums[2] / passes);
     }
 
     /**
@@ -32,12 +65,16 @@ public final class TapeStrips {
      * @return false if everybody has to send at once, on one thread
      */
     public static boolean open(final ServerLevel level, final int threads, final int places) {
-        return LOOP.start(level, threads, places);
+        if (!loop.start(level, threads, places)) {
+            return false;
+        }
+        appended = singles = others = 0L;
+        return true;
     }
 
     /** Of the thread with this {@link weft.area.Crew#slot}. */
     public static TapeStrip of(final int slot) {
-        return LOOP.strip(slot);
+        return loop.strip(slot);
     }
 
     /** Any of the threads: what this thread sends from now on belongs to this piece. */
@@ -46,17 +83,47 @@ public final class TapeStrips {
     }
 
     public static void end(final TapeStrip strip, final int place) {
-        LOOP.ends(strip, place);
+        loop.ends(strip, place);
     }
 
     /** When all threads are done: everything goes out, in the order of the loop. */
     public static void close() {
-        LOOP.send();
+        loop.send();
+    }
+
+    /**
+     * Instead of {@link #close}: what the last loop has sent goes out with {@link #sendKept}, while the threads run the next loop already. Until then nobody may send anything else.
+     *
+     * @return false if code of plugins looks at packets, or something looks at the server when it goes out: that may not run beside a loop
+     */
+    public static boolean keep() {
+        final TapeStrips last = loop;
+        final Roster roster = last.started ? last.strips[0].roster : null;
+        if (roster == null || roster.injections != null || roster.direct.isAny()) {
+            return false;
+        }
+        for (final TapeStrip strip : last.strips) {
+            if (strip.looks) {
+                return false;
+            }
+        }
+        for (final TapeStrip strip : last.strips) {
+            strip.decide();
+        }
+        loop = kept;
+        kept = last;
+        return true;
+    }
+
+    /** Main thread, which has no strip then. Nothing if there is nothing. */
+    public static void sendKept() {
+        kept.send();
     }
 
     /** See {@link ChunkSends#stop}. */
     static void stop() {
-        LOOP.drop();
+        loop.drop();
+        kept.drop();
         BLOCKS.drop();
     }
 
@@ -121,6 +188,7 @@ public final class TapeStrips {
         this.started = false;
         --TapeStrip.open;
         if (Weft.VERIFY) {
+            Verify.check("crowd.order.kept", this != loop || !kept.started, () -> "the turns of the entities have not been sent");
             Verify.check("crowd.order.strips", !TapeStrip.waits && (this == BLOCKS || !ChangedBlocks.isWaiting()), () -> "chunks or changed blocks are late");
         }
         try {

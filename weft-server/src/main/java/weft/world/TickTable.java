@@ -22,7 +22,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import weft.MainEpoch;
 import weft.Switch;
 import weft.Timings;
+import weft.Verify;
 import weft.Weft;
+import weft.area.Area;
 import weft.area.Crew;
 import weft.area.Here;
 import weft.lane.Lane;
@@ -164,6 +166,12 @@ public final class TickTable {
     private boolean previewed; // the preview does the turns, and wants to know what changes
 
     private final TickTableCheck verifier; // only in the verify mode
+    @Nullable private Predicate<LevelChunk> paper; // the same
+
+    // only for an area
+    @Nullable private LoopAhead ahead;
+    private boolean lent; // to another thread, see LoopAhead
+    private List<Runnable> waiting = new ArrayList<>(0); // until it is back
 
     /** Like PlayerSquares, with what the table has marked for the player. */
     @FunctionalInterface
@@ -220,7 +228,26 @@ public final class TickTable {
         double x, z, range;
         int[] from = new int[0];
         int[] to = new int[0]; // inclusive, smaller than from if there is none
+        /** How far the point has moved in all since these numbers began. */
+        double way;
+        /** By row: as long as {@link #way} is less, no chunk of the row can have come into the range or left it. */
+        double[] until = {};
+        /** The least of them. */
+        double least;
+
+        void forgetWay() {
+            this.way = 0.0;
+            this.least = -1.0;
+            Arrays.fill(this.until, -1.0);
+        }
     }
+
+    /** Who walks looks only at the rows of chunks of which one can have come into his range or left it since he was there last, not at all of them in each tick. */
+    private static final weft.Switch STEPS = weft.Switch.of("ticktable.steps", true);
+    /** More than all errors of the numbers. */
+    private static final double INEXACT = 1.0E-5;
+    /** After so many blocks the way begins again, so that its errors do not add up. */
+    private static final double LONGEST_WAY = 1000.0;
 
     /** For the whole level. */
     public TickTable(final ServerLevel level, final RandomTicks randomTicks) {
@@ -271,12 +298,15 @@ public final class TickTable {
      *
      * @param paper whether Paper would tick the chunk, only asked in the verify mode
      */
-    public void begin(final Players players, final Predicate<LevelChunk> paper) {
+    public void begin(@Nullable final Players players, final Predicate<LevelChunk> paper) {
         this.takeIn(); // also what the chunk system has done since the front: whoever gets here runs the loop of the whole level
-        players.forEach((player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius) -> { // with the lock of the level if it is for the level
-            this.claim(around);
-            this.update(around.ticks, true, player, player.isSpectator() ? 0.0 : BLOCK_TICK_RANGE, nearX, nearZ, nearRadius);
-        });
+        this.paper = paper;
+        if (players != null) { // else they have their marks already, see mark
+            players.forEach((player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius) -> { // with the lock of the level if it is for the level
+                this.claim(around);
+                this.update(around.ticks, true, player, player.isSpectator() ? 0.0 : BLOCK_TICK_RANGE, nearX, nearZ, nearRadius);
+            });
+        }
         this.running = true;
         if (!this.ofArea && ChunkPreview.isUsable(this.level, this)) {
             Crew.hold(); // they are awake when the loop starts
@@ -333,7 +363,7 @@ public final class TickTable {
 
     /** Whether the rows have to stay where they are. With the lock. */
     private boolean isFixed() {
-        return (this.running || !this.ofArea && Shared.isShared()) && !this.takingIn;
+        return (this.running || this.lent || !this.ofArea && Shared.isShared()) && !this.takingIn;
     }
 
     /**
@@ -364,6 +394,9 @@ public final class TickTable {
             this.setSpawning(0, this.startIndex, 0, false);
         }
         this.passing = inhabited;
+        if (Weft.VERIFY && this.ofArea) {
+            this.verifyMarks(spawning);
+        }
         int from = 0;
         if (!this.ofArea && ChunkPreview.isUsable(this.level, this)) {
             if (this.preview == null) {
@@ -374,7 +407,7 @@ public final class TickTable {
             this.previewed = false;
             Crew.release();
         } else if (TickPlan.SWITCH.on() && this.sections <= Long.SIZE) {
-            this.plan.draw();
+            final long x15d = Timings.start(); this.plan.draw(); Timings.end(Timings.Phase.X_DRAW, x15d);
             this.planned = true;
             from = this.visitPlanned(spawning);
             this.planned = false;
@@ -382,6 +415,22 @@ public final class TickTable {
         this.visit(spawning, from);
         this.inhabited += inhabited;
         this.row = -1;
+    }
+
+    /** Asks for some rows of an area what Paper would ask for the chunk, with a look at the players around. */
+    private void verifyMarks(@Nullable final SpawnLoop spawning) {
+        for (int i = Math.min(32, this.size); i > 0; --i) {
+            final int row = java.util.concurrent.ThreadLocalRandom.current().nextInt(this.size);
+            final LevelChunk chunk = this.chunks[row];
+            final boolean ticks = this.paper.test(chunk);
+            Verify.check("marks.near", this.ticks(row) == ticks, () -> chunk.getPos() + " ticks: " + ticks);
+            if (spawning != null) {
+                Verify.check("marks.spawns", this.mayStart(row) == (ticks && this.level.getChunkSource().chunkMap.anyPlayerCloseEnoughForSpawning(chunk.getPos(), true)), () -> chunk.getPos().toString());
+                if (this.mayStart(row)) {
+                    spawning.verify(chunk, this.openAnywhere(row), this.open(row));
+                }
+            }
+        }
     }
 
     /** A tick in which Paper's loop visits the chunks. Nobody looks after changes from other threads then, so the live blocks are forgotten. */
@@ -806,6 +855,10 @@ public final class TickTable {
 
     /** {@code LevelChunk.weft$starts} was written. */
     public void startsChanged(final LevelChunk chunk) {
+        if (this.lent && Crew.isOwner()) {
+            this.waiting.add(() -> this.startsChanged(chunk));
+            return;
+        }
         synchronized (this.lock()) {
             this.setStarts(chunk.weft$row, chunk.weft$starts);
             this.refreshStartRisk(chunk.weft$row);
@@ -1018,6 +1071,10 @@ public final class TickTable {
 
     /** The chunk may have more or fewer ticking blocks. */
     public void blocksChanged(final LevelChunk chunk) {
+        if (this.lent && Crew.isOwner()) {
+            this.waiting.add(() -> this.blocksChanged(chunk));
+            return;
+        }
         synchronized (this.lock()) {
             final int row = chunk.weft$row;
             this.blockRisk[row] = UNKNOWN;
@@ -1028,6 +1085,10 @@ public final class TickTable {
 
     /** {@code LevelChunk.weft$countRandomTicks} was here. */
     public void blocksCounted(final LevelChunk chunk) {
+        if (this.lent && Crew.isOwner()) {
+            this.waiting.add(() -> this.blocksCounted(chunk));
+            return;
+        }
         synchronized (this.lock()) {
             final int row = chunk.weft$row;
             final boolean unreported = this.blockRisk[row] != UNKNOWN && this.blockRisk[row] != chunk.weft$randomTickHazard;
@@ -1056,6 +1117,10 @@ public final class TickTable {
 
     /** {@code LevelChunk.weft$spawnsAround} is not known any more. */
     public void reachChanged(final LevelChunk chunk) {
+        if (this.lent && Crew.isOwner()) {
+            this.waiting.add(() -> this.reachChanged(chunk));
+            return;
+        }
         synchronized (this.lock()) {
             final int row = chunk.weft$row;
             this.reach[row] = SpawnReach.UNKNOWN;
@@ -1069,6 +1134,7 @@ public final class TickTable {
 
     /** What the chunk's own number of ticks does not include yet. */
     public long inhabited(final LevelChunk chunk) {
+        this.takeBack();
         final int row = chunk.weft$row;
         final byte[] near = this.near;
         if (row < 0 || row >= near.length || (near[row] & TICKS) == 0) { // plugins ask on any thread
@@ -1096,13 +1162,65 @@ public final class TickTable {
             players.forEach((player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius) -> {
                 // as in ChunkMap.anyPlayerCloseEnoughForSpawningInternal
                 this.claim(around);
-                final PlayerNaturallySpawnCreaturesEvent event = player.playerNaturallySpawnedEvent;
-                final double range = player.isSpectator() || event == null || event.isCancelled() ? 0.0
-                    : (double)((event.getSpawnRadius() << 4) * (event.getSpawnRadius() << 4));
-                this.update(around.spawns, false, player, range, nearX, nearZ, nearRadius);
-                this.updateFull(around, countX, countZ, countRadius, player.weft$fullCategories);
+                this.markSpawns(player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius);
             });
         }
+    }
+
+    private void markSpawns(final ServerPlayer player, final Around around, final int nearX, final int nearZ, final int nearRadius, final int countX, final int countZ, final int countRadius) {
+        final PlayerNaturallySpawnCreaturesEvent event = player.playerNaturallySpawnedEvent;
+        final double range = player.isSpectator() || event == null || event.isCancelled() ? 0.0
+            : (double)((event.getSpawnRadius() << 4) * (event.getSpawnRadius() << 4));
+        this.update(around.spawns, false, player, range, nearX, nearZ, nearRadius);
+        this.updateFull(around, countX, countZ, countRadius, player.weft$fullCategories);
+    }
+
+    // ---- the players of an area, before the loop
+
+    public LoopAhead ahead() {
+        if (this.ahead == null) {
+            this.ahead = new LoopAhead(this.area, this);
+        }
+        return this.ahead;
+    }
+
+    /** All marks of one player of the area, instead of {@link #begin} and {@link #updateSpawns}. Whoever has the table, see {@link LoopAhead}: nobody else writes a row meanwhile. */
+    void mark(final ServerPlayer player, final Around around, final int nearX, final int nearZ, final int nearRadius, final int countX, final int countZ, final int countRadius) {
+        this.claim(around);
+        this.update(around.ticks, true, player, player.isSpectator() ? 0.0 : BLOCK_TICK_RANGE, nearX, nearZ, nearRadius);
+        this.markSpawns(player, around, nearX, nearZ, nearRadius, countX, countZ, countRadius);
+    }
+
+    /** The same if nothing spawns: which chunks tick. */
+    void markTicks(final ServerPlayer player, final Around around, final int nearX, final int nearZ, final int nearRadius, final int countX, final int countZ, final int countRadius) {
+        this.claim(around);
+        this.update(around.ticks, true, player, player.isSpectator() ? 0.0 : BLOCK_TICK_RANGE, nearX, nearZ, nearRadius);
+    }
+
+    /** Whoever runs the area gives the table to another thread, or has taken it back: then it hears what had to wait. */
+    void lend(final boolean lent) {
+        this.lent = lent;
+        if (!lent && !this.waiting.isEmpty()) {
+            for (int i = 0; i < this.waiting.size(); ++i) {
+                this.waiting.get(i).run();
+            }
+            this.waiting.clear();
+        }
+    }
+
+    boolean isLent() {
+        return this.lent;
+    }
+
+    /** Before anything is read or written that the other thread writes too. */
+    private void takeBack() {
+        if (this.lent && Crew.isOwner()) {
+            this.ahead.take();
+        }
+    }
+
+    public Area area() {
+        return this.area;
     }
 
     /** The marks of a player are in the table of his area. */
@@ -1115,6 +1233,7 @@ public final class TickTable {
 
     /** The player leaves the level. */
     public void remove(final Around around) {
+        this.takeBack();
         around.table = null;
         synchronized (this.lock()) {
             this.updateFull(around, 0, 0, -1, 0);
@@ -1141,7 +1260,9 @@ public final class TickTable {
         if (sameSquare && disc.x == x && disc.z == z && disc.range == range) {
             return;
         }
-        if (!sameSquare) {
+        if (!sameSquare && disc.radius == radius && Math.abs(chunkZ - disc.chunkZ) <= radius && STEPS.on()) {
+            this.shift(disc, ticks, chunkX, chunkZ);
+        } else if (!sameSquare) {
             this.unmark(disc, ticks);
             disc.chunkX = chunkX;
             disc.chunkZ = chunkZ;
@@ -1149,13 +1270,28 @@ public final class TickTable {
             if (disc.from.length < 2 * radius + 1) {
                 disc.from = new int[2 * radius + 1];
                 disc.to = new int[2 * radius + 1];
+                disc.until = new double[2 * radius + 1];
             }
             Arrays.fill(disc.from, chunkX);
             Arrays.fill(disc.to, chunkX - 1);
         }
+        final boolean steps = STEPS.on();
+        if (sameSquare && disc.range == range && steps) {
+            disc.way += Math.sqrt((x - disc.x) * (x - disc.x) + (z - disc.z) * (z - disc.z));
+            if (!(disc.way < LONGEST_WAY)) {
+                disc.forgetWay();
+            }
+        } else {
+            disc.forgetWay();
+        }
         disc.x = x;
         disc.z = z;
         disc.range = range;
+        if (disc.way < disc.least && !Weft.VERIFY) {
+            return;
+        }
+        final double reach = Math.sqrt(range);
+        double least = Double.MAX_VALUE;
         final int minX = chunkX - radius;
         final int maxX = chunkX + radius;
         final int closest = Math.clamp(Mth.floor(x) >> 4, minX, maxX); // if any chunk of a row is in range, this one is
@@ -1166,6 +1302,15 @@ public final class TickTable {
             final double left = distanceZ * distanceZ;
             final int oldFrom = disc.from[i];
             final int oldTo = disc.to[i];
+            if (disc.way < disc.until[i]) {
+                if (Weft.VERIFY) {
+                    final boolean none = oldFrom > oldTo;
+                    Verify.check("ticktable.steps", none ? !isIn(closest, x, left, range) : isIn(oldFrom, x, left, range) && isIn(oldTo, x, left, range)
+                        && (oldFrom == minX || !isIn(oldFrom - 1, x, left, range)) && (oldTo == maxX || !isIn(oldTo + 1, x, left, range)), () -> player + " has another row " + rowZ + " than " + oldFrom + " to " + oldTo);
+                }
+                least = Math.min(least, disc.until[i]);
+                continue;
+            }
             int from = closest;
             int to = closest - 1;
             if (isIn(closest, x, left, range)) {
@@ -1184,6 +1329,13 @@ public final class TickTable {
                     ++to;
                 }
             }
+            if (steps) {
+                final double next = disc.way - INEXACT + (from > to ? distance(closest, x, left) - reach : Math.min(
+                    Math.min(reach - distance(from, x, left), reach - distance(to, x, left)),
+                    Math.min(from > minX ? distance(from - 1, x, left) - reach : Double.MAX_VALUE, to < maxX ? distance(to + 1, x, left) - reach : Double.MAX_VALUE)));
+                disc.until[i] = next;
+                least = Math.min(least, next);
+            }
             if (from == oldFrom && to == oldTo) {
                 continue;
             }
@@ -1200,6 +1352,33 @@ public final class TickTable {
                 this.markSpan(ticks, to + 1, oldTo, rowZ, -1);
             }
         }
+        disc.least = steps ? least : -1.0;
+    }
+
+    /** The square goes with the player into another chunk: the marks stay in all rows that it still has. */
+    private void shift(final Disc disc, final boolean ticks, final int chunkX, final int chunkZ) {
+        final int rows = 2 * disc.radius + 1;
+        final int by = chunkZ - disc.chunkZ; // row i + by becomes row i
+        final int first = disc.chunkZ - disc.radius;
+        for (int i = 0; i < rows; ++i) {
+            if (i - by < 0 || i - by >= rows) {
+                this.markSpan(ticks, disc.from[i], disc.to[i], first + i, -1);
+            }
+        }
+        final int kept = rows - Math.abs(by);
+        System.arraycopy(disc.from, Math.max(by, 0), disc.from, Math.max(-by, 0), kept);
+        System.arraycopy(disc.to, Math.max(by, 0), disc.to, Math.max(-by, 0), kept);
+        for (int i = by >= 0 ? kept : 0, end = by >= 0 ? rows : -by; i < end; ++i) {
+            disc.from[i] = chunkX;
+            disc.to[i] = chunkX - 1;
+        }
+        disc.chunkX = chunkX;
+        disc.chunkZ = chunkZ;
+    }
+
+    private static double distance(final int chunkX, final double x, final double distanceZ) {
+        final double distanceX = (double)((chunkX << 4) + 8) - x;
+        return Math.sqrt(distanceX * distanceX + distanceZ);
     }
 
     private static boolean isIn(final int chunkX, final double x, final double distanceZ, final double range) {
@@ -1226,13 +1405,24 @@ public final class TickTable {
 
     private void updateFull(final Around around, final int chunkX, final int chunkZ, final int radius, final int full) {
         final boolean sameSquare = around.chunkX == chunkX && around.chunkZ == chunkZ && around.radius == radius;
-        if (sameSquare) {
-            if (around.full != full) {
+        if (sameSquare && around.full == full) {
+            return;
+        }
+        if (!STEPS.on()) {
+            if (sameSquare) {
                 this.markSquare(chunkX, chunkZ, radius, full, around.full, 0);
+            } else {
+                this.markSquare(around.chunkX, around.chunkZ, around.radius, 0, around.full, -1);
+                this.markSquare(chunkX, chunkZ, radius, full, 0, 1);
             }
         } else {
-            this.markSquare(around.chunkX, around.chunkZ, around.radius, 0, around.full, -1);
-            this.markSquare(chunkX, chunkZ, radius, full, 0, 1);
+            if (around.full != full && around.radius >= 0) {
+                this.changeFull(around.chunkX, around.chunkZ, around.radius, full, around.full);
+            }
+            if (!sameSquare) { // what both squares have stays as it is
+                this.markOnly(chunkX, chunkZ, radius, around.chunkX, around.chunkZ, around.radius, full, 0, 1);
+                this.markOnly(around.chunkX, around.chunkZ, around.radius, chunkX, chunkZ, radius, 0, full, -1);
+            }
         }
         around.chunkX = chunkX;
         around.chunkZ = chunkZ;
@@ -1241,21 +1431,88 @@ public final class TickTable {
     }
 
     private void markSquare(final int centerX, final int centerZ, final int radius, final int added, final int removed, final int players) {
+        for (int chunkZ = centerZ - radius; chunkZ <= centerZ + radius; ++chunkZ) {
+            this.markRow(centerX - radius, centerX + radius, chunkZ, added, removed, players);
+        }
+    }
+
+    /** The chunks of the first square that are not in the second one. */
+    private void markOnly(final int centerX, final int centerZ, final int radius, final int otherX, final int otherZ, final int otherRadius, final int added, final int removed, final int players) {
+        final int from = centerX - radius;
+        final int to = centerX + radius;
+        for (int chunkZ = centerZ - radius; chunkZ <= centerZ + radius; ++chunkZ) {
+            if (chunkZ < otherZ - otherRadius || chunkZ > otherZ + otherRadius || from > otherX + otherRadius || to < otherX - otherRadius) {
+                this.markRow(from, to, chunkZ, added, removed, players);
+            } else {
+                this.markRow(from, otherX - otherRadius - 1, chunkZ, added, removed, players);
+                this.markRow(otherX + otherRadius + 1, to, chunkZ, added, removed, players);
+            }
+        }
+    }
+
+    private void markRow(final int fromX, final int toX, final int chunkZ, final int added, final int removed, final int players) {
+        final long low = lanes(added) - lanes(removed);
+        final long high = lanes(added >>> 4) - lanes(removed >>> 4);
+        for (int chunkX = fromX; chunkX <= toX; ++chunkX) {
+            final Page page = this.page(chunkX, chunkZ);
+            final int cell = cell(chunkX, chunkZ);
+            page.counts[cell] += (short)players;
+            page.fullLow[cell] += low;
+            page.fullHigh[cell] += high;
+            this.refresh(page, cell);
+            if (players > 0) {
+                ++page.uses;
+            } else if (players < 0) {
+                this.release(page, chunkX, chunkZ);
+            }
+        }
+    }
+
+    private static final long LANE_MOST = 0x7FFF7FFF7FFF7FFFL;
+    private static final long LANE_TOP = ~LANE_MOST;
+
+    /** For a player who stays where he is. In a crowd there is nearly always somebody else for whom the same is full, so only few chunks see a difference. */
+    private void changeFull(final int centerX, final int centerZ, final int radius, final int added, final int removed) {
         final long low = lanes(added) - lanes(removed);
         final long high = lanes(added >>> 4) - lanes(removed >>> 4);
         for (int chunkZ = centerZ - radius; chunkZ <= centerZ + radius; ++chunkZ) {
-            for (int chunkX = centerX - radius; chunkX <= centerX + radius; ++chunkX) {
+            for (int chunkX = centerX - radius; chunkX <= centerX + radius; ) {
                 final Page page = this.page(chunkX, chunkZ);
-                final int cell = cell(chunkX, chunkZ);
-                page.counts[cell] += (short)players;
-                page.fullLow[cell] += low;
-                page.fullHigh[cell] += high;
-                this.refresh(page, cell);
-                if (players > 0) {
-                    ++page.uses;
-                } else if (players < 0) {
-                    this.release(page, chunkX, chunkZ);
+                final int to = Math.min(centerX + radius, chunkX | 31);
+                final int first = cell(chunkX, chunkZ);
+                final int end = first + to - chunkX + 1;
+                final long[] lows = page.fullLow;
+                final long[] highs = page.fullHigh;
+                long different = 0L; // a lane has its highest bit if it was 0 or is
+                for (int cell = first; cell < end; ++cell) {
+                    final long before = lows[cell];
+                    final long now = before + low;
+                    lows[cell] = now;
+                    different |= before + LANE_MOST ^ now + LANE_MOST;
                 }
+                for (int cell = first; cell < end; ++cell) {
+                    final long before = highs[cell];
+                    final long now = before + high;
+                    highs[cell] = now;
+                    different |= before + LANE_MOST ^ now + LANE_MOST;
+                }
+                if ((different & LANE_TOP) != 0L) {
+                    for (int cell = first; cell < end; ++cell) {
+                        this.refreshFull(page, cell);
+                    }
+                }
+                chunkX = to + 1;
+            }
+        }
+    }
+
+    private void refreshFull(final Page page, final int cell) {
+        final int row = page.row[cell] - 1;
+        if (row >= 0) {
+            final int full = page.counts[cell] == 0 ? -1 : usedLanes(page.fullLow[cell]) | usedLanes(page.fullHigh[cell]) << 4;
+            if (full != this.full[row]) {
+                this.full[row] = full;
+                this.refreshStartRisk(row);
             }
         }
     }

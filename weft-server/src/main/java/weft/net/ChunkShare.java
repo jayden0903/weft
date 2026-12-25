@@ -220,7 +220,8 @@ public final class ChunkShare {
         final ChannelFuture future = frame.write(channel, pipeline);
         if (future != null) {
             if (Weft.VERIFY) {
-                frame.verify("chunkframes", channel, pipeline, packet);
+                // that of a single player reads the heightmaps of the chunk when it is written, and the main thread may have set a block since it was made
+                frame.verify("chunkframes", channel, pipeline, packet.weft$copyWith((ClientboundLevelChunkWithLightPacket)frame.packet()));
             }
             if (flush) {
                 channel.flush();
@@ -363,6 +364,7 @@ public final class ChunkShare {
         private void verify(final ServerLevel level, final LevelChunk chunk, final ClientboundLevelChunkWithLightPacket packet) {
             final byte[] blocks = ClientboundLevelChunkPacketData.weft$blockData(chunk);
             Verify.check("chunkshare.blocks", Arrays.equals(blocks, this.blocks.buffer), () -> chunk.getPos().toString());
+            Verify.check("chunkshare.heights", packet.weft$frame() == null || this.heights.matches(chunk), () -> chunk.getPos().toString());
             final String difference = LightData.difference(packet.getLightData(), chunk.getPos(), level.getLightEngine(), null, null);
             // If the light no longer matches, a light thread has changed it since the packet was made.
             Verify.check("chunkshare.light", difference == null || !this.light.matches(chunk), () -> difference + " of chunk " + chunk.getPos());

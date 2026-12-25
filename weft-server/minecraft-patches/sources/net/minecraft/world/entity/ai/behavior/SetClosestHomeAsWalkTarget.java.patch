@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/ai/behavior/SetClosestHomeAsWalkTarget.java
++++ b/net/minecraft/world/entity/ai/behavior/SetClosestHomeAsWalkTarget.java
+@@ -43,6 +_,7 @@
+                                 poi -> poi.is(PoiTypes.HOME), mob.blockPosition(), 48, PoiManager.Occupancy.ANY
+                             );
+                             if (!optional.isEmpty() && !(optional.get().distSqr(mob.blockPosition()) <= 4.0)) {
++                                if (poiManager.weft$loads.comesLater(mob.blockPosition(), 48)) return false; // Weft - points of interest of many chunks at once - he looks again in the next tick
+                                 MutableInt mutableInt = new MutableInt(0);
+                                 mutableLong.setValue(level.getGameTime() + level.getRandom().nextInt(20));
+                                 Predicate<BlockPos> predicate = pos -> {

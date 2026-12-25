@@ -10,6 +10,9 @@ public final class PacketType {
 
     public static class Play {
 
+        public enum Client implements PacketTypeCommon {
+        }
+
         public enum Server implements PacketTypeCommon {
         }
     }

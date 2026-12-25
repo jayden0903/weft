@@ -48,7 +48,7 @@ public final class FileReaders {
         synchronized (FileReaders.class) {
             kinds |= found;
         }
-        PlayerFiles.awaitAll(); // the class can not run yet
+        PlayerFiles.awaitThere(); // the class can not run yet
         for (final Kind kind : Kind.values()) {
             if ((found & 1 << kind.ordinal()) != 0) {
                 LogUtils.getLogger().info("[Weft] The class {} of a plugin names the folder of the players' {}: these files are written at once from now on, as in Paper",

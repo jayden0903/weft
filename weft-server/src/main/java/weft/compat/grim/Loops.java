@@ -26,6 +26,20 @@ public final class Loops {
     /** Looked at when the classes are loaded, so it does not change in a running server. */
     static final Switch TASKS = item("tasks");
 
+    /** See {@link #seen}. */
+    public static final Switch AHEAD = item("ahead");
+    /** With fewer entities than this there is nothing to gain. */
+    public static final int FEW = 8;
+    /**
+     * Where the sums go that are only made to have looked at something: a value that is never used would not be read at all.
+     *
+     * <p><b>Ahead.</b> Every player has an object of his own for every other one, and several more behind it. In a crowd these are too many for the caches of the
+     * processor, so each of them comes from the main memory whenever it is its turn, and most of the time of these loops is spent on waiting for it. The processor can wait
+     * for ten of them at once, but only if it knows early enough which ones come next, and between two entities there is too much to do for that. So a short loop goes
+     * over all of them first and only reads one number of each. It changes nothing, and it reads on the thread that is going to read the same in a moment.</p>
+     */
+    public static int seen;
+
     /** Places further out than this are not kept: there the numbers get coarse, and the {@link #reach margin} has to be larger than their steps. */
     public static final double LIMIT = 1.0E9;
 

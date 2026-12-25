@@ -29,6 +29,7 @@ import weft.state.Shared;
 import weft.state.TurnState;
 import weft.area.Here;
 import weft.team.PlayerTurns;
+import weft.team.Team;
 
 /**
  * The positions of a level's players in flat arrays, in list order. The nearest player is found by position alone, and only that
@@ -312,7 +313,7 @@ public final class PlayerIndex {
             final List<ServerPlayer> expected = new ArrayList<>();
             for (final ServerPlayer player : online) {
                 Vec3 at = player.position();
-                final Vec3 stands = inTurn == null || player == inTurn ? null : player.weft$stands; // asked after his position
+                final Vec3 stands = inTurn == null && !Team.isBeforeTurns() || player == inTurn ? null : player.weft$stands; // asked after his position
                 if (stands != null) {
                     at = stands;
                 }
@@ -472,14 +473,21 @@ public final class PlayerIndex {
             this.write(x, y, z);
         }
 
-        /** At the end of a player's turn in a team: where he stands now. Most of the time that is where he was before. */
+        /** At the end of a player's turn in a team: where he stands now. Most of the time that is where he was before. Block entities that run beside the turns still find him there. */
         public void settle(final double x, final double y, final double z) {
             if (x != this.slots.x[this.index] || y != this.slots.y[this.index] || z != this.slots.z[this.index]) {
+                Team.beforeLeaving();
                 this.write(x, y, z);
             }
         }
 
+        /** Where he stood before a turn that somebody else runs right now. */
+        public net.minecraft.core.BlockPos standsAt() {
+            return net.minecraft.core.BlockPos.containing(this.slots.x[this.index], this.slots.y[this.index], this.slots.z[this.index]);
+        }
+
         private void write(final double x, final double y, final double z) {
+            Area.marksChange(this.slots.players[this.index]);
             if (Shared.isShared()) {
                 synchronized (this.slots.owner) { // two vehicles of one area can carry players at the same time
                     this.slots.owner.moved(this.slots, this.index, x, y, z);

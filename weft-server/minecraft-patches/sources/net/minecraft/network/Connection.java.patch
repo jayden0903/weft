@@ -159,7 +159,7 @@
              }
  
              this.flushQueue();
-@@ -462,25 +_,167 @@
+@@ -462,25 +_,175 @@
          }
      }
  
@@ -179,9 +179,17 @@
 +
 +    /** Main thread, after the areas: what {@link #tick} has left. */
 +    public void weft$afterArea() {
-+        if (!this.isConnected() && !this.disconnectionHandled) {
-+            this.handleDisconnection();
++        if (!this.isConnected() && !this.disconnectionHandled && !weft.net.LeaveQueue.hasToWait(this)) { // Weft - many leaves at once
++            weft.net.LeaveQueue.leave(this); // Weft - many leaves at once
 +        }
++    }
++
++    /** Main thread: the line is dead, and the player leaves in one of the next ticks, see {@link weft.net.LeaveQueue}. */
++    public boolean weft$waitsToLeave;
++
++    /** Whether the end of the connection was handled already. */
++    public boolean weft$hasLeft() {
++        return this.disconnectionHandled;
 +    }
 +
 +    /** What the server gave the encoder for the play phase, to notice another one. Written before the encoder gets it. */
@@ -497,15 +505,18 @@
              // Paper start - detailed watchdog information
              net.minecraft.network.protocol.PacketUtils.packetProcessing.push(this.packetListener);
              try {
-@@ -611,7 +_,7 @@
+@@ -611,8 +_,9 @@
              } // Paper end - Buffer joins to world
          }
  
 -        if (!this.isConnected() && !this.disconnectionHandled) {
-+        if (!this.isConnected() && !this.disconnectionHandled && !weft.area.AreaRun.isBeside()) { // Weft - areas - the main thread does it afterwards
-             this.handleDisconnection();
+-            this.handleDisconnection();
++        if (!this.isConnected() && !this.disconnectionHandled && !weft.area.AreaRun.isBeside() // Weft - areas - the main thread does it afterwards
++            && !weft.net.LeaveQueue.hasToWait(this)) { // Weft - many leaves at once
++            weft.net.LeaveQueue.leave(this); // Weft - many leaves at once
          }
  
+         if (this.channel != null) {
 @@ -629,6 +_,11 @@
      }
  
