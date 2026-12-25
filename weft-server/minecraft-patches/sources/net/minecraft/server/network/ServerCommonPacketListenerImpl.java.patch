@@ -77,7 +77,7 @@
 +            // Weft start - flush rule between ticks
 +            if (flag && listener == null && !this.weft$isSuspended() && weft.net.News.SWITCH.on() && weft.area.Here.onServerThread() && !packet.isTerminal() && weft.net.News.mayWait(this)) {
 +                this.connection.send(packet, weft.net.News.WAITS, false);
-+                weft.net.News.add(this.connection);
++                weft.net.News.add(this.connection, packet);
 +                return;
 +            }
 +            // Weft end - flush rule between ticks

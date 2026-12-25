@@ -1,0 +1,17 @@
+--- a/net/minecraft/network/protocol/game/ClientboundHurtAnimationPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundHurtAnimationPacket.java
+@@ -24,6 +_,14 @@
+         buffer.writeFloat(this.yaw);
+     }
+ 
++    // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++    @Override
++    public int weft$put(byte[] out, int at) {
++        at = weft.net.QuickBytes.varInt(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.HURT), this.id);
++        return weft.net.QuickBytes.aFloat(out, at, this.yaw);
++    }
++    // Weft end - the bytes of small packets without the codec
++
+     @Override
+     public PacketType<ClientboundHurtAnimationPacket> type() {
+         return GamePacketTypes.CLIENTBOUND_HURT_ANIMATION;

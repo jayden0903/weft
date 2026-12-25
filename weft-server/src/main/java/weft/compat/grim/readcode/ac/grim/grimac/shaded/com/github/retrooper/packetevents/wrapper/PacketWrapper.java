@@ -9,6 +9,7 @@ import weft.compat.ClassTemplate.Add;
 import weft.compat.ClassTemplate.Replace;
 import weft.compat.grim.ReadCheck;
 import weft.compat.grim.Reads;
+import weft.compat.grim.Texts;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.PacketEvents;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.event.EventManager;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.event.PacketListenerCommon;
@@ -17,6 +18,7 @@ import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.pack
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.player.User;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.world.dimension.DimensionTypes;
+import weft.compat.grim.readcode.ac.grim.grimac.shaded.kyori.adventure.text.Component;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityEquipment;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
 import weft.compat.grim.readcode.ac.grim.grimac.shaded.com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerUpdateAttributes;
@@ -90,6 +92,25 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
         } finally {
             memory.done();
         }
+    }
+
+    public native Component weft$readComponentAsNBT();
+
+    @Replace
+    public Component readComponentAsNBT() {
+        final int start = Texts.start(this.buffer);
+        final Object found = Texts.find(this.buffer, this.serverVersion);
+        if (found == null) {
+            final Component read = this.weft$readComponentAsNBT();
+            Texts.keep(this.buffer, start, this.serverVersion, read);
+            return read;
+        }
+        if (Texts.CHECK) {
+            final int end = Texts.start(this.buffer);
+            ((ByteBuf) this.buffer).readerIndex(start);
+            Texts.check(found, end, this.weft$readComponentAsNBT(), this.buffer);
+        }
+        return (Component) found;
     }
 
     @Add

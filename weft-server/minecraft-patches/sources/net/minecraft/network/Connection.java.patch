@@ -339,7 +339,7 @@
          // Paper start - Optimize network
          final net.minecraft.server.level.ServerPlayer player = this.getPlayer();
          if (!this.isConnected()) {
-@@ -489,8 +_,20 @@
+@@ -489,8 +_,24 @@
          }
          try {
          // Paper end - Optimize network
@@ -351,9 +351,13 @@
 +        // Weft end - share chunk data between players
 +        // Weft start - no listener per packet
 +        final boolean waits = sendListener == weft.net.News.WAITS; // Weft - flush rule between ticks
-+        final Channel real = channelFuture != null || !weft.net.PacketPromise.SWITCH.on() ? null : weft.net.StockPipeline.isStockChannel(channel) ? channel : waits ? this.weft$door.behind(channel) : null;
++        final Channel real = channelFuture != null || !weft.net.PacketPromise.SWITCH.on() ? null : this.weft$isStock(channel) ? channel : waits ? this.weft$door.behind(channel) : null;
 +        final weft.net.PacketPromise promise = real != null ? new weft.net.PacketPromise(real) : null;
 +        if (promise != null) {
++            if (flush && !packet.isTerminal() && this.weft$tape != null && this.weft$tape.leavesFlush(real)) { // one that is in the queue flushes it
++                channelFuture = channel.write(packet, promise);
++                if (promise.isHeard()) channel.flush();
++            } else
 +            channelFuture = flush ? channel.writeAndFlush(packet, promise) : channel.write(packet, promise);
 +        } else if (channelFuture == null)
 +        // Weft end - no listener per packet
@@ -372,7 +376,28 @@
          } catch (final Exception e) {
              LOGGER.error("NetworkException: {}", player, e);
              this.disconnect(Component.translatable("disconnect.genericReason", "Internal Exception: " + e.getMessage()));
-@@ -522,23 +_,83 @@
+@@ -517,28 +_,104 @@
+         // Paper end - Optimize network
+     }
+ 
++    // Weft start - no listener per packet
++    @Nullable
++    private Channel weft$stock; // it stays one
++
++    private boolean weft$isStock(final Channel channel) {
++        if (channel == this.weft$stock) {
++            return true;
++        }
++        if (weft.net.StockPipeline.isStockChannel(channel)) {
++            this.weft$stock = channel;
++            return true;
++        }
++        return false;
++    }
++    // Weft end - no listener per packet
++
+     public void flushChannel() {
+         if (this.isConnected()) {
              this.flush();
          } else {
              this.pendingActions.add(new WrappedConsumer(Connection::flush)); // Paper - Optimize network
@@ -529,6 +554,14 @@
          this.averageSentPackets = Mth.lerp(0.75F, (float)this.sentPackets, this.averageSentPackets);
          this.averageReceivedPackets = Mth.lerp(0.75F, (float)this.receivedPackets, this.averageReceivedPackets);
          this.sentPackets = 0;
+@@ -659,6 +_,7 @@
+         }
+ 
+         if (this.isConnected()) {
++            if (this.weft$tape != null) this.weft$tape.beforeClose(); // Weft - tape
+             this.channel.close(); // We can't wait as this may be called from an event loop.
+             this.disconnectionDetails = disconnectionDetails;
+         }
 @@ -744,7 +_,7 @@
      }
  
@@ -538,3 +571,22 @@
      }
  
      private static ChannelInboundHandler createFrameDecoder(@Nullable BandwidthDebugMonitor bandwithDebugMonitor, boolean memoryOnly) {
+@@ -826,7 +_,8 @@
+     // Paper end - add proper async disconnect
+     public void setupCompression(int threshold, boolean validateDecompressed) {
+         if (threshold >= 0) {
+-            com.velocitypowered.natives.compression.VelocityCompressor compressor = com.velocitypowered.natives.util.Natives.compress.get().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1)); // Paper - Use Velocity cipher
++            int weft$level = io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1); // Weft - collect packets until they are flushed
++            com.velocitypowered.natives.compression.VelocityCompressor compressor = com.velocitypowered.natives.util.Natives.compress.get().create(weft$level); // Paper - Use Velocity cipher
+             if (this.channel.pipeline().get("decompress") instanceof CompressionDecoder compressionDecoder) {
+                 compressionDecoder.setThreshold(compressor, threshold, validateDecompressed); // Paper - Use Velocity cipher
+             } else {
+@@ -836,7 +_,7 @@
+             if (this.channel.pipeline().get("compress") instanceof CompressionEncoder compressionEncoder) {
+                 compressionEncoder.setThreshold(threshold);
+             } else {
+-                this.channel.pipeline().addAfter("prepender", "compress", new CompressionEncoder(compressor, threshold)); // Paper - Use Velocity cipher
++                this.channel.pipeline().addAfter("prepender", "compress", new CompressionEncoder(compressor, threshold).weft$ofServer(weft$level)); // Paper - Use Velocity cipher // Weft
+             }
+             this.channel.pipeline().fireUserEventTriggered(io.papermc.paper.network.ConnectionEvent.COMPRESSION_THRESHOLD_SET); // Paper - Add Channel initialization listeners
+         } else {

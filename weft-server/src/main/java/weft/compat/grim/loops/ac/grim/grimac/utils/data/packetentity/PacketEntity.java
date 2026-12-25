@@ -5,7 +5,9 @@ import java.util.Optional;
 import weft.Weft;
 import weft.compat.ClassTemplate.Add;
 import weft.compat.ClassTemplate.Replace;
+import weft.compat.grim.Crowd;
 import weft.compat.grim.Loops;
+import weft.compat.grim.loops.ac.grim.grimac.player.GrimPlayer;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.attribute.Attribute;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.attribute.Attributes;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -26,7 +28,68 @@ public class PacketEntity extends TypedPacketEntity {
     @Add
     private static final SimpleCollisionBox weft$nowhere = new SimpleCollisionBox(Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, false);
 
+    private GrimPlayer player;
+
+    /** Its place in the {@link Crowd}. */
+    @Add
+    private int weft$place;
+
     public native SimpleCollisionBox getPossibleCollisionBoxes();
+
+    public native PacketEntity getRiding();
+
+    private native void weft$mount(PacketEntity vehicle);
+
+    @Replace
+    public void mount(final PacketEntity vehicle) {
+        this.weft$mount(vehicle);
+        this.player.compensatedEntities.weft$carries();
+    }
+
+    @Add
+    public int weft$place() {
+        return this.weft$place;
+    }
+
+    @Add
+    public void weft$join(final Crowd crowd) {
+        final LegacyEntityInterpolation way = this.interpolation instanceof final LegacyEntityInterpolation known ? known : null;
+        this.weft$place = crowd.add(this, way == null || this instanceof PacketEntityTrackXRot, this.isBoat || this.isHappyGhast || this.getType() == EntityTypes.SHULKER);
+        if (way != null) {
+            way.weft$join(crowd);
+        }
+    }
+
+    /** From now on it takes no more steps. */
+    @Add
+    public void weft$part() {
+        if (this.interpolation instanceof final LegacyEntityInterpolation way) {
+            way.weft$part();
+        }
+    }
+
+    @Add
+    public void weft$leave(final Crowd crowd) {
+        this.weft$part();
+        if (crowd.remove(this.weft$place) instanceof final PacketEntity moved) {
+            moved.weft$place = this.weft$place;
+        }
+    }
+
+    /** The next step is none of this one's. */
+    @Add
+    public void weft$leaveOut(final Crowd crowd) {
+        if (this.interpolation instanceof final LegacyEntityInterpolation way) {
+            way.weft$leaveOut(crowd);
+        }
+    }
+
+    @Add
+    public void weft$verifyStep(final boolean reliable, final boolean compare) {
+        if (this.interpolation instanceof final LegacyEntityInterpolation way) {
+            way.weft$verifyStep(reliable, compare);
+        }
+    }
 
     public native double getAttributeValue(Attribute attribute);
 

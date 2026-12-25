@@ -99,6 +99,7 @@ public final class Tape {
     /** A tick is on, and what is written is flushed at its end. Changed by the server thread while no area runs. */
     private static boolean ticking;
     private boolean news;
+    private boolean soon; // some of them, see News#isScenery
     private static int ticks;
     final int index;
 
@@ -300,9 +301,11 @@ public final class Tape {
             return true;
         }
         if (!ticking) {
+            final boolean soon = !News.isScenery(packet);
             this.news = true;
+            this.soon |= soon;
             if (this == MAIN) {
-                News.addTape();
+                News.addTape(soon);
             }
         }
         if (Team.isRunning()) { // its members write to one tape
@@ -642,11 +645,34 @@ public final class Tape {
 
     private void turn() {
         final Segment next = new Segment(this.written);
-        this.segment.next = next;
-        this.segment.size = this.size;
+        final Segment last = this.segment;
+        last.next = next;
+        last.size = this.size;
         this.segment = next;
         this.size = 0;
         this.end = 0;
+        this.cut(last);
+    }
+
+    /**
+     * What everybody has read does not refer to what comes after it any more. The collector looks after old objects rarely, and until then everything that an old one refers to
+     * counts as needed, dead or not: one segment that has become old kept all that came after it, and every collection copied them to the old objects again.
+     */
+    public static final Switch CUT = Switch.of("cutlists", true);
+    private final java.util.ArrayDeque<Segment> behind = new java.util.ArrayDeque<>(); // the writing thread: those that somebody may still read
+
+    private void cut(final Segment last) {
+        if (!CUT.enabled()) {
+            return;
+        }
+        synchronized (Tape.class) { // a new reader begins with the segment of now, see start()
+            this.behind.add(last);
+            final long read = TapeReader.passed(this);
+            for (Segment segment; (segment = this.behind.peek()) != null && segment.first + segment.size <= read; ) {
+                this.behind.remove();
+                segment.next = null;
+            }
+        }
     }
 
     private void finish(final int index, final Audience audience, final Roster roster) {
@@ -770,7 +796,7 @@ public final class Tape {
                 continue;
             }
             if (!CHAIN.on() || reader.queue.size() != 0) { // it is awake: to tell it costs nothing
-                reader.loop.execute(clean ? reader.clean : reader.flushAll);
+                reader.flushAll(clean);
             } else {
                 if (idle == null) {
                     idle = new java.util.ArrayList<>();
@@ -784,14 +810,11 @@ public final class Tape {
         final Wakes wakes = idle.size() <= 2 ? null : new Wakes(idle.subList(2, idle.size()), clean, new java.util.concurrent.atomic.AtomicBoolean());
         for (int i = 0; i < Math.min(2, idle.size()); ++i) {
             final TapeReader reader = idle.get(i);
-            final Runnable own = clean ? reader.clean : reader.flushAll;
-            reader.loop.execute(wakes == null ? own : () -> {
-                try {
-                    wakes.run();
-                } finally {
-                    own.run();
-                }
-            });
+            if (wakes == null) {
+                reader.flushAll(clean);
+            } else {
+                reader.flushAll(clean, wakes);
+            }
         }
     }
 
@@ -802,7 +825,7 @@ public final class Tape {
         public void run() {
             if (this.told.compareAndSet(false, true)) {
                 for (final TapeReader other : this.others) {
-                    other.loop.execute(this.clean ? other.clean : other.flushAll);
+                    other.flushAll(this.clean);
                 }
             }
         }
@@ -811,15 +834,18 @@ public final class Tape {
     /** Between two ticks, by the server thread, when threads of areas have handled packets: what they have written has to be flushed as well, and comes before everything that this thread sends from now on. */
     public static void endRound() {
         boolean any = false;
+        boolean soon = false;
         for (final Tape tape : all) {
             if (tape != MAIN && tape.news) {
                 tape.news = false;
+                soon |= tape.soon;
+                tape.soon = false;
                 any = true;
             }
         }
         if (any) {
             MAIN.news = true;
-            News.addTape();
+            News.addTape(soon);
             handOver();
         }
     }
@@ -830,7 +856,7 @@ public final class Tape {
             this.news = false;
             for (final TapeReader reader : NetLoops.readers()) {
                 if (reader.mayHaveConnections()) {
-                    reader.loop.execute(reader.flushDirty);
+                    reader.flushDirty();
                 }
             }
         }

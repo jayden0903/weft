@@ -3,7 +3,9 @@ package weft.compat.grim.loops.ac.grim.grimac.utils.data.interpolation;
 import weft.Weft;
 import weft.compat.ClassTemplate.Add;
 import weft.compat.ClassTemplate.Replace;
+import weft.compat.grim.Crowd;
 import weft.compat.grim.Loops;
+import weft.compat.grim.loops.ac.grim.grimac.player.GrimPlayer;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.protocol.vector.positionpath.PositionPath;
 import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packetevents.util.Vector3d;
 import weft.compat.grim.loops.ac.grim.grimac.utils.collisions.datatypes.SimpleCollisionBox;
@@ -16,6 +18,7 @@ import weft.compat.grim.loops.ac.grim.grimac.utils.data.packetentity.PacketEntit
  */
 public final class LegacyEntityInterpolation implements EntityInterpolation {
 
+    private GrimPlayer player;
     private PacketEntity entity;
     private ReachInterpolationData oldPacketLocation;
     private ReachInterpolationData newPacketLocation;
@@ -41,9 +44,122 @@ public final class LegacyEntityInterpolation implements EntityInterpolation {
 
     private native void weft$tick(boolean tickingReliably);
 
+    private native void weft$confirm(int transaction);
+
+    private native SimpleCollisionBox weft$position();
+
+    private native SimpleCollisionBox weft$hitbox(GrimPlayer player, PacketEntity entity);
+
+    public LegacyEntityInterpolation(final GrimPlayer player, final PacketEntity entity, final SimpleCollisionBox position) {
+    }
+
+    /** That of the player who sees this entity. Null: it takes its steps as it is told. */
+    @Add
+    private Crowd weft$crowd;
+    /** How many steps of the crowd it has taken. */
+    @Add
+    private int weft$steps;
+    /** Verify mode: the same way, with every step in time. */
+    @Add
+    private LegacyEntityInterpolation weft$inTime;
+
+    @Add
+    public void weft$join(final Crowd crowd) {
+        this.weft$crowd = crowd;
+        this.weft$steps = crowd.steps();
+        this.weft$tellArea();
+        if (Weft.VERIFY && this.weft$inTime == null) {
+            this.weft$inTime = new LegacyEntityInterpolation(this.player, this.entity, this.weft$position());
+        }
+    }
+
+    @Add
+    public void weft$part() {
+        this.weft$catchUp();
+        this.weft$crowd = null;
+    }
+
+    @Add
+    public void weft$leaveOut(final Crowd crowd) {
+        this.weft$catchUp();
+        this.weft$steps = crowd.steps() + 1;
+    }
+
+    /** Takes the steps that it has missed. Has to come before everything that asks for the place or changes the way. */
+    @Add
+    private void weft$catchUp() {
+        final Crowd crowd = this.weft$crowd;
+        if (crowd == null) {
+            return;
+        }
+        final int missed = crowd.steps() - this.weft$steps;
+        if (missed == 0) {
+            return;
+        }
+        this.weft$steps = crowd.steps();
+        for (int ago = missed, last = Math.max(0, missed - Crowd.KEPT); ago > last && !this.weft$rests; --ago) {
+            this.weft$tick(crowd.wasReliable(ago));
+            this.weft$rests = this.oldPacketLocation == null && this.newPacketLocation.weft$rests();
+        }
+    }
+
+    @Add
+    private void weft$tellArea() {
+        final Crowd crowd = this.weft$crowd;
+        if (crowd != null) {
+            final double reach = this.weft$reach;
+            if (reach > 0.0) {
+                crowd.setArea(this.entity.weft$place(), this.weft$minX - reach, this.weft$maxX + reach, this.weft$minZ - reach, this.weft$maxZ + reach);
+            } else {
+                crowd.setAnywhere(this.entity.weft$place());
+            }
+        }
+    }
+
+    @Add
+    public void weft$verifyStep(final boolean reliable, final boolean compare) {
+        this.weft$inTime.weft$tick(reliable);
+        if (compare) {
+            this.position();
+        }
+    }
+
+    @Add
+    private SimpleCollisionBox weft$compared(final SimpleCollisionBox own, final SimpleCollisionBox inTime) {
+        Loops.checkSteps(own.minX == inTime.minX && own.minY == inTime.minY && own.minZ == inTime.minZ && own.maxX == inTime.maxX && own.maxY == inTime.maxY && own.maxZ == inTime.maxZ, this.entity);
+        return own;
+    }
+
+    @Replace
+    public void confirm(final int transaction) {
+        this.weft$catchUp();
+        this.weft$confirm(transaction);
+        if (this.weft$inTime != null) {
+            this.weft$inTime.weft$confirm(transaction);
+        }
+    }
+
+    @Replace
+    public SimpleCollisionBox position() {
+        this.weft$catchUp();
+        final SimpleCollisionBox box = this.weft$position();
+        return this.weft$inTime == null ? box : this.weft$compared(box, this.weft$inTime.weft$position());
+    }
+
+    @Replace
+    public SimpleCollisionBox hitbox(final GrimPlayer player, final PacketEntity entity) {
+        this.weft$catchUp();
+        final SimpleCollisionBox box = this.weft$hitbox(player, entity);
+        return this.weft$inTime == null ? box : this.weft$compared(box, this.weft$inTime.weft$hitbox(player, entity));
+    }
+
     @Replace
     public void begin(final PositionPath path, final boolean relative, final boolean hasPos, final double x, final double y, final double z,
                       final Float xRot, final Float yRot, final boolean positionSync, final int transaction) {
+        this.weft$catchUp();
+        if (this.weft$inTime != null) {
+            this.weft$inTime.weft$begin(path, relative, hasPos, x, y, z, xRot, yRot, positionSync, transaction);
+        }
         final double reach = this.weft$reach;
         this.weft$reach = 0.0;
         this.weft$rests = false;
@@ -53,17 +169,27 @@ public final class LegacyEntityInterpolation implements EntityInterpolation {
             final Vector3d target = this.entity.trackedServerPosition.getPos();
             this.weft$include(target.x, target.x, target.z, target.z);
         }
+        this.weft$tellArea();
     }
 
     @Replace
     public void reset(final SimpleCollisionBox box) {
+        this.weft$catchUp();
         this.weft$reach = 0.0;
         this.weft$rests = false;
         this.weft$reset(box);
+        this.weft$tellArea();
+        if (this.weft$inTime != null) {
+            this.weft$inTime.weft$reset(box);
+        }
     }
 
     @Replace
     public void tick(final boolean tickingReliably) {
+        if (this.weft$crowd != null) {
+            this.weft$catchUp(); // has counted this one already
+            return;
+        }
         if (this.weft$rests && Loops.BOXES.on()) {
             if (Weft.VERIFY) {
                 this.weft$tick(tickingReliably);
@@ -94,6 +220,7 @@ public final class LegacyEntityInterpolation implements EntityInterpolation {
     @Add
     public void weft$forget() {
         this.weft$reach = 0.0;
+        this.weft$tellArea();
     }
 
     /** Makes the area as small as it can be. */
@@ -108,6 +235,7 @@ public final class LegacyEntityInterpolation implements EntityInterpolation {
                 this.weft$include(this.oldPacketLocation);
             }
         }
+        this.weft$tellArea();
     }
 
     @Add

@@ -1,12 +1,15 @@
 package weft.net;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
+import io.netty.channel.EventLoop;
 import io.netty.util.Attribute;
 import io.papermc.paper.adventure.PaperAdventure;
 import java.util.Arrays;
 import java.util.Locale;
 import javax.annotation.Nullable;
 import net.minecraft.network.Connection;
+import net.minecraft.network.Varint21LengthFieldPrepender;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -56,6 +59,8 @@ public final class TapeConnection {
     private Pass pass; // null if every packet has to go through all handlers
     private boolean passIsOpen; // nobody has been called since that was looked at
     private Channel out; // where packet objects go
+    @Nullable
+    private LoopBytes loopBytes;
     private Tape.Segment segment; // a piece of it that is still to be written
     private int from;
     private int to;
@@ -75,6 +80,8 @@ public final class TapeConnection {
     private boolean groups;
     private boolean waits; // the pipeline knows that something of this drain is still to be written
     boolean dirty; // written, but not flushed
+    boolean left; // and one of the packets would have been flushed at once if no other flush were in the queue
+    private boolean listed; // the reader knows it, and its flushes are for this one too
     private boolean news; // the packet that is delivered now would have been flushed at once, see News
 
     private TapeConnection(final Connection connection, final Channel seen, @Nullable final weft.compat.protocollib.Injection injection, final TapeReader reader) {
@@ -216,9 +223,46 @@ public final class TapeConnection {
 
     /** After {@link #answer}. */
     void flushAnswer() {
-        if (this.takes != NOTHING) {
-            this.dirty = false;
+        if (this.takes != NOTHING && !this.leavesFlush(this.out)) {
+            this.dirty = this.left = false;
             this.out.flush();
+        }
+    }
+
+    /** Event loop: whether a packet that is written to this channel now needs no flush of its own, because one is in the queue. */
+    public boolean leavesFlush(final Channel real) {
+        if (real != this.channel || !this.listed || !this.reader.leavesFlush()) {
+            return false;
+        }
+        this.dirty = this.left = true;
+        return true;
+    }
+
+    /** Any thread: what would have been flushed at once in Paper has to go out before the connection is closed. */
+    public void beforeClose() {
+        final EventLoop loop = this.channel.eventLoop();
+        if (!loop.inEventLoop()) {
+            try {
+                loop.execute(this::beforeClose);
+            } catch (final java.util.concurrent.RejectedExecutionException e) {
+                // the server has stopped, and nobody writes any more
+            }
+        } else if (this.owesFlush()) {
+            this.flush();
+        }
+    }
+
+    /** Event loop: whether something is written that Paper would have flushed by now. */
+    boolean owesFlush() {
+        return this.listed && this.reader.owesFlush(this);
+    }
+
+    /** Event loop: from now on the flushes of the reader are for this one too. */
+    void listed() {
+        this.listed = true;
+        final Varint21LengthFieldPrepender prepender = this.channel.pipeline().get(Varint21LengthFieldPrepender.class);
+        if (prepender != null && prepender.weft$collector() != null) {
+            prepender.weft$collector().tape = this;
         }
     }
 
@@ -543,7 +587,13 @@ public final class TapeConnection {
     private void writeBody(final byte[] bytes, final int from, final int to, final boolean news) {
         this.passIsOpen = false;
         final PacketPromise promise = new PacketPromise(this.channel);
-        this.pipeline.encoderContext().write(this.channel.alloc().directBuffer(Math.max(to - from, 256)).writeBytes(bytes, from, to - from), promise);
+        final ByteBuf packet;
+        if (LoopBytes.SWITCH.on()) { // these bytes never change any more
+            packet = (this.loopBytes = LoopBytes.here(this.loopBytes)).show(this.channel.alloc(), bytes, from, to, 0);
+        } else {
+            packet = this.channel.alloc().directBuffer(Math.max(to - from, 256)).writeBytes(bytes, from, to - from);
+        }
+        this.pipeline.encoderContext().write(packet, promise);
         promise.fireExceptionOnFailure();
         if (news && promise.isHeard()) {
             this.channel.flush();
@@ -561,7 +611,7 @@ public final class TapeConnection {
     }
 
     void flush() {
-        this.dirty = false;
+        this.dirty = this.left = false;
         if (this.connection.isConnected()) {
             if (this.injection != null) this.injection.beforeFlush(); // Weft - heavy
             this.channel.flush();

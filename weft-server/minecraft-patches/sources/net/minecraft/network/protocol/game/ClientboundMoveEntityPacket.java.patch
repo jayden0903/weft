@@ -1,0 +1,60 @@
+--- a/net/minecraft/network/protocol/game/ClientboundMoveEntityPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundMoveEntityPacket.java
+@@ -108,6 +_,18 @@
+             buffer.writeBoolean(this.onGround);
+         }
+ 
++        // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++        @Override
++        public int weft$put(byte[] out, int at) {
++            if (this.getClass() != Pos.class) return -1;
++            at = weft.net.QuickBytes.varInt(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.MOVE), this.entityId);
++            at = weft.net.QuickBytes.aShort(out, at, this.xa);
++            at = weft.net.QuickBytes.aShort(out, at, this.ya);
++            at = weft.net.QuickBytes.aShort(out, at, this.za);
++            return weft.net.QuickBytes.aBoolean(out, at, this.onGround);
++        }
++        // Weft end - the bytes of small packets without the codec
++
+         @Override
+         public PacketType<ClientboundMoveEntityPacket.Pos> type() {
+             return GamePacketTypes.CLIENTBOUND_MOVE_ENTITY_POS;
+@@ -144,6 +_,20 @@
+             buffer.writeBoolean(this.onGround);
+         }
+ 
++        // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++        @Override
++        public int weft$put(byte[] out, int at) {
++            if (this.getClass() != PosRot.class) return -1;
++            at = weft.net.QuickBytes.varInt(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.MOVE_AND_TURN), this.entityId);
++            at = weft.net.QuickBytes.aShort(out, at, this.xa);
++            at = weft.net.QuickBytes.aShort(out, at, this.ya);
++            at = weft.net.QuickBytes.aShort(out, at, this.za);
++            at = weft.net.QuickBytes.aByte(out, at, this.yRot);
++            at = weft.net.QuickBytes.aByte(out, at, this.xRot);
++            return weft.net.QuickBytes.aBoolean(out, at, this.onGround);
++        }
++        // Weft end - the bytes of small packets without the codec
++
+         @Override
+         public PacketType<ClientboundMoveEntityPacket.PosRot> type() {
+             return GamePacketTypes.CLIENTBOUND_MOVE_ENTITY_POS_ROT;
+@@ -173,6 +_,17 @@
+             buffer.writeByte(this.xRot);
+             buffer.writeBoolean(this.onGround);
+         }
++
++        // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++        @Override
++        public int weft$put(byte[] out, int at) {
++            if (this.getClass() != Rot.class) return -1;
++            at = weft.net.QuickBytes.varInt(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.TURN), this.entityId);
++            at = weft.net.QuickBytes.aByte(out, at, this.yRot);
++            at = weft.net.QuickBytes.aByte(out, at, this.xRot);
++            return weft.net.QuickBytes.aBoolean(out, at, this.onGround);
++        }
++        // Weft end - the bytes of small packets without the codec
+ 
+         @Override
+         public PacketType<ClientboundMoveEntityPacket.Rot> type() {

@@ -1,0 +1,18 @@
+--- a/net/minecraft/network/protocol/game/ClientboundAnimatePacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundAnimatePacket.java
+@@ -33,6 +_,15 @@
+         buffer.writeByte(this.action);
+     }
+ 
++    // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++    @Override
++    public int weft$put(byte[] out, int at) {
++        if (this.getClass() != ClientboundAnimatePacket.class) return -1;
++        at = weft.net.QuickBytes.varInt(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.ANIMATE), this.id);
++        return weft.net.QuickBytes.aByte(out, at, this.action);
++    }
++    // Weft end - the bytes of small packets without the codec
++
+     @Override
+     public PacketType<ClientboundAnimatePacket> type() {
+         return GamePacketTypes.CLIENTBOUND_ANIMATE;

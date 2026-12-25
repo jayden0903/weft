@@ -26,6 +26,9 @@ public final class Loops {
     /** Looked at when the classes are loaded, so it does not change in a running server. */
     static final Switch TASKS = item("tasks");
 
+    /** The {@link Crowd}. Needs the boxes. Looked at when the classes are loaded, too. */
+    public static final Switch STEPS = BOXES.enabled() ? item("steps") : new Switch("grim.steps", false, false);
+
     /** See {@link #seen}. */
     public static final Switch AHEAD = item("ahead");
     /** With fewer entities than this there is nothing to gain. */
@@ -76,6 +79,21 @@ public final class Loops {
         Verify.check("grim.rests", rests, () -> entity.getClass().getSimpleName() + " was at rest and moved on");
     }
 
+    /** Verify mode: the place of an entity that takes its steps later, beside one that took them in time. */
+    public static void checkSteps(final boolean same, final Object entity) {
+        Verify.check("grim.steps", same, () -> entity.getClass().getSimpleName() + " is at another place than with every step in time");
+    }
+
+    /** Verify mode: somebody rides on an entity although nobody has mounted one. */
+    public static void checkNobody(final boolean carries) {
+        Verify.check("grim.carries", !carries, () -> "an entity has passengers");
+    }
+
+    /** Verify mode: how many of those that were listed as near touch the player, and how many of all. */
+    public static void checkNear(final int listed, final int touching) {
+        Verify.check("grim.near", listed == touching, () -> listed + " of " + touching + " that touch the player");
+    }
+
     /**
      * Tasks with the number of the answer they wait for, in the order they were added. Only used under the lock of the object it belongs to.
      *
@@ -86,6 +104,11 @@ public final class Loops {
     public static final class Tasks {
 
         private static final int LENGTH = 16;
+        /**
+         * A piece that is used up does not refer to the next one any more. The collector looks after old objects rarely, and until then everything that an old one refers to counts
+         * as needed, dead or not: one such piece kept all pieces that ever came after it with all tasks in them, and every collection copied them to the old objects again.
+         */
+        private static final Switch CUT = weft.net.Tape.CUT;
 
         /** What waits lies between {@link #from} and {@link #end}. A piece in the list is never empty. */
         private static final class Piece {
@@ -134,7 +157,8 @@ public final class Loops {
             final int before = due.size();
             final int next = answer + 1;
             Piece previous = null;
-            for (Piece piece = this.first; piece != null; piece = piece.next) {
+            for (Piece piece = this.first, after; piece != null; piece = after) {
+                after = piece.next;
                 final int end = piece.end;
                 int at = piece.from;
                 int kept = 0;
@@ -158,6 +182,9 @@ public final class Loops {
                     }
                     if (this.last == piece) {
                         this.last = previous;
+                    }
+                    if (CUT.on()) {
+                        piece.next = null;
                     }
                 } else {
                     close(piece, at, kept, next);

@@ -118,6 +118,26 @@ class ItemBytesTest {
         }
     }
 
+    /** A color with a name equals the one without, and both are written in their own way. */
+    @Test
+    void whatSaysTheSameHasTheSameBytes() {
+        final SplittableRandom random = new SplittableRandom(28);
+        for (int i = 0; i < 3000; ++i) {
+            final long seed = random.nextLong();
+            final ItemLore one = RandomItems.lore(new SplittableRandom(seed)), two = RandomItems.lore(new SplittableRandom(seed));
+            assertArrayEquals(plain(DataComponents.LORE, one), kept(DataComponents.LORE, one));
+            assertArrayEquals(plain(DataComponents.LORE, two), kept(DataComponents.LORE, two));
+        }
+        final int red = ChatFormatting.RED.getColor();
+        for (int round = 0; round < 3; ++round) {
+            for (final Component name : List.of(Component.literal("x").withStyle(ChatFormatting.RED), Component.literal("x").withStyle(style -> style.withColor(net.minecraft.network.chat.TextColor.fromRgb(red))),
+                Component.literal("x").append("y"), Component.literal("x").append(Component.empty().append("y")), Component.literal("xy"), Component.literal("x").append(Component.literal("y")).append(""))) {
+                assertArrayEquals(plain(DataComponents.CUSTOM_NAME, name), kept(DataComponents.CUSTOM_NAME, name), name::toString);
+                assertArrayEquals(plain(DataComponents.ITEM_NAME, name), kept(DataComponents.ITEM_NAME, name), name::toString);
+            }
+        }
+    }
+
     @Test
     void whatIsNotTheSameForEverybodyIsNotKept() {
         for (final Component text : List.of(Component.translatable("item.minecraft.stick"), Component.literal("a").append(Component.translatable("item.minecraft.stick")), Component.score("a", "b"),

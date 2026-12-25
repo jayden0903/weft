@@ -90,6 +90,28 @@ class LoopsTest {
         assertTrue(due > 1_000_000, "only " + due);
     }
 
+    /** Otherwise one that the collector has not found yet keeps all that came after it. */
+    @Test
+    void usedPiecesLetGoOfTheNext() throws ReflectiveOperationException {
+        assumeTrue(weft.net.Tape.CUT.on());
+        final Loops.Tasks tasks = new Loops.Tasks();
+        for (int i = 0; i < 100; ++i) {
+            tasks.add(i, () -> {
+            });
+        }
+        final Object first = field(tasks, "first");
+        final Object second = field(first, "next");
+        final ArrayList<Runnable> due = new ArrayList<>();
+        tasks.take(20, due);
+        assertEquals(21, due.size());
+        assertEquals(null, field(first, "next"));
+        assertSame(second, field(tasks, "first"));
+        tasks.take(200, due);
+        assertEquals(100, due.size());
+        assertEquals(null, field(second, "next"));
+        assertEquals(null, field(tasks, "last"));
+    }
+
     /** How many tasks the pieces hold, wherever in them. */
     private static int held(final Loops.Tasks tasks) throws ReflectiveOperationException {
         int held = 0;
@@ -136,7 +158,7 @@ class LoopsTest {
                 classes.put(entry.getKey() + ".class", bytes);
             }
             final Map<String, byte[]> changed = part.patch("2.3.74", classes);
-            assertEquals(7, changed.size());
+            assertEquals(11, changed.size());
             final ClassLoader loader = new ClassLoader(LoopsTest.class.getClassLoader()) {
                 @Override
                 protected Class<?> findClass(final String name) throws ClassNotFoundException {
@@ -156,8 +178,12 @@ class LoopsTest {
                 }
             };
             for (final String path : changed.keySet()) {
-                // loads and verifies it
-                assertNotNull(Class.forName(path.substring(0, path.length() - 6).replace('/', '.'), true, loader).getDeclaredMethods());
+                // loads and verifies it; some of them ask at once for a server that is not there
+                try {
+                    assertNotNull(Class.forName(path.substring(0, path.length() - 6).replace('/', '.'), true, loader).getDeclaredMethods());
+                } catch (final ExceptionInInitializerError started) {
+                    assertNotNull(started.getCause());
+                }
             }
         }
     }

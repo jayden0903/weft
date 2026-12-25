@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/CompressionEncoder.java
 +++ b/net/minecraft/network/CompressionEncoder.java
-@@ -67,6 +_,31 @@
+@@ -67,6 +_,52 @@
          }
      }
  
@@ -8,10 +8,31 @@
 +    /** The same as in Paper, but if only the server's own prepender comes next, a packet that a plugin has looked at goes straight into its buffer. */
 +    @Override
 +    public void write(ChannelHandlerContext context, Object message, io.netty.channel.ChannelPromise promise) throws Exception {
-+        if (message instanceof ByteBuf packet && this.getClass() == CompressionEncoder.class && weft.net.WriteCollector.writeCompressed(context, this, packet, promise)) {
++        if (message instanceof ByteBuf packet && this.getClass() == CompressionEncoder.class
++            && (weft.net.WriteCollector.writeCompressed(context, this, packet, promise) || weft.net.WriteCollector.lendCompressed(context, this, packet, promise))) {
 +            return;
 +        }
 +        super.write(context, message, promise);
++    }
++
++    /** What the server has told its compressor, for {@link weft.net.Packed}. A plugin that makes one of these has its own idea of that. */
++    private int weft$level;
++    private boolean weft$isOfServer;
++    @javax.annotation.Nullable
++    public weft.net.LoopBytes weft$bytes;
++
++    CompressionEncoder weft$ofServer(int level) {
++        this.weft$level = level;
++        this.weft$isOfServer = true;
++        return this;
++    }
++
++    public int weft$level() {
++        return this.weft$level;
++    }
++
++    public boolean weft$isOfServer() {
++        return this.weft$isOfServer;
 +    }
 +    // Weft end - collect packets until they are flushed
 +

@@ -268,6 +268,12 @@ locked	weft/net/NetLoops	*	replaced under the lock of the class, volatile
 safe	weft/net/LoopLoad	server|thread|busy|before|given|asked|waited	volatile or atomic. The server thread looks once a second, the event loop answers with its id and the time that a task waited, and the thread that takes connections reads numbers: an old one gives a player another thread, no more
 main	weft/net/LoopLoad|weft/net/LoopLoad$Group	*	at the end of a tick
 main	weft/net/News	*	between ticks, when packets of players are handled
+safe	weft/net/LentBuf	*	of one packet, as every buffer of Netty: whoever has it. Its own memory is made under its lock and volatile, because asking for its address is reading
+safe	weft/net/LoopBytes	*	one for each event loop, a buffer that is released on another thread does not come back
+locked	weft/net/Packed	hand	under the lock of the class
+safe	weft/net/Packed	used	who sees it late throws away bytes that are made again
+safe	weft/net/Receipt	*	written by the event loop of the connection. The cause comes before done, which is volatile, and others read it only after that
+safe	weft/net/Wire	*	only the event loop of the connection
 safe	weft/net/PacketPromise	*	of one packet, on its event loop
 locked	weft/net/PlayerNumbers	connections|players|version|roster|left|taken	changed under its own lock. The arrays are replaced and volatile, a number that was given back is free after the next front
 replaced	weft/net/Tape	all	under the lock of the class, before the thread of the new one starts to run areas
@@ -542,13 +548,22 @@ safe	weft/compat/grim/LateList	maker|made	made once under the lock of the list; 
 safe	weft/compat/grim/Reads	CONTENTS|listeners	whoever fills a place writes a whole entry, whose fields are final; of two that write at once one has to read again. listeners is volatile and always replaced as a whole
 turn	weft/compat/grim/Reads	kept|sweeping|channel|buffer|id|behindId|start|length|slot	each event loop has its own
 safe	weft/compat/grim/Reads$Content	age	only decides when an entry goes; a lost change lets it go a little earlier or later
+turn	weft/compat/grim/Crowd	*	the entities that one player sees, on the event loop of his connection
+safe	weft/compat/grim/Sections	GONE	a queue for several threads
+safe	weft/compat/grim/sections/*Chunk_v1_18	weft$shared	set by the event loop that has read the section, before anybody else can see it. It never goes back: a player who changes a block takes a section of his own first
+safe	weft/compat/grim/Settings	files|count	filled before DynamicConfig.weft$settings, which is volatile, shows it to others
+safe	weft/compat/grim/Settings	found	a map for several threads
+safe	weft/compat/grim/config/*DynamicConfig	weft$settings	volatile, always replaced as a whole. Two who ask at the same time make two, and one of them is asked again
+safe	weft/compat/grim/Texts	ENTRIES|turn	whoever fills a place writes a whole entry, whose fields are final; of two that write at once one has to read again. An update of turn that is lost only takes another place
+safe	weft/compat/grim/Texts$Entry	age	only decides when an entry goes; a lost change lets it go a little earlier or later
+turn	weft/compat/grim/Texts	length|hash|free|*	each event loop has its own
 turn	weft/compat/grim/passcode/ac/grim/grimac/manager/CheckManager	weft$known|weft$entities|weft$receivers|weft$earlyReceivers	of one player, on the event loop of his connection
 turn	weft/compat/grim/passcode/ac/grim/grimac/shaded/io/github/retrooper/packetevents/injector/handlers/PacketEventsEncoder	promise	GrimAC's own note of one connection, on its event loop
 safe	weft/compat/grim/passcode/*	weft$known|weft$receivers	volatile, always replaced as a whole, and asked whether it belongs to the list that is there
 turn	weft/compat/grim/readcode/*	*	of one wrapper, which the thread that reads the packet has just made
 turn	weft/net/Pass	past|called|promise|awaited	of one connection, on its event loop
 safe	weft/net/Lent	*	a buffer for each thread
-safe	weft/net/ItemBytes	ENTRIES|turn	records that say of which text they were made. Whoever fills a place writes a whole one; an update of turn that is lost only takes another place
+safe	weft/net/ItemBytes	ENTRIES|SAME|turn	records that say of which text they were made. Whoever fills a place writes a whole one; an update of turn that is lost only takes another place
 tool	weft/net/NetCost	ids	for the comparison inside one server
 safe	weft/skript/AliasLoad	running	volatile, written by the server thread when Skript is enabled, when aliases are reloaded and after it has waited. A value that is lost only means that nobody waits
 start	weft/skript/Names	keepEmptyEnd	before the first class of Skript is defined
@@ -561,6 +576,7 @@ safe	weft/skript/PerClass$Slot	value	two who ask at the same time work out the s
 turn	weft/skript/code/*ScriptFunction	returnValueSet|returnValues|returnKeys	of Skript: a ThreadLocal
 safe	weft/skript/code/*VariableString	weft$names	volatile, the same names whoever makes them
 safe	weft/skript/code/*SerializedVariable	weft$raw	written before the change goes into the queue of the thread that saves
+safe	weft/skript/code/*FlatFileStorage	weft$closed	volatile, and asked under Skript's lock for the file whether it still is the writer that is there
 safe	weft/skript/code/*Variables	localVariables|changeQueue|saveQueue	of Skript: collections for several threads. The queue of changes and the last change by name change together under the lock of weft$lastChange
 locked	weft/skript/code/*VariablesMap	*	the global one under Skript's lock for global variables; the one of an event belongs to the thread that runs its triggers
 safe	weft/skript/code/*Yggdrasil	weft$serializable	see PerClass

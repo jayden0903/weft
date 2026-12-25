@@ -4,6 +4,7 @@ import io.netty.channel.EventLoop;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import weft.Weft;
 
 /** Reads the {@link Tape tapes} for the connections of one event loop. Everything but {@link #add} and {@link #open} runs on that event loop. */
@@ -16,13 +17,22 @@ final class TapeReader {
         private Tape.Segment segment;
         private int index;
         private long position;
+        /** Nothing before this position is read any more. */
+        private volatile long passed;
         /** A task that reads up to here is in the queue already, or has run. For {@link LoopQueue}. */
         volatile long noted;
 
         Cursor(final Tape tape) {
             this.tape = tape;
             this.segment = tape.start();
-            this.position = this.segment.first;
+            this.position = this.passed = this.segment.first;
+        }
+
+        /** The next segment, when this one has been read. */
+        private void turn() {
+            this.segment = this.segment.next;
+            this.index = 0;
+            this.passed = this.segment.first;
         }
     }
 
@@ -52,32 +62,118 @@ final class TapeReader {
 
     // Tasks for the event loop. What was on the tape when they were added has been read before they run, see LoopQueue. They must
     // not read on from there: the queue may hold packets that were sent in between.
-    final Runnable flushAll = () -> {
-        for (int i = this.connections.size() - 1; i >= 0; --i) { // backwards: one that is closed by its flush leaves the list
-            if (i < this.connections.size()) {
-                this.connections.get(i).flush();
-            }
-        }
-    };
+    private final Runnable flushAll = () -> this.flushNow(true);
     /** The same, and nothing here refers to old packets and players any more. */
-    final Runnable clean = () -> {
-        this.flushAll.run();
+    private final Runnable clean = () -> {
+        this.flushNow(true);
         for (final Cursor cursor : this.cursors) {
             if (cursor.index == cursor.segment.size) {
-                cursor.segment = cursor.segment.next;
-                cursor.index = 0;
+                cursor.turn();
             }
         }
         this.roster = this.otherRoster = null;
         this.own = this.otherOwn = new long[0];
     };
-    final Runnable flushDirty = () -> {
-        for (int i = this.connections.size() - 1; i >= 0; --i) {
-            if (i < this.connections.size() && this.connections.get(i).dirty) {
-                this.connections.get(i).flush();
+    private final Runnable flushDirty = () -> this.flushNow(false);
+
+    /**
+     * An event loop that is behind has the next flush in its queue already. Then this one is left to it: the socket gets one large piece
+     * instead of two small ones, and the time goes into catching up. How far away the next one is nobody knows, so the queue looks at the clock before every
+     * task as long as something is left out, see {@link #flushLate}: it is late by {@link #PATIENCE} at most, and by the one task that runs at that moment.
+     */
+    private static final weft.Switch MERGE = weft.Switch.of("flush.merge", true);
+    private static final long PATIENCE = 30_000_000L; // ns
+    /** Flushes in the queue. */
+    private final AtomicInteger coming = new AtomicInteger();
+    private long flushed = System.nanoTime();
+    // what has been left to the next flush
+    private boolean leaves; // anything
+    private long since; // the first of it
+    private boolean round; // a flush of this object, for those who got something from a tape
+    private boolean everybody; // or for all connections
+
+    /** Any thread: everything that has been written up to here is flushed. */
+    void flushAll(final boolean clean) {
+        this.tell(clean ? this.clean : this.flushAll);
+    }
+
+    /** Any thread: the same for those who got something from a tape. */
+    void flushDirty() {
+        this.tell(this.flushDirty);
+    }
+
+    /** @param before what this event loop does first */
+    void flushAll(final boolean clean, final Runnable before) {
+        final Runnable own = clean ? this.clean : this.flushAll;
+        this.tell(() -> {
+            try {
+                before.run();
+            } finally {
+                own.run();
+            }
+        });
+    }
+
+    private void tell(final Runnable flush) {
+        this.coming.getAndIncrement();
+        try {
+            this.loop.execute(flush);
+        } catch (final java.util.concurrent.RejectedExecutionException e) { // the thread has ended
+            this.coming.getAndDecrement();
+            throw e;
+        }
+    }
+
+    /** Whether a flush that is due now can be left to one that is in the queue. */
+    boolean leavesFlush() {
+        if (this.coming.get() <= 0 || !MERGE.on()) {
+            return false;
+        }
+        final long now = System.nanoTime();
+        if (now - this.flushed >= PATIENCE) {
+            return false;
+        }
+        if (!this.leaves) {
+            this.leaves = true;
+            this.since = now;
+        }
+        return true;
+    }
+
+    /** Before every task: what was left to a flush that is still far away in the queue does not wait any longer. */
+    void flushLate() {
+        if (this.leaves && System.nanoTime() - this.since >= PATIENCE) {
+            this.flush();
+        }
+    }
+
+    /** Whether this connection would have been flushed already if no other flush were in the queue. */
+    boolean owesFlush(final TapeConnection connection) {
+        return this.leaves && (connection.left || this.everybody || this.round && connection.dirty);
+    }
+
+    private void flushNow(final boolean all) {
+        this.coming.getAndDecrement();
+        this.round = true;
+        this.everybody |= all;
+        if (!this.leavesFlush()) {
+            this.flush();
+        }
+    }
+
+    private void flush() {
+        this.flushed = System.nanoTime();
+        final boolean everybody = this.everybody, round = this.round;
+        this.leaves = this.round = this.everybody = false;
+        for (int i = this.connections.size() - 1; i >= 0; --i) { // backwards: one that is closed by its flush leaves the list
+            if (i < this.connections.size()) {
+                final TapeConnection connection = this.connections.get(i);
+                if (everybody || connection.left || round && connection.dirty) {
+                    connection.flush();
+                }
             }
         }
-    };
+    }
 
     TapeReader(final LoopQueue queue) {
         this.queue = queue;
@@ -101,11 +197,21 @@ final class TapeReader {
         }
     }
 
+    /** With the lock of {@link Tape}: all readers are past what was written to this one before that position. */
+    static long passed(final Tape tape) {
+        long out = Long.MAX_VALUE;
+        for (final TapeReader reader : ALL) {
+            out = Math.min(out, reader.cursors[tape.index].passed);
+        }
+        return out;
+    }
+
     /** Any thread that makes a {@link Roster}. */
     void add(final TapeConnection connection) {
         ++this.added;
         this.loop.execute(() -> {
             this.connections.add(connection);
+            connection.listed();
             this.size = this.connections.size();
             ++this.registered;
             connection.channel.closeFuture().addListener(future -> {
@@ -127,8 +233,7 @@ final class TapeReader {
         ++this.drain;
         while (cursor.position < until) {
             if (cursor.index == cursor.segment.size) {
-                cursor.segment = cursor.segment.next;
-                cursor.index = 0;
+                cursor.turn();
             }
             ++cursor.position;
             this.deliver(cursor.segment, cursor.index++);

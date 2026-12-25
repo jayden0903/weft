@@ -8,7 +8,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.util.RandomPos;
 import weft.Switch;
-import weft.Verify;
 import weft.Weft;
 import weft.state.Shared;
 import weft.entity.RandomState;
@@ -95,16 +94,17 @@ public final class VillageColumns implements Delayed26WayDistancePropagator3D.Le
         if (!(mob.getRandom() instanceof final ThreadUnsafeRandom random)) {
             return null;
         }
+        final long since = weft.entity.ForeignDraws.now();
         final RandomState before = random.weft$state(); // that of the turn, if it has numbers of its own
         final boolean nothing = this.findsNothing(mob, radius, verticalRange);
         final RandomState after = random.weft$state();
         random.weft$restore(before);
-        return nothing ? new Check(random, after) : null;
+        return nothing ? new Check(random, after, since) : null;
     }
 
-    public record Check(ThreadUnsafeRandom random, RandomState after) {
+    public record Check(ThreadUnsafeRandom random, RandomState after, long since) {
         public void found(final Object place, final PathfinderMob mob) {
-            Verify.check("villagecolumns", place == null && this.random.weft$state().isSame(this.after), () -> mob + " found " + place);
+            weft.entity.ForeignDraws.check(this.since, "villagecolumns", place == null && this.random.weft$state().isSame(this.after), () -> mob + " found " + place);
         }
     }
 }

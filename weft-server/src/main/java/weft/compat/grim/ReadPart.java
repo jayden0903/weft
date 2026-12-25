@@ -63,6 +63,14 @@ public final class ReadPart implements PatchedPlugin {
         a17025519a25a535 /protocol/world/dimension/DimensionTypes
         3193a3bed005ca84 /resources/ResourceLocation
         1493e5d41d7ddbc5 /manager/InternalPacketListener
+        b36fe35a0bcfc890 /util/adventure/AdventureNBTSerializer
+        d1189d6de743fba2 /util/adventure/AdventureNBTSerializer$NBTReader
+        96886161a30f47b2 /util/adventure/AdventureSerializer
+        0d82df0fa3efa8b6 /protocol/nbt/codec/NBTCodec
+        91524a2337739943 /protocol/nbt/serializer/DefaultNBTSerializer
+        6d0c77555adcbba9 /protocol/nbt/serializer/NBTSerializer
+        0149903127231947 /protocol/nbt/NBTLimiter
+        b497dce6c212163f /protocol/nbt/NBTLimiter$2
         ee6c493ce17b39ba /protocol/attribute/Attribute
         b68c33bc8b2ccbe8 /util/PacketEventsImplHelper
         0cbce3434b6fd8ec /util/PacketTransformationUtil
@@ -162,6 +170,7 @@ public final class ReadPart implements PatchedPlugin {
     @Override
     public Map<String, byte[]> patch(final String version, final Map<String, byte[]> classes) throws IOException {
         Reads.forget();
+        Texts.forget();
         final Map<String, byte[]> out = new HashMap<>();
         for (final String name : CHANGED) {
             try (final InputStream in = ReadPart.class.getResourceAsStream('/' + CODE + name + ".class")) {

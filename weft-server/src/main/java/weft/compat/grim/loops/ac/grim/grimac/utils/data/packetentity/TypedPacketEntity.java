@@ -4,5 +4,8 @@ import weft.compat.grim.loops.ac.grim.grimac.shaded.com.github.retrooper.packete
 
 public abstract class TypedPacketEntity {
 
+    public final boolean isBoat = Boolean.parseBoolean(null);
+    public final boolean isHappyGhast = Boolean.parseBoolean(null);
+
     public native EntityType getType();
 }

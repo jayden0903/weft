@@ -1,0 +1,18 @@
+--- a/net/minecraft/network/protocol/game/ClientboundEntityPositionSyncPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundEntityPositionSyncPacket.java
+@@ -27,6 +_,15 @@
+         );
+     }
+ 
++    // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++    @Override
++    public int weft$put(byte[] out, int at) {
++        at = weft.net.QuickBytes.varInt(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.SYNC), this.id);
++        at = weft.net.QuickBytes.movement(out, at, this.values);
++        return weft.net.QuickBytes.aBoolean(out, at, this.onGround);
++    }
++    // Weft end - the bytes of small packets without the codec
++
+     @Override
+     public PacketType<ClientboundEntityPositionSyncPacket> type() {
+         return GamePacketTypes.CLIENTBOUND_ENTITY_POSITION_SYNC;

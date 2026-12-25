@@ -1,0 +1,21 @@
+--- a/net/minecraft/network/protocol/Packet.java
++++ b/net/minecraft/network/protocol/Packet.java
+@@ -32,6 +_,18 @@
+         return false;
+     }
+ 
++    // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++    /**
++     * Writes the packet as the codec of the play phase does, its number first.
++     *
++     * @param out with room for {@code QuickBytes.MOST} bytes from there on
++     * @return where it ends, or -1 if only the codec knows how
++     */
++    default int weft$put(byte[] out, int at) {
++        return -1;
++    }
++    // Weft end - the bytes of small packets without the codec
++
+     static <B extends ByteBuf, T extends Packet<?>> StreamCodec<B, T> codec(StreamMemberEncoder<B, T> encoder, StreamDecoder<B, T> decoder) {
+         return StreamCodec.ofMember(encoder, decoder);
+     }

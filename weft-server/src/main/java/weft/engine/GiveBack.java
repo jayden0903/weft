@@ -9,6 +9,7 @@ import javax.management.ObjectName;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import weft.Switch;
+import weft.net.Packed;
 
 /**
  * Gives memory back to the system while nobody is online.
@@ -83,6 +84,7 @@ public final class GiveBack {
                 if (before - Math.max(level, least) < WORTH_IT) {
                     continue;
                 }
+                Packed.clear();
                 final long start = System.nanoTime();
                 collect(java);
                 final long time = (System.nanoTime() - start) / 1_000_000L;

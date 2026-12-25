@@ -91,6 +91,13 @@ public final class NetLoops {
         }
     }
 
+    /** Any thread: a plugin has a handler that sees every packet. */
+    static void seen() {
+        if (!foreign) {
+            foreign = true;
+        }
+    }
+
     static int playersPerThread() {
         return foreign && PLAYERS_SET == 0 ? PLAYERS_WITH_PLUGINS : PLAYERS;
     }

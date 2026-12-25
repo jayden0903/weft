@@ -1,0 +1,20 @@
+--- a/net/minecraft/network/protocol/game/ClientboundSetEntityMotionPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundSetEntityMotionPacket.java
+@@ -46,6 +_,17 @@
+         buffer.writeShort(this.za);
+     }
+ 
++    // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++    @Override
++    public int weft$put(byte[] out, int at) {
++        if (this.getClass() != ClientboundSetEntityMotionPacket.class) return -1;
++        at = weft.net.QuickBytes.varInt(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.MOTION), this.id);
++        at = weft.net.QuickBytes.aShort(out, at, this.xa);
++        at = weft.net.QuickBytes.aShort(out, at, this.ya);
++        return weft.net.QuickBytes.aShort(out, at, this.za);
++    }
++    // Weft end - the bytes of small packets without the codec
++
+     @Override
+     public PacketType<ClientboundSetEntityMotionPacket> type() {
+         return GamePacketTypes.CLIENTBOUND_SET_ENTITY_MOTION;

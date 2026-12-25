@@ -948,4 +948,107 @@ class TapeConnectionTest {
             }
         }
     }
+
+    /** As {@code Connection.send} does it on the network thread. */
+    private static void sendAndFlush(final Player player, final int number) throws Exception {
+        final java.lang.reflect.Method method = Connection.class.getDeclaredMethod("doSendPacket", Channel.class, Packet.class, net.minecraft.network.PacketSendListener.class, boolean.class);
+        method.setAccessible(true);
+        method.invoke(player.connection, player.connection.channel, packet(number), null, true);
+    }
+
+    private static void onLoop(final java.util.concurrent.Callable<?> what) throws Exception {
+        loops.next().submit(what).get(20, TimeUnit.SECONDS);
+    }
+
+    /** The event loop is behind, and the flush that a packet was left to comes after a lot of work: nobody waits for all of that. */
+    @Test
+    void aFlushThatIsFarAwayIsNotWaitedFor() throws Exception {
+        try (Player first = new Player(null)) {
+            final TapeReader reader = first.tape.reader;
+            for (final boolean round : new boolean[] {false, true}) { // left by a packet, left by the end of a tick
+                onLoop(() -> {
+                    reader.flushAll(false);
+                    return null;
+                });
+                final long[] sent = new long[1];
+                final java.util.concurrent.CompletableFuture<Object> end = new java.util.concurrent.CompletableFuture<>();
+                onLoop(() -> {
+                    if (round) reader.flushAll(false);
+                    for (int i = 0; i < 100; ++i) {
+                        loops.next().execute(() -> {
+                            try {
+                                Thread.sleep(5L);
+                            } catch (final Exception e) {
+                                end.completeExceptionally(e);
+                            }
+                        });
+                    }
+                    reader.flushAll(false);
+                    loops.next().execute(() -> end.complete(null));
+                    sent[0] = System.nanoTime();
+                    if (round) {
+                        first.tape.dirty = true;
+                        first.connection.weft$write(first.connection.channel, packet(3));
+                    } else {
+                        sendAndFlush(first, 3);
+                    }
+                    return null;
+                });
+                assertEquals(List.of(3), first.received(1));
+                final long late = (System.nanoTime() - sent[0]) / 1_000_000L;
+                assertTrue(late < 200L, "late by " + late + " ms, round " + round);
+                end.get(20, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    /** A new player, and the flush in the queue comes before his connection is known to the one who flushes: it is not left to that one. */
+    @Test
+    void aNewConnectionIsNotForgotten() throws Exception {
+        try (Player player = new Player(null)) {
+            final TapeReader reader = player.tape.reader;
+            onLoop(() -> {
+                reader.flushDirty();
+                return null;
+            });
+            onLoop(() -> {
+                reader.flushDirty();
+                player.connection.weft$tape = null;
+                TapeConnection.of(player.connection);
+                sendAndFlush(player, 5);
+                return null;
+            });
+            assertEquals(List.of(5), player.received(1));
+        }
+    }
+
+    /** A plugin closes the channel itself: what Paper has flushed before arrives. */
+    @Test
+    void whatWasLeftArrivesBeforeTheEnd() throws Exception {
+        for (int way = 0; way < 3; ++way) {
+            final int how = way;
+            try (Player player = new Player(way == 2 ? new PassesOn() : null)) {
+                final TapeReader reader = player.tape.reader;
+                onLoop(() -> {
+                    reader.flushAll(false);
+                    return null;
+                });
+                onLoop(() -> {
+                    if (how == 1) { // the end of a tick, and another one is in the queue
+                        player.tape.dirty = true;
+                        player.connection.weft$write(player.connection.channel, packet(4));
+                        reader.flushAll(false);
+                        loops.next().execute(() -> player.connection.channel.close());
+                    }
+                    reader.flushAll(false);
+                    if (how != 1) {
+                        sendAndFlush(player, 4);
+                        player.connection.channel.close();
+                    }
+                    return null;
+                });
+                assertEquals(List.of(4), player.received(2), "way " + way);
+            }
+        }
+    }
 }

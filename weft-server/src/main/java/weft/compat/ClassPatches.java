@@ -33,6 +33,8 @@ public final class ClassPatches {
         new weft.compat.grim.PassPart(),
         new weft.compat.grim.ReadPart(),
         new weft.compat.grim.LoopPart(),
+        new weft.compat.grim.SectionPart(),
+        new weft.compat.grim.SettingsPart(),
         new weft.compat.via.ViaPart()
     );
 
@@ -118,15 +120,10 @@ public final class ClassPatches {
                     LOGGER.info("[Weft] {} is not the release that is known ({}), runs unchanged", name, entry.getKey());
                     return;
                 }
-                classes.put(path, bytes);
+                // a part that comes later changes what the earlier ones have made of it
+                classes.put(path, out.getOrDefault(path, bytes));
             }
-            final Map<String, byte[]> patched = part.patch(plugin.getVersion(), classes);
-            for (final String path : patched.keySet()) {
-                if (out.containsKey(path)) {
-                    throw new IllegalStateException("two parts change " + path);
-                }
-            }
-            out.putAll(patched);
+            out.putAll(part.patch(plugin.getVersion(), classes));
             LOGGER.info("[Weft] {} recognised, faster paths on: {}", name, part.items(plugin.getVersion()));
         } catch (final IOException | RuntimeException | LinkageError e) {
             LOGGER.error("[Weft] {} runs unchanged: could not prepare the faster paths", name, e);

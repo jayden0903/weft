@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/chat/ComponentSerialization.java
 +++ b/net/minecraft/network/chat/ComponentSerialization.java
-@@ -54,6 +_,41 @@
+@@ -54,9 +_,52 @@
  
              @Override
              public void encode(RegistryFriendlyByteBuf registryFriendlyByteBuf, Component object) {
@@ -39,6 +39,17 @@
 +
 +            private void weft$encode(RegistryFriendlyByteBuf registryFriendlyByteBuf, Component object) {
 +                // Weft end - texts for many players
++                // Weft start - plain texts without a codec
++                final net.minecraft.nbt.Tag quick = weft.text.QuickTag.of(object);
++                if (quick != null && !weft.Weft.VERIFY) {
++                    this.streamCodec.encode(registryFriendlyByteBuf, quick);
++                    return;
++                }
++                // Weft end - plain texts without a codec
                  RegistryOps<net.minecraft.nbt.Tag> registryOps = registryFriendlyByteBuf.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
                  net.minecraft.nbt.Tag tag = (DONT_RENDER_TRANSLATABLES.get() ? CODEC : ComponentSerialization.localizedCodec(registryFriendlyByteBuf.adventure$locale))
                      .encodeStart(registryOps, object).getOrThrow(error -> new io.netty.handler.codec.EncoderException("Failed to encode: " + error + " " + object));
++                if (quick != null) weft.text.QuickTag.check(quick, tag, object); // Weft - plain texts without a codec
+                 this.streamCodec.encode(registryFriendlyByteBuf, tag);
+             }
+         };

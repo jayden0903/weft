@@ -1,6 +1,7 @@
 package weft.net;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandler;
@@ -45,12 +46,22 @@ public final class WriteCollector {
     private ByteBuf collected;
     private int packets;
     private long handedOver; // packets, until now
-    private final List<ChannelPromise> promises = new ArrayList<>(); // of those among them that somebody waits for
+    @Nullable
+    private Receipt receipt; // of those among them that have a promise
+    private int usualCount;
     private int usualSize = 512;
     @Nullable
     TapeConnection waiting; // has something for this player that was sent before
     @Nullable
+    TapeConnection tape; // of this player, if he has one
+    @Nullable
     private ByteBuf spare; // to encode a packet into
+    // for a handler of a plugin next to the socket
+    @Nullable
+    private Wire wire;
+    private boolean hasNoWire; // looked for one
+    @Nullable
+    private LoopBytes loopBytes;
 
     static boolean isSmall(final int bytes) {
         return bytes < LARGE;
@@ -92,6 +103,14 @@ public final class WriteCollector {
         return false;
     }
 
+    /** Before the connection is closed, whoever does it: what Paper would have flushed by now has to go out. */
+    public void beforeClose(final ChannelHandlerContext prepender) {
+        this.handOver(prepender);
+        if (this.tape != null && this.tape.owesFlush()) {
+            this.tape.flush();
+        }
+    }
+
     /** Before a flush. */
     public void flush(final ChannelHandlerContext prepender) {
         this.refused = false;
@@ -111,21 +130,28 @@ public final class WriteCollector {
         return next;
     }
 
+    /** Whether {@link #begin} would refuse and do nothing else, until the next flush: somebody next to the socket wants every packet on its own. */
+    public boolean isRefused() {
+        return this.refused && this.collected == null && this.waiting == null;
+    }
+
     /** Whether everybody between here and the socket takes the packets as one stream of bytes. */
     private static boolean isOurs(final ChannelHandlerContext prepender) {
-        if (!Handlers.areKnown()) {
-            return false;
-        }
+        return Handlers.areKnown() && stranger(prepender) == null;
+    }
+
+    /** The first one between here and the socket who has to be given every packet on its own. */
+    @Nullable
+    private static ChannelHandlerContext stranger(final ChannelHandlerContext prepender) {
         ChannelHandlerContext context = Handlers.previous(prepender);
         for (ChannelHandlerContext next; (next = Handlers.previous(context)) != null; context = next) {
             final ChannelHandler handler = context.handler();
             if (Handlers.seesWrites(handler) && handler.getClass() != ReadTimeoutHandler.class && handler.getClass() != CipherEncoder.class
                 && !STREAM_HANDLERS.contains(context.name()) && !Handlers.isIgnored(context.name())) {
-                Handlers.reportWire(context);
-                return false;
+                return context;
             }
         }
-        return true;
+        return null;
     }
 
     /** What the prepender gets. */
@@ -147,6 +173,91 @@ public final class WriteCollector {
         return true;
     }
 
+    /**
+     * What the prepender gets while somebody next to the socket wants every packet on its own, after {@link #write(ChannelHandlerContext, ByteBuf, ChannelPromise)} has refused it. He gets
+     * a buffer for every packet as in Paper, but one that costs nearly nothing, and what he hands on is put together behind him, see {@link Wire}.
+     */
+    public boolean writeSeen(final ChannelHandlerContext prepender, final ByteBuf packet, final ChannelPromise promise) {
+        final int length = packet.readableBytes();
+        if (!this.play || length >= LARGE || !LoopBytes.SWITCH.on() || !this.findWire(prepender)) {
+            return false;
+        }
+        final LoopBytes loop = this.loopBytes = LoopBytes.here(this.loopBytes);
+        final int header = VarInt.getByteSize(length);
+        final LentBuf frame;
+        if (packet instanceof final LentBuf lent && lent.isWhole() && lent.roomOfItsOnlyOwner() >= header) {
+            final int from = lent.from() - header;
+            QuickBytes.varInt(lent.source(), from, length);
+            frame = loop.show(prepender.alloc(), lent.source(), from, lent.from() + length, 0);
+        } else {
+            frame = loop.show(prepender.alloc(), packet, header, length);
+            QuickBytes.varInt(frame.source(), frame.from(), length);
+        }
+        packet.release();
+        prepender.write(frame, promise);
+        return true;
+    }
+
+    private boolean findWire(final ChannelHandlerContext prepender) {
+        if (this.wire == null) {
+            if (this.hasNoWire) {
+                return false;
+            }
+            this.wire = Wire.of(prepender);
+            if (this.wire == null) {
+                this.hasNoWire = true;
+                final ChannelHandlerContext stranger = Handlers.areKnown() ? stranger(prepender) : null;
+                if (stranger != null) {
+                    Handlers.reportWire(stranger);
+                }
+                return false;
+            }
+        }
+        this.wire.setCollects(true);
+        return true;
+    }
+
+    /**
+     * What the compressor gets if a handler that is not the server's comes behind it or behind the prepender.
+     *
+     * @return false if the compressor has to do it, the packet is still its own then
+     */
+    public static boolean lendCompressed(final ChannelHandlerContext context, final CompressionEncoder compressor, final ByteBuf packet, final ChannelPromise promise) {
+        if (!compressor.weft$isOfServer() || !LoopBytes.SWITCH.on()) {
+            return false;
+        }
+        final int length = packet.readableBytes();
+        final LoopBytes loop = LoopBytes.here(compressor.weft$bytes);
+        compressor.weft$bytes = loop;
+        final LentBuf result;
+        if (length < compressor.getThreshold()) {
+            if (length >= LARGE) {
+                return false;
+            }
+            if (packet instanceof final LentBuf lent && lent.isWhole() && lent.roomOfItsOnlyOwner() > 0) {
+                lent.source()[lent.from() - 1] = 0;
+                result = loop.show(context.alloc(), lent.source(), lent.from() - 1, lent.from() + length, lent.room() - 1);
+            } else {
+                result = loop.show(context.alloc(), packet, 1, length);
+            }
+        } else {
+            final byte[] packed;
+            try {
+                packed = Packed.of(context, compressor, packet);
+            } catch (final Throwable e) { // as Netty does it if the compressor fails
+                packet.release();
+                throw e instanceof final EncoderException known ? known : new EncoderException(e);
+            }
+            if (packed == null) {
+                return false;
+            }
+            result = loop.show(context.alloc(), packed, 0, packed.length, 0);
+        }
+        packet.release();
+        context.write(result, promise);
+        return true;
+    }
+
     private static final Switch COMPRESSED = Switch.of("collector.compressed", true);
 
     /**
@@ -164,7 +275,7 @@ public final class WriteCollector {
             return false;
         }
         try {
-            collector.write(next, packet, compressor, context, promise);
+            collector.write(next, packet, compressor, context, promise, true);
         } catch (final EncoderException e) {
             throw e;
         } catch (final Throwable e) {
@@ -175,8 +286,26 @@ public final class WriteCollector {
         return true;
     }
 
-    /** What the encoder made of a packet, if only the compressor is between it and the prepender. */
-    public void write(final ChannelHandlerContext prepender, final ByteBuf packet, @Nullable final CompressionEncoder compressor, @Nullable final ChannelHandlerContext compressorContext, final ChannelPromise promise) throws Exception {
+    /**
+     * What the encoder made of a packet, if only the compressor is between it and the prepender.
+     *
+     * @param often whether others are likely to get the same bytes and have to come this way too, because somebody looks at the packets
+     */
+    public void write(final ChannelHandlerContext prepender, final ByteBuf packet, @Nullable final CompressionEncoder compressor, @Nullable final ChannelHandlerContext compressorContext, final ChannelPromise promise, final boolean often) throws Exception {
+        if (often && compressor != null && packet.readableBytes() >= compressor.getThreshold()) {
+            final byte[] packed = Packed.of(compressorContext, compressor, packet);
+            if (packed != null) {
+                if (packed.length >= LARGE) {
+                    this.handOver(prepender);
+                    ((Varint21LengthFieldPrepender) prepender.handler()).weft$writeAlone(prepender, Unpooled.wrappedBuffer(packed), promise);
+                } else if (isWanted(promise)) {
+                    final ByteBuf out = this.room(prepender, packed.length, promise);
+                    VarInt.write(out, packed.length);
+                    out.writeBytes(packed);
+                }
+                return;
+            }
+        }
         if (compressor != null && packet.readableBytes() >= compressor.getThreshold() || packet.readableBytes() >= LARGE) {
             final ByteBuf body = compressor == null ? packet.retain() : compressor.weft$encode(compressorContext, packet);
             if (body.readableBytes() >= LARGE) {
@@ -254,7 +383,10 @@ public final class WriteCollector {
             this.collected = prepender.alloc().directBuffer(Math.max(this.usualSize, bytes + 3));
         }
         if (promise != null && !promise.isVoid()) {
-            this.promises.add(promise);
+            if (this.receipt == null) {
+                this.receipt = new Receipt(this.usualCount);
+            }
+            this.receipt.add(promise);
         }
         ++this.packets;
         return this.collected;
@@ -273,23 +405,19 @@ public final class WriteCollector {
         this.handedOver += this.packets;
         this.packets = 0;
         this.usualSize = Math.max(256, Math.min(FULL, Math.max(collected.readableBytes() * 5 / 4, this.usualSize * 7 / 8)));
-        final ChannelFuture written = isOurs(prepender) ? prepender.write(collected) : writeOneByOne(prepender, collected);
-        if (this.promises.isEmpty()) {
+        final boolean ours = isOurs(prepender);
+        if (this.wire != null) {
+            this.wire.setCollects(!ours); // or it is one piece already
+        }
+        final ChannelFuture written = ours ? prepender.write(collected) : writeOneByOne(prepender, collected);
+        final Receipt receipt = this.receipt;
+        if (receipt == null) {
             written.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
             return;
         }
-        final ChannelPromise[] promises = this.promises.toArray(new ChannelPromise[0]);
-        this.promises.clear();
-        written.addListener(future -> {
-            final Throwable cause = future.isSuccess() ? null : future.cause();
-            for (final ChannelPromise promise : promises) {
-                if (cause == null) {
-                    promise.trySuccess();
-                } else {
-                    promise.tryFailure(cause);
-                }
-            }
-        });
+        this.receipt = null;
+        this.usualCount = receipt.count();
+        written.addListener(receipt);
     }
 
     /** Somebody has come between here and the socket since these packets were collected. */

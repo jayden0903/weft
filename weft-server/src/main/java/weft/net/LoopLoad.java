@@ -173,6 +173,11 @@ final class LoopLoad implements Runnable {
             for (final LoopLoad load : this.loops) {
                 load.sample(now, elapsed);
             }
+            double most = 0.0;
+            for (final LoopLoad load : this.loops) {
+                most = Math.max(most, load.busy);
+            }
+            News.look(most);
             this.late = this.isFull(now) ? this.late + 1 : 0;
             if (this.late >= 10 && (this.warned == 0L || now - this.warned > 3_600_000_000_000L)) {
                 this.warned = now;
@@ -298,21 +303,25 @@ final class LoopLoad implements Runnable {
     }
 
     /**
-     * The least busy one of those that are open or have connections anyway. Connections that were given away since the last look
-     * count as much as the others do in the mean.
+     * One of those that are open or have connections anyway: of those that are not even half busy the one with the fewest connections, since what they do at this moment says little.
+     * Somebody who has just joined costs much for some seconds and then as much as everybody else, and a thread that has just been opened has only such. If all of them are busy the least busy one.
+     * Connections that were given away since the last look count as much as the others do in the mean.
      */
     static int choose(final double[] busy, final int[] connections, final int[] given, final int open, final int turn) {
         final double each = sum(busy) / Math.max(1, sum(connections));
+        final double[] expected = new double[busy.length];
         double least = Double.MAX_VALUE;
         for (int i = 0; i < busy.length; ++i) {
+            expected[i] = busy[i] + given[i] * each;
             if (i < open || connections[i] != 0) {
-                least = Math.min(least, busy[i] + given[i] * each);
+                least = Math.min(least, expected[i]);
             }
         }
+        final double most = Math.max(least + SAME, HEALTHY);
         int best = -1;
         for (int k = 0; k < busy.length; ++k) {
             final int i = Math.floorMod(turn + k, busy.length);
-            if ((i < open || connections[i] != 0) && busy[i] + given[i] * each <= least + SAME && (best < 0 || connections[i] < connections[best])) {
+            if ((i < open || connections[i] != 0) && expected[i] <= most && (best < 0 || connections[i] < connections[best])) {
                 best = i;
             }
         }

@@ -1,0 +1,18 @@
+--- a/net/minecraft/network/protocol/game/ClientboundBlockUpdatePacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundBlockUpdatePacket.java
+@@ -30,6 +_,15 @@
+         this(pos, blockGetter.getBlockState(pos));
+     }
+ 
++    // Weft start - the bytes of small packets without the codec, see weft.net.QuickBytes
++    @Override
++    public int weft$put(byte[] out, int at) {
++        if (this.getClass() != ClientboundBlockUpdatePacket.class) return -1;
++        at = weft.net.QuickBytes.position(out, weft.net.QuickBytes.varInt(out, at, weft.net.QuickBytes.BLOCK), this.pos);
++        return weft.net.QuickBytes.varInt(out, at, Block.BLOCK_STATE_REGISTRY.getIdOrThrow(this.blockState));
++    }
++    // Weft end - the bytes of small packets without the codec
++
+     @Override
+     public PacketType<ClientboundBlockUpdatePacket> type() {
+         return GamePacketTypes.CLIENTBOUND_BLOCK_UPDATE;

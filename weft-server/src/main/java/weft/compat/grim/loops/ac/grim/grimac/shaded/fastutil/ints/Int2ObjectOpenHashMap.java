@@ -6,5 +6,7 @@ public class Int2ObjectOpenHashMap<V> {
 
     public native int size();
 
+    public native V get(int key);
+
     public native ObjectCollection<V> values();
 }

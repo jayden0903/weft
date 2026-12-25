@@ -22,7 +22,7 @@
 +
 +    @Override
 +    public void write(ChannelHandlerContext context, Object message, io.netty.channel.ChannelPromise promise) throws Exception {
-+        if (this.weft$collector != null && message instanceof ByteBuf packet && this.weft$collector.write(context, packet, promise)) {
++        if (this.weft$collector != null && message instanceof ByteBuf packet && (this.weft$collector.write(context, packet, promise) || this.weft$collector.writeSeen(context, packet, promise))) {
 +            return;
 +        }
 +        super.write(context, message, promise);
@@ -40,13 +40,13 @@
 +
 +    @Override
 +    public void close(ChannelHandlerContext context, io.netty.channel.ChannelPromise promise) throws Exception {
-+        if (this.weft$collector != null) this.weft$collector.handOver(context);
++        if (this.weft$collector != null) this.weft$collector.beforeClose(context);
 +        super.close(context, promise);
 +    }
 +
 +    @Override
 +    public void disconnect(ChannelHandlerContext context, io.netty.channel.ChannelPromise promise) throws Exception {
-+        if (this.weft$collector != null) this.weft$collector.handOver(context);
++        if (this.weft$collector != null) this.weft$collector.beforeClose(context);
 +        super.disconnect(context, promise);
 +    }
 +

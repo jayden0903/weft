@@ -28,6 +28,7 @@ public final class Sums {
         "ch/njol/skript/registrations/Classes",
         "ch/njol/skript/sections/SecLoop",
         "ch/njol/skript/util/chat/ChatMessages",
+        "ch/njol/skript/variables/FlatFileStorage",
         "ch/njol/skript/variables/SerializedVariable",
         "ch/njol/skript/variables/Variables",
         "ch/njol/skript/variables/VariablesMap",
@@ -190,6 +191,7 @@ public final class Sums {
                 7540c802aa507fdb ch/njol/skript/util/slot/EquipmentSlot
                 5839ad5f6fa6d6a1 ch/njol/skript/util/slot/InventorySlot
                 d0bebdf4e071e008 ch/njol/skript/util/slot/Slot
+                24bdaee579041306 ch/njol/skript/variables/FlatFileStorage
                 79276ec1c59da1c4 ch/njol/skript/variables/SerializedVariable
                 aaa22a7cf3064773 ch/njol/skript/variables/SerializedVariable$Value
                 3ef84f850d8a4ba7 ch/njol/skript/variables/Variables
@@ -197,6 +199,7 @@ public final class Sums {
                 f1dd1d518d3a9890 ch/njol/skript/variables/VariablesMap
                 92ee087f80763f56 ch/njol/skript/variables/VariablesStorage
                 74770b3eaa829c9e ch/njol/util/Math2
+                dc738669b45488c0 ch/njol/util/NotifyingReference
                 02d7feb935799591 ch/njol/util/StringUtils
                 4ddb3662960eba66 ch/njol/util/coll/CollectionUtils
                 e20dee202e6a7b54 ch/njol/yggdrasil/ClassResolver
@@ -281,6 +284,7 @@ public final class Sums {
                 3150573c25d1896e ch/njol/skript/util/StringMode
                 70aa1d20e6507a29 ch/njol/skript/util/chat/MessageComponent
                 15b9093d25aa333b ch/njol/skript/util/slot/Slot
+                51a67df19321c4a3 ch/njol/skript/variables/FlatFileStorage
                 79276ec1c59da1c4 ch/njol/skript/variables/SerializedVariable
                 aaa22a7cf3064773 ch/njol/skript/variables/SerializedVariable$Value
                 85b6282fd34f42df ch/njol/skript/variables/Variables
@@ -288,6 +292,7 @@ public final class Sums {
                 3a7f9c1038ad9b8d ch/njol/skript/variables/VariablesMap
                 92ee087f80763f56 ch/njol/skript/variables/VariablesStorage
                 5d645ff93cecc877 ch/njol/util/Math2
+                dc738669b45488c0 ch/njol/util/NotifyingReference
                 4ddb3662960eba66 ch/njol/util/coll/CollectionUtils
                 e20dee202e6a7b54 ch/njol/yggdrasil/ClassResolver
                 785bff3bdd63df08 ch/njol/yggdrasil/Yggdrasil

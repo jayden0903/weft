@@ -84,6 +84,11 @@ public final class StockPipeline {
         if (this.encoder != null) {
             this.pass = this.foreignFrames ? Pass.between(this.encoderContext, this.prepender) : null;
             this.encoder.weft$pass = this.pass;
+            this.encoder.weft$isUsual = this.known;
+            this.encoder.weft$isWatched = this.foreignPackets || this.foreignFrames;
+            if (this.encoder.weft$isWatched || this.foreignWire) {
+                NetLoops.seen(); // many plugins come when a player has joined, and not before
+            }
         }
     }
 

@@ -77,6 +77,7 @@ final class LoopQueue extends AbstractQueue<Runnable> {
 
     @Override
     public Runnable poll() {
+        this.reader.flushLate();
         final Runnable task = this.tasks.poll();
         if (this.consumer == null && task != null) {
             this.consumer = Thread.currentThread();

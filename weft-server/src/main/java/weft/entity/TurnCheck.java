@@ -91,7 +91,7 @@ public final class TurnCheck {
         final State expected = read(entity);
         if (!done) {
             final String difference = difference(entity, before, expected);
-            Verify.check(name + ".refused", difference == null, () -> entity + ": " + difference);
+            ForeignDraws.check(since, name + ".refused", difference == null, () -> entity + ": " + difference);
             return false;
         }
         entity.setPos(position.x, position.y, position.z); // also in the sections of the level

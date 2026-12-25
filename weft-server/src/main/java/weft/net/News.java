@@ -2,12 +2,25 @@ package weft.net;
 
 import io.netty.channel.EventLoop;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
+import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.world.entity.EntityType;
 import weft.Switch;
 
 /**
@@ -34,7 +47,16 @@ public final class News {
     private static final List<Connection> WAITING = new ArrayList<>();
     private static final List<EventLoop> LOOPS = new ArrayList<>();
     private static boolean onTape;
+    private static boolean soon; // something that waits is more than scenery
     private static long lastFlush = System.nanoTime();
+    /** Whether the wait becomes longer if the network threads are busy. */
+    private static final Switch LOAD = Switch.of("newsflush.load", true);
+    private static final double BUSY = 0.5, FULL = 0.9;
+    private static final double LONGEST = 5.0; // times as long, which is a tick
+    private static final long LONGEST_WAIT = 50_000_000L;
+    private static long delay = DELAY;
+    private static final Switch SCENERY = Switch.of("newsflush.scenery", true);
+    private static final double SCENERY_WAITS = 2.5; // times as long
 
     private News() {
     }
@@ -48,17 +70,46 @@ public final class News {
         return sender != null && sender != receiver;
     }
 
+    /**
+     * Server thread, once a second. In a crowd every flush between two ticks goes to all players, and what the network threads have to do for it is most of their work if a plugin looks
+     * at every packet. If one of them is more than half busy, answers wait for these flushes, so there are fewer of them, and none at all when it is full.
+     *
+     * @param busy the share of a core that the busiest network thread needs
+     */
+    static void look(final double busy) {
+        final double much = LOAD.on() ? Math.clamp((busy - BUSY) / (FULL - BUSY), 0.0, 1.0) : 0.0;
+        delay = (long) (DELAY * (1.0 + much * (LONGEST - 1.0)));
+    }
+
     /** A packet for this connection has been handed over without a flush. */
-    public static void add(final Connection connection) {
+    public static void add(final Connection connection, final Packet<?> packet) {
         if (!connection.weft$hasNews) {
             connection.weft$hasNews = true;
             WAITING.add(connection);
         }
+        soon = soon || !isScenery(packet);
     }
 
-    /** There is something on the {@link Tape}. */
-    static void addTape() {
+    /** There is something on the {@link Tape}, and whether it is more than scenery. */
+    static void addTape(final boolean more) {
         onTape = true;
+        soon |= more;
+    }
+
+    /**
+     * Whether a packet only says how somebody else looks or sounds: that he swings his arm, that a block gets cracks. What he does himself, his place above all, the players see at the end of a tick,
+     * and nobody can react to these. An item that lies there because a block was broken belongs to them. In a crowd there is such a packet at any moment, and each time all players would be flushed.
+     */
+    static boolean isScenery(final Packet<?> packet) {
+        return packet instanceof ClientboundAnimatePacket || packet instanceof ClientboundBlockDestructionPacket || packet instanceof ClientboundSoundPacket
+            || packet instanceof ClientboundSoundEntityPacket || packet instanceof ClientboundLevelEventPacket || packet instanceof ClientboundSetEquipmentPacket
+            || packet instanceof ClientboundLevelParticlesPacket || packet instanceof final ClientboundBundlePacket bundle && isItem(bundle);
+    }
+
+    /** Whether it makes an item or an orb appear. Everything else that can appear between two ticks may be a shot. */
+    private static boolean isItem(final ClientboundBundlePacket bundle) {
+        final Iterator<Packet<? super ClientGamePacketListener>> packets = bundle.subPackets().iterator();
+        return packets.hasNext() && packets.next() instanceof final ClientboundAddEntityPacket entity && (entity.getType() == EntityType.ITEM || entity.getType() == EntityType.EXPERIENCE_ORB);
     }
 
     public static boolean isEmpty() {
@@ -67,7 +118,7 @@ public final class News {
 
     /** How long the main thread may sleep before it has to call {@link #flushIfDue}. */
     public static long timeLeft() {
-        return lastFlush + DELAY - System.nanoTime();
+        return lastFlush + (soon || !SCENERY.on() ? delay : Math.min((long) (delay * SCENERY_WAITS), LONGEST_WAIT)) - System.nanoTime();
     }
 
     public static void flushIfDue() {
@@ -90,6 +141,7 @@ public final class News {
         }
         WAITING.clear();
         onTape = false;
+        soon = false;
         lastFlush = System.nanoTime();
     }
 
@@ -110,6 +162,7 @@ public final class News {
             loop.execute(WAKE);
         }
         LOOPS.clear();
+        soon = false;
         lastFlush = System.nanoTime();
     }
 }

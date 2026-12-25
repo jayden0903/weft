@@ -30,6 +30,8 @@ public final class SkriptPatches {
     public static final Switch MATCH = item("match");
     /** Texts, numbers and the like become bytes on the thread that saves them, which is woken once per run of changes. */
     public static final Switch SAVE = item("save");
+    /** A change that Skript writes into a file that is closed already is only counted, see {@link weft.skript.code.ch.njol.skript.variables.FlatFileStorage}. */
+    public static final Switch CLOSED = item("closed");
     /** The last queued change of a variable by name, for reads while the file is rewritten. */
     public static final Switch QUEUE = item("queue");
 
@@ -75,7 +77,7 @@ public final class SkriptPatches {
     /** More parts of scripts that are code themselves, see {@link weft.skript.compile.Values}. A part of {@link #COMPILED}, looked at when the code is made. */
     public static final Switch MORE = item("parts");
 
-    private static final List<Switch> ITEMS = List.of(START, MATCH, SAVE, QUEUE, CACHES, NAMES, READS, SAME, NEAR, DISPATCH, TEXT, ITEMS_READ, SEND, COMPILED, STILL, STILL_JOIN, BLOCKS, ITEMS_KEPT, SIDEBAR, ANSWERS, MORE);
+    private static final List<Switch> ITEMS = List.of(START, MATCH, SAVE, CLOSED, QUEUE, CACHES, NAMES, READS, SAME, NEAR, DISPATCH, TEXT, ITEMS_READ, SEND, COMPILED, STILL, STILL_JOIN, BLOCKS, ITEMS_KEPT, SIDEBAR, ANSWERS, MORE);
     /** Those of them that only do something in the version {@link #COMPILED} is for. */
     private static final Set<Switch> FOR_ONE_VERSION = Set.of(START, TEXT, ITEMS_READ, SEND, COMPILED, STILL, STILL_JOIN, BLOCKS, ITEMS_KEPT, SIDEBAR, ANSWERS, MORE);
 

@@ -477,6 +477,9 @@ public class Variables {
     private static void weft$save(SerializedVariable variable) {
         for (final VariablesStorage storage : STORAGES) {
             if (storage.accept(variable.name)) {
+                if ((variable.weft$raw != null || variable.value == null) && storage instanceof final FlatFileStorage file && file.weft$counts(variable.weft$raw != null)) {
+                    break;
+                }
                 if (variable.weft$raw != null) {
                     variable = new SerializedVariable(variable.name, Classes.serialize(variable.weft$raw));
                 }

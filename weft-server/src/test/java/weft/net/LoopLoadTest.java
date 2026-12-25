@@ -74,4 +74,11 @@ class LoopLoadTest {
         assertEquals(20, connections[0]);
         assertTrue(Math.abs(connections[1] - connections[2]) <= 1 && Math.abs(connections[2] - connections[3]) <= 1);
     }
+
+    /** A thread that has just been opened has few connections and much to do for them, because they are joining. It still gets the next ones. */
+    @Test
+    void thoseWhoJoinDoNotFillTheOldThreads() {
+        final int chosen = LoopLoad.choose(new double[] {0.35, 0.35, 0.35, 0.35, 0.3}, new int[] {50, 50, 50, 50, 5}, new int[5], 5, 0);
+        assertEquals(4, chosen);
+    }
 }

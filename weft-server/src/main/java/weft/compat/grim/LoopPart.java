@@ -24,6 +24,7 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
+import weft.Switch;
 import weft.compat.ClassTemplate;
 import weft.compat.PatchedPlugin;
 
@@ -43,8 +44,9 @@ public final class LoopPart implements PatchedPlugin {
     private static final String ENTITY = "ac/grim/grimac/utils/data/packetentity/PacketEntity";
     private static final String BOX = "ac/grim/grimac/utils/collisions/datatypes/SimpleCollisionBox";
     private static final String MOVE = "ac/grim/grimac/utils/data/interpolation/EntityMovementTransaction";
-    /** Only if the entities have the methods for it. */
-    private static final List<String> AHEAD = List.of(MOVE, "ac/grim/grimac/utils/latency/CompensatedEntities");
+    private static final String ENTITIES = "ac/grim/grimac/utils/latency/CompensatedEntities";
+    private static final String MAP = "ac/grim/grimac/shaded/fastutil/ints/Int2ObjectOpenHashMap";
+    private static final String REPLICATION = "ac/grim/grimac/events/packets/PacketEntityReplication";
     private static final List<String> TEMPLATES = List.of(ENTITY, "ac/grim/grimac/utils/data/interpolation/LegacyEntityInterpolation", "ac/grim/grimac/utils/data/ReachInterpolationData");
 
     /** Every class that is changed or relied on, see {@link weft.compat.ClassSum}. */
@@ -89,6 +91,17 @@ public final class LoopPart implements PatchedPlugin {
         bb251c185dbc5170 utils/data/packetentity/dragon/DragonPart
         f417a3ac30a59a69 utils/data/packetentity/dragon/PacketEntityEnderDragon
         1dffdb70a7714b9e utils/data/packetentity/dragon/PacketEntityEnderDragonPart
+        7c5b003caf81fbcc predictionengine/UncertaintyHandler
+        83b7c5842afc9924 utils/latency/CompensatedWorld
+        345e0891e00a93be events/packets/PacketPlayerRespawn
+        84dee3ce060af267 events/packets/PacketPlayerAttack
+        333cb257cd128fcc events/packets/PacketPlayerSteer
+        2c7ae3ffc0d8c5cd predictionengine/MovementCheckRunner
+        0924c8aa852ac0d5 predictionengine/GhostBlockDetector
+        36bddda772570055 utils/anticheat/update/BlockPlace
+        9b877a48b4480bae checks/impl/combat/Reach
+        8f4d0ba90faad372 utils/data/ShulkerData
+        2ef3ca2ea2861bb4 utils/data/VehicleData
         """;
 
     @Override
@@ -120,14 +133,71 @@ public final class LoopPart implements PatchedPlugin {
         if (Loops.BOXES.enabled()) {
             fill(TEMPLATES, classes, out);
             if (Loops.AHEAD.enabled()) {
-                fill(AHEAD, classes, out);
+                fill(List.of(MOVE), classes, out);
+            }
+            if (Loops.AHEAD.enabled() || Loops.STEPS.enabled()) {
+                fill(List.of(ENTITIES), classes, out);
             }
             out.put(TICKER + ".class", askWithThePlayer(classes.get(TICKER + ".class")));
+            if (Loops.STEPS.enabled()) {
+                goOver(out, classes, ENTITIES, "weft$tick", "weft$carrying");
+                goOver(out, classes, TICKER, "handleEntityCollisions", "weft$near");
+                goOver(out, classes, REPLICATION, "onPacketReceive", "weft$moving");
+                goOver(out, classes, "ac/grim/grimac/predictionengine/UncertaintyHandler", "regularHardCollision", "weft$hard");
+                goOver(out, classes, "ac/grim/grimac/utils/latency/CompensatedWorld", "isNearHardEntity", "weft$hard");
+            }
+        }
+        if (DEPTH.enabled()) {
+            out.put(SELF + ".class", askLater(classes.get(SELF + ".class")));
         }
         if (Loops.TASKS.enabled()) {
             out.put(LATENCY + ".class", keepTasks(classes.get(LATENCY + ".class")));
         }
         return out;
+    }
+
+    private static final Switch DEPTH = Grim.part("depth");
+    private static final String SELF = "ac/grim/grimac/utils/data/packetentity/PacketEntitySelf";
+    private static final String EVENTS = "ac/grim/grimac/shaded/com/github/retrooper/packetevents/";
+
+    /**
+     * How well a player moves through water is asked several times for each of his movements. GrimAC looks through all of his armor for Depth Strider first, and then
+     * takes the attribute alone if both client and server are 1.21 or newer. Here it asks for the versions first, with its own instructions.
+     */
+    private static byte[] askLater(final byte[] original) {
+        final ClassNode node = read(original);
+        final MethodNode method = method(node, "lambda$initAttributes$3");
+        final InsnList code = method.instructions;
+        check(method.desc.equals("(Lac/grim/grimac/player/GrimPlayer;D)D"));
+        final LabelNode usual = new LabelNode();
+        final InsnList first = new InsnList();
+        int asked = 0;
+        for (final String owner : List.of(EVENTS + "protocol/player/ClientVersion", EVENTS + "manager/server/ServerVersion")) {
+            final AbstractInsnNode version = only(code, i -> i instanceof final FieldInsnNode f && f.owner.equals(owner) && f.name.equals("V_1_21"));
+            AbstractInsnNode from = before(version);
+            while (!(from instanceof VarInsnNode) && !(from instanceof final MethodInsnNode m && m.getOpcode() == Opcodes.INVOKESTATIC)) { // the player, or PacketEvents.getAPI()
+                from = before(from);
+            }
+            for (AbstractInsnNode i = from; ; i = i.getNext()) {
+                if (i.getOpcode() < 0) {
+                    continue;
+                }
+                if (i.getOpcode() == Opcodes.IFEQ) {
+                    first.add(new JumpInsnNode(Opcodes.IFNE, usual));
+                    break;
+                }
+                check(i instanceof MethodInsnNode || i instanceof FieldInsnNode || i instanceof VarInsnNode);
+                first.add(i.clone(Map.of()));
+                ++asked;
+            }
+        }
+        check(asked == 4 + 5);
+        first.add(new VarInsnNode(Opcodes.DLOAD, 1));
+        first.add(new InsnNode(Opcodes.DRETURN));
+        first.add(usual);
+        first.add(new FrameNode(Opcodes.F_NEW, 2, new Object[] {"ac/grim/grimac/player/GrimPlayer", Opcodes.DOUBLE}, 0, new Object[0]));
+        code.insert(first);
+        return write(node);
     }
 
     private static void fill(final List<String> names, final Map<String, byte[]> classes, final Map<String, byte[]> out) throws IOException {
@@ -140,7 +210,7 @@ public final class LoopPart implements PatchedPlugin {
 
     @Override
     public String items(final String version) {
-        return (Loops.BOXES.enabled() ? "boxes" : "") + (Loops.BOXES.enabled() && Loops.TASKS.enabled() ? ", " : "") + (Loops.TASKS.enabled() ? "tasks" : "")
+        return (Loops.BOXES.enabled() ? Loops.STEPS.enabled() ? "boxes, steps" : "boxes" : "") + (Loops.BOXES.enabled() && Loops.TASKS.enabled() ? ", " : "") + (Loops.TASKS.enabled() ? "tasks" : "")
             + ". Off: -Dweft.grim.loops=false";
     }
 
@@ -161,6 +231,33 @@ public final class LoopPart implements PatchedPlugin {
         code.insertBefore(call, new VarInsnNode(Opcodes.ALOAD, ((VarInsnNode) player).var));
         code.set(call, new MethodInsnNode(Opcodes.INVOKEVIRTUAL, ENTITY, "weft$boxNear", "(L" + BOX + ";)L" + BOX + ';', false));
         return write(node);
+    }
+
+    /** {@code entities.entityMap.values()}, which a loop goes over, becomes one of the methods that the {@link Crowd} answers. */
+    private static void goOver(final Map<String, byte[]> out, final Map<String, byte[]> classes, final String name, final String loop, final String instead) {
+        final String path = name + ".class";
+        final ClassNode node = read(out.getOrDefault(path, classes.get(path)));
+        final MethodNode method = method(node, loop);
+        final InsnList code = method.instructions;
+        final MethodInsnNode values = (MethodInsnNode) only(code, i -> i instanceof final MethodInsnNode m && m.owner.equals(MAP) && m.name.equals("values"));
+        final AbstractInsnNode map = before(values);
+        check(map instanceof final FieldInsnNode f && f.owner.equals(ENTITIES) && f.name.equals("entityMap"));
+        String argument = "";
+        if (instead.equals("weft$near")) {
+            // what the boxes are compared with
+            final MethodInsnNode box = (MethodInsnNode) only(code, i -> i instanceof final MethodInsnNode m && m.owner.equals(ENTITY) && m.name.equals("weft$boxNear"));
+            code.insertBefore(map, new VarInsnNode(Opcodes.ALOAD, ((VarInsnNode) expect(before(box), Opcodes.ALOAD)).var));
+            argument = 'L' + BOX + ';';
+        } else if (instead.equals("weft$moving")) {
+            // what every entity is told
+            final MethodInsnNode told = (MethodInsnNode) only(code, i -> i instanceof final MethodInsnNode m && m.owner.equals(ENTITY) && m.name.equals("onMovement"));
+            code.insertBefore(map, new VarInsnNode(Opcodes.ILOAD, ((VarInsnNode) expect(before(told), Opcodes.ILOAD)).var));
+            argument = "Z";
+        }
+        code.remove(map);
+        code.set(values, new MethodInsnNode(Opcodes.INVOKEVIRTUAL, ENTITIES, instead, '(' + argument + values.desc.substring(1), false));
+        ++method.maxStack;
+        out.put(path, write(node));
     }
 
     /** The list of pairs becomes {@link Loops.Tasks}; GrimAC's list stays there and stays empty. */
