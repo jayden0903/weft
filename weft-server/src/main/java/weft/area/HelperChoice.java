@@ -52,11 +52,18 @@ final class HelperChoice {
     private static final int CYCLES_TO_REST = 3;
     /**
      * The same where there are few processors. A helper takes one there that network threads and the garbage collector use, and the trials alone made a fight with many plugins 6 to 25 % slower on 4 virtual
-     * processors. So nobody is woken before the ticks are so long, for some time after the last ones have joined, that players are about to notice it.
+     * processors. So nobody is woken before the ticks are so long, for some time after the last ones have joined, that players are about to notice it. If the players are far apart nothing of that is so: then
+     * they are woken, and tried, as soon as ticks are that long, also while more join. See {@link Spread}.
      */
     private static final double FEW_IDLE = 20.0E6;
     private static final double FEW_BUSY = 30.0E6;
     private static final int FEW_CYCLES_TO_WAKE = 15;
+    /** So many times in a row the players have to be far apart, and ticks as long. */
+    private static final int WIDE_CYCLES_TO_WAKE = 2;
+    /** So many times in a row they are in one place while more join: then those have to go who came because the players were far apart. */
+    private static final int CYCLES_TO_LEAVE = 3;
+    /** So many trials that are lost while many join say nothing about later: chunks are made then, and the code is new. */
+    private static final int LOSSES_WHILE_MOVING = 3;
     /** As long as nobody has measured it: how much faster one more thread makes a tick. */
     private static final double GUESS = 0.25;
 
@@ -83,6 +90,13 @@ final class HelperChoice {
     /** So many trials it has lost one after the other. */
     private final int[] losses;
     private final boolean few;
+    /** There are few processors, and most players are in one place. */
+    private boolean careful;
+    /** For so many cycles the players have been far apart. */
+    private int apart;
+    /** Those that help were chosen because of that, and nobody has compared them since the players are in one place. */
+    private boolean early;
+    private int together;
     private int gap;
     private int blocked;
     /** Nanoseconds that trials have cost and that are not earned yet. */
@@ -115,7 +129,7 @@ final class HelperChoice {
         this.left = new int[numbers.length];
         this.pauses = new int[numbers.length];
         this.losses = new int[numbers.length];
-        this.few = few;
+        this.few = this.careful = few;
         this.againPause = soon;
         Arrays.fill(this.left, soon);
         Arrays.fill(this.pauses, soon);
@@ -139,13 +153,22 @@ final class HelperChoice {
         return this.gain;
     }
 
-    /** Another 20 ticks are over, and this was the one in the middle. While nothing is tried. {@code calm} as in {@link #next}. */
-    void cycle(final double tick, final boolean mayRest, final boolean calm) {
+    /** Another 20 ticks are over, and this was the one in the middle. While nothing is tried. {@code calm} as in {@link #next}, {@code wide} as in {@link Spread#isWide}. */
+    void cycle(final double tick, final boolean mayRest, final boolean calm, final boolean wide) {
+        this.apart = wide ? this.apart + 1 : 0;
+        this.careful = this.few && this.apart < WIDE_CYCLES_TO_WAKE;
+        this.together = this.early && !wide && !calm ? this.together + 1 : 0;
+        if (this.together >= CYCLES_TO_LEAVE) {
+            this.leave();
+        }
         final double alone = tick * (this.rests || this.numbers[this.now] == 0 ? 1.0 : this.gain != 0.0 ? this.gain : 1.0 + GUESS * this.numbers[this.now]);
         if (this.rests) {
-            this.loud = alone < (this.few ? FEW_BUSY : BUSY) ? 0 : this.few && !calm ? this.loud : this.loud + 1;
-            this.rests = mayRest && this.loud < (this.few ? FEW_CYCLES_TO_WAKE : 1);
+            this.loud = alone < (this.few ? FEW_BUSY : BUSY) ? 0 : this.few && !wide && !calm ? this.loud : this.loud + 1;
+            this.rests = mayRest && this.loud < (this.careful ? FEW_CYCLES_TO_WAKE : this.few ? WIDE_CYCLES_TO_WAKE : 1);
             this.quiet = 0;
+            if (!this.rests && !this.careful && this.few && this.losses[this.normal] == 0) {
+                this.left[this.normal] = 0; // it has never lost, and the ticks are long already
+            }
         } else {
             this.quiet = mayRest && alone < (this.few ? FEW_IDLE : IDLE) ? this.quiet + 1 : 0;
             this.rests = this.quiet >= CYCLES_TO_REST;
@@ -166,7 +189,7 @@ final class HelperChoice {
      * @param tick what a tick takes now
      * @param free nothing else is tried in the areas. If something always is, that is no reason to wait for ever
      * @param calm so many players are there as some seconds ago. While many join, nobody can say what fewer threads would be like: then nothing is taken away for a while.
-     *             With few processors nothing at all is tried then, they are all at work
+     *             With few processors nothing at all is tried then, they are all at work, unless the players are far apart
      * @return the number to compare with, or -1
      */
     int next(final double tick, final boolean free, final boolean calm) {
@@ -184,7 +207,7 @@ final class HelperChoice {
         }
         int best = -1;
         for (int i = 0; i < this.numbers.length; ++i) {
-            if (this.left[i] <= 0 && (i > this.now && !this.few || this.moving == 0 || this.moving > 8 * this.soon) && this.mayTry(i, tick) && (best < 0 || this.left[i] < this.left[best] || this.now == 0 && i == this.normal && this.left[i] == this.left[best])) {
+            if (this.left[i] <= 0 && (i > this.now && !this.careful || this.moving == 0 || this.moving > 8 * this.soon) && this.mayTry(i, tick) && (best < 0 || this.left[i] < this.left[best] || this.now == 0 && i == this.normal && this.left[i] == this.left[best])) {
                 best = i;
             }
         }
@@ -228,12 +251,28 @@ final class HelperChoice {
         }
         if (wins) {
             this.become(index);
-        } else {
+        }
+        this.early = this.few && !this.careful && this.now != 0;
+        if (!wins) {
             this.lose(index, clearly && faster * CLEAR < 1.0);
             if (index > this.now && faster < HINDERS) {
                 this.again = Math.max(this.again, 16 * this.soon);
             }
         }
+    }
+
+    /** The players have come together in one place, and more join them: what was measured was another server. As at the beginning. */
+    private void leave() {
+        this.now = 0;
+        this.gain = 0.0;
+        this.rests = true;
+        this.loud = 0;
+        this.early = false;
+        this.together = 0;
+        this.gap = GAP;
+        Arrays.fill(this.left, this.soon);
+        Arrays.fill(this.pauses, this.soon);
+        Arrays.fill(this.losses, 0);
     }
 
     private void become(final int index) {
@@ -259,8 +298,11 @@ final class HelperChoice {
     }
 
     private void lose(final int index, final boolean clearly) {
-        ++this.losses[index];
-        this.left[index] = this.pauses[index] = Math.min(this.seldom, this.pauses[index] * (clearly ? 4 : 2));
+        if (++this.losses[index] <= LOSSES_WHILE_MOVING && this.few && !this.careful && this.moving > 0 && index > this.now) {
+            this.left[index] = Math.max(this.pauses[index], 2 * this.soon);
+        } else {
+            this.left[index] = this.pauses[index] = Math.min(this.seldom, this.pauses[index] * (clearly ? 4 : 2));
+        }
         if (clearly) { // still fewer threads, or still more, would lose more
             for (int i = index < this.now ? 0 : index + 1; i < (index < this.now ? index : this.numbers.length); ++i) {
                 this.left[i] = Math.max(this.left[i], this.left[index]);

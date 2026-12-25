@@ -10,8 +10,8 @@ package weft.area;
  * <table>
  * <tr><th>processors</th><th>helpers that are compared, besides the server thread</th><th>they are tried when a tick takes the server thread alone</th></tr>
  * <tr><td>1 to 3</td><td>off</td><td></td></tr>
- * <tr><td>4</td><td>0, 1, 2</td><td>30 ms, for 15 seconds and more</td></tr>
- * <tr><td>5 to 7</td><td>0, 1, 3</td><td>30 ms, for 15 seconds and more</td></tr>
+ * <tr><td>4</td><td>0, 1, 2</td><td>30 ms, for 15 seconds and more, or for 2 if the players are far apart</td></tr>
+ * <tr><td>5 to 7</td><td>0, 1, 3</td><td>30 ms, for 15 seconds and more, or for 2 if the players are far apart</td></tr>
  * <tr><td>8 and more</td><td>0, 1, 3, 5</td><td>6 ms</td></tr>
  * </table>
  *

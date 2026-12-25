@@ -35,7 +35,7 @@ class HelperChoiceTest {
             for (int i = 1; i <= ticks; ++i) {
                 final double now = this.tick.applyAsDouble(this.choice.helpers()) * MS;
                 if (i % 20 == 0) {
-                    this.choice.cycle(now, true, this.calm);
+                    this.choice.cycle(now, true, this.calm, false);
                 }
                 final int next = this.choice.next(now, true, this.calm);
                 if (next >= 0) {
@@ -113,7 +113,7 @@ class HelperChoiceTest {
     @Test
     void whatWasClearIsNotAskedAgainSoon() {
         final HelperChoice choice = new HelperChoice(NUMBERS, 3, 150, 19_200, false);
-        choice.cycle(20.0 * MS, true, true);
+        choice.cycle(20.0 * MS, true, true, false);
         int next = -1;
         while (next != 3) {
             next = choice.next(20.0 * MS, true, true);
@@ -143,7 +143,7 @@ class HelperChoiceTest {
     @Test
     void whoIsAlwaysAskedLaterIsAskedInTheEnd() {
         final HelperChoice choice = new HelperChoice(NUMBERS, 3, 150, 19_200, false);
-        choice.cycle(20.0 * MS, true, true);
+        choice.cycle(20.0 * MS, true, true, false);
         int ticks = 0;
         while (choice.next(20.0 * MS, false, true) < 0) {
             ++ticks;
@@ -189,7 +189,7 @@ class HelperChoiceTest {
         for (int i = 0; i < 72_000; ++i) {
             server.run(1);
             if (i % 20 == 0) {
-                server.choice.cycle(60.0 * MS, true, true);
+                server.choice.cycle(60.0 * MS, true, true, false);
             }
             with += server.choice.helpers() == 0 ? 0 : 1;
         }
@@ -202,7 +202,7 @@ class HelperChoiceTest {
         assertEquals(0, server.choice.chosen());
         server.tick = helpers -> 60.0 + 9.0 * helpers; // many join the fight
         for (int i = 0; i < 100; ++i) {
-            server.choice.cycle(60.0 * MS, true, true);
+            server.choice.cycle(60.0 * MS, true, true, false);
         }
         assertEquals(0, server.choice.chosen());
     }
@@ -210,7 +210,7 @@ class HelperChoiceTest {
     @Test
     void itBeginsWithoutThemAndFindsOutSoon() {
         final HelperChoice choice = new HelperChoice(new int[]{0, 1, 2}, 2, 150, 19_200, false);
-        choice.cycle(9.0 * MS, true, true);
+        choice.cycle(9.0 * MS, true, true, false);
         assertFalse(choice.rests());
         assertEquals(0, choice.helpers());
         int ticks = 0;
@@ -229,16 +229,16 @@ class HelperChoiceTest {
     void withFewProcessorsNobodyIsWokenBeforeTicksAreLong() {
         final HelperChoice choice = new HelperChoice(new int[]{0, 1, 2}, 2, 150, 19_200, true);
         for (int i = 0; i < 1_000; ++i) {
-            choice.cycle((i % 5 == 0 ? 60.0 : 25.0) * MS, true, true);
+            choice.cycle((i % 5 == 0 ? 60.0 : 25.0) * MS, true, true, false);
             assertTrue(choice.rests());
             assertEquals(-1, choice.next(25.0 * MS, true, true));
         }
         for (int i = 0; i < 100; ++i) {
-            choice.cycle(80.0 * MS, true, false);
+            choice.cycle(80.0 * MS, true, false, false);
             assertTrue(choice.rests(), "not while many join");
         }
         for (int i = 0; i < 15; ++i) {
-            choice.cycle(80.0 * MS, true, true);
+            choice.cycle(80.0 * MS, true, true, false);
         }
         for (int i = 0; i < 400; ++i) {
             assertEquals(-1, choice.next(80.0 * MS, true, false), "not while many join");
@@ -247,9 +247,126 @@ class HelperChoiceTest {
         choice.answer(2, 1.5, 19, new Cost(80.0 * MS, 0.0, 0.0, 0.0), new Cost(53.0 * MS, 0.0, 0.0, 0.0), true);
         assertEquals(2, choice.helpers());
         for (int i = 0; i < 3; ++i) {
-            choice.cycle(10.0 * MS, true, true);
+            choice.cycle(10.0 * MS, true, true, false);
         }
         assertEquals(0, choice.helpers());
+    }
+
+    @Test
+    void withFewProcessorsAndPlayersFarApartNobodyWaits() {
+        final HelperChoice choice = new HelperChoice(new int[]{0, 1, 2}, 2, 150, 19_200, true);
+        for (int i = 0; i < 100; ++i) {
+            choice.cycle(25.0 * MS, true, false, true);
+            assertTrue(choice.rests(), "ticks are short");
+        }
+        choice.cycle(35.0 * MS, true, false, true);
+        assertTrue(choice.rests(), "one long cycle is nothing");
+        choice.cycle(35.0 * MS, true, false, true);
+        assertFalse(choice.rests());
+        assertEquals(2, choice.next(35.0 * MS, true, false), "at once, although many join");
+        choice.answer(2, 2.0, 20, new Cost(35.0 * MS, 0.0, 0.0, 0.0), new Cost(17.0 * MS, 0.0, 0.0, 0.0), false);
+        assertEquals(2, choice.helpers());
+        for (int i = 0; i < 1_000; ++i) {
+            assertEquals(-1, choice.next(30.0 * MS, true, false), "while many join nothing is taken away");
+        }
+    }
+
+    @Test
+    void withFewProcessorsWhatHasLostIsNotTriedAtEachWaking() {
+        final HelperChoice choice = new HelperChoice(new int[]{0, 1, 2}, 2, 150, 19_200, true);
+        int trials = 0;
+        for (int i = 0; i < 72_000; ++i) { // an hour in which it wakes and rests all the time, and more threads bring nothing
+            final double tick = (i / 200 % 2 == 0 ? 40.0 : 10.0) * MS;
+            if (i % 20 == 0) {
+                choice.cycle(tick, true, false, true);
+            }
+            if (choice.next(tick, true, false) >= 0) {
+                ++trials;
+                choice.answer(2, 0.95, 5, new Cost(tick, 0.0, 0.0, 0.0), new Cost(tick / 0.95, 0.0, 0.0, 0.0), false);
+            }
+        }
+        assertEquals(0, choice.chosen());
+        assertTrue(trials <= 12, trials + " trials in an hour");
+    }
+
+    @Test
+    void whenPlayersComeTogetherItIsCarefulAgain() {
+        final HelperChoice choice = new HelperChoice(new int[]{0, 1, 2}, 2, 150, 19_200, true);
+        choice.cycle(60.0 * MS, true, true, false);
+        for (int i = 0; i < 13; ++i) {
+            choice.cycle(60.0 * MS, true, true, false);
+            assertTrue(choice.rests());
+        }
+        choice.cycle(60.0 * MS, true, true, false);
+        assertFalse(choice.rests());
+        for (int i = 0; i < 400; ++i) {
+            assertEquals(-1, choice.next(60.0 * MS, true, false), "not while many join");
+        }
+    }
+
+    private static HelperChoice chosenFarApart() {
+        final HelperChoice choice = new HelperChoice(new int[]{0, 1, 2}, 2, 150, 19_200, true);
+        choice.cycle(35.0 * MS, true, false, true);
+        choice.cycle(35.0 * MS, true, false, true);
+        assertEquals(2, choice.next(35.0 * MS, true, false));
+        choice.answer(2, 2.0, 20, new Cost(35.0 * MS, 0.0, 0.0, 0.0), new Cost(17.0 * MS, 0.0, 0.0, 0.0), false);
+        assertEquals(2, choice.helpers());
+        return choice;
+    }
+
+    @Test
+    void whoCameBecausePlayersWereFarApartGoesWhenTheyJoinOnePlace() {
+        final HelperChoice choice = chosenFarApart();
+        for (int i = 0; i < 200; ++i) {
+            choice.cycle(25.0 * MS, true, false, i % 3 == 0); // now and then more than half are in one place
+            assertEquals(2, choice.helpers());
+        }
+        for (int i = 0; i < 3; ++i) {
+            choice.cycle(45.0 * MS, true, false, false);
+        }
+        assertEquals(0, choice.helpers());
+        for (int i = 0; i < 200; ++i) {
+            choice.cycle(60.0 * MS, true, false, false);
+            assertTrue(choice.rests(), "not while many join one place");
+            assertEquals(-1, choice.next(60.0 * MS, true, false));
+        }
+    }
+
+    @Test
+    void whoWasComparedInOnePlaceStays() {
+        final HelperChoice choice = chosenFarApart();
+        int next = -1;
+        for (int i = 0; i < 1_000 && next < 0; ++i) {
+            if (i % 20 == 0) {
+                choice.cycle(25.0 * MS, true, true, false);
+            }
+            next = choice.next(25.0 * MS, true, true);
+        }
+        assertTrue(next == 0 || next == 1);
+        choice.answer(next, 0.7, 20, new Cost(25.0 * MS, 0.0, 0.0, 0.0), new Cost(35.0 * MS, 0.0, 0.0, 0.0), true);
+        for (int i = 0; i < 50; ++i) {
+            choice.cycle(25.0 * MS, true, false, false);
+            assertEquals(2, choice.helpers(), "it is good in this place too");
+        }
+    }
+
+    @Test
+    void whatIsLostWhileManyJoinIsAskedAgainSoon() {
+        final HelperChoice choice = new HelperChoice(new int[]{0, 1, 2}, 2, 150, 19_200, true);
+        choice.cycle(35.0 * MS, true, false, true);
+        choice.cycle(35.0 * MS, true, false, true);
+        assertEquals(2, choice.next(35.0 * MS, true, false));
+        int last = 0;
+        int trials = 0;
+        for (int i = 0; i < 72_000; ++i) {
+            if (i == 0 || choice.next(35.0 * MS, true, false) >= 0) {
+                assertTrue(trials > 3 || i - last <= 300, i - last + " ticks before trial " + trials);
+                last = i;
+                ++trials;
+                choice.answer(2, 0.9, 4, new Cost(35.0 * MS, 0.0, 0.0, 0.0), new Cost(39.0 * MS, 0.0, 0.0, 0.0), false);
+            }
+        }
+        assertTrue(trials > 4 && trials <= 14, trials + " trials in an hour");
     }
 
     @Test
@@ -289,7 +406,7 @@ class HelperChoiceTest {
             usual += 14.0;
             lost += tick - 14.0;
             if (i % 20 == 0) {
-                choice.cycle(tick * MS, true, true);
+                choice.cycle(tick * MS, true, true, false);
             }
             if (i % 300 == 0) {
                 choice.otherLoad(i % 600 == 0);

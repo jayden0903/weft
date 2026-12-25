@@ -57,6 +57,8 @@ public final class HelperGain {
     /** Nanoseconds that a network thread has to wait longer than in the last trial, and that the system stops the server in a tick, until that is a reason for another trial. */
     private static final double LATER = 100_000.0;
     private static final double STOPPED = 500_000.0;
+    /** Nanoseconds. While ticks are shorter and nobody helps nobody asks where the players are. */
+    private static final double ASKS = 15.0E6;
 
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
@@ -68,7 +70,10 @@ public final class HelperGain {
         }
     }
 
-    private static final HelperChoice CHOICE = new HelperChoice(numbers(), Crew.FIRST, SOON, SELDOM, Defaults.areFew(Defaults.CORES));
+    private static final boolean FEW = Defaults.areFew(Defaults.CORES);
+    /** With few processors: the players are far apart. */
+    private static boolean wide;
+    private static final HelperChoice CHOICE = new HelperChoice(numbers(), Crew.FIRST, SOON, SELDOM, FEW);
     private static final BlockTrial TRIAL = new BlockTrial();
     /** At the beginning and at the end of what counts of each block. */
     private static final State[] STATES = new State[8];
@@ -171,7 +176,8 @@ public final class HelperGain {
             middle = BlockTrial.middle(recent);
             PLAYERS[seen / CYCLE % PLAYERS.length] = MinecraftServer.getServer().getPlayerCount();
             final boolean rested = CHOICE.rests();
-            CHOICE.cycle(middle, REST.on(), isCalm());
+            wide = FEW && (middle > ASKS || CHOICE.helpers() != 0) && Spread.isWide(wide);
+            CHOICE.cycle(middle, REST.on(), isCalm(), wide);
             if (rested != CHOICE.rests()) {
                 usual = 0.0; // of ticks with another number
                 watched = null;
