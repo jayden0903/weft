@@ -4,18 +4,19 @@ package weft.area;
  * What the server does about threads if nobody has set an option. Areas and teams are on where Java may use 4 processors or more, in a container those that the container has or is allowed to use, see {@link
  * weft.engine.Processors}. {@code -Dweft.areas=false -Dweft.team=false} turns them off, {@code true} turns them on with fewer.
  *
- * <p>On means that threads are there, not that they work. The server begins without them, tries whether they make its ticks shorter, and goes on in the better way, see {@link HelperGain}. As long as none of
- * them helps nothing is cut into areas, and everything runs in Paper's order.</p>
+ * <p>They help from the start on, as soon as somebody is online. Where all players are in one place it is tried whether ticks are shorter without them, and if so they go until that is over, see {@link
+ * HelperGain}. While none of them helps nothing is cut into areas, and everything runs in Paper's order. With {@code -Dweft.areas.gain.first=false} the server begins without them, and they come after a trial
+ * has shown that they make ticks shorter.</p>
  *
  * <table>
- * <tr><th>processors</th><th>helpers that are compared, besides the server thread</th><th>they are tried when a tick takes the server thread alone</th></tr>
+ * <tr><th>processors</th><th>helpers that are compared, besides the server thread</th><th>once they are gone they are tried again when a tick takes the server thread alone</th></tr>
  * <tr><td>1 to 3</td><td>off</td><td></td></tr>
  * <tr><td>4</td><td>0, 1, 2</td><td>30 ms, for 15 seconds and more, or for 2 if the players are far apart</td></tr>
  * <tr><td>5 to 7</td><td>0, 1, 3</td><td>30 ms, for 15 seconds and more, or for 2 if the players are far apart</td></tr>
  * <tr><td>8 and more</td><td>0, 1, 3, 5</td><td>6 ms</td></tr>
  * </table>
  *
- * <p>What they bring depends on the server. Measured on two equal machines at the same time (EPYC, virtual processors, 2 to 7 pairs of runs each, trials included), on against off:</p>
+ * <p>What they bring depends on the server. This was measured while the server still began without them. Measured on two equal machines at the same time (EPYC, virtual processors, 2 to 7 pairs of runs each, trials included), on against off:</p>
  * <ul>
  * <li>8 processors: 120 players far from each other 21 instead of 81 ms per tick, 20 of them 5.8 instead of 14.5 ms, a town of 100 4.9 instead of 8.2 ms (from 1.3 to 2 times as fast)</li>
  * <li>4 processors: 120 players far from each other 35 to 46 instead of 77 ms. Everything with ticks below 30 ms runs as without helpers</li>

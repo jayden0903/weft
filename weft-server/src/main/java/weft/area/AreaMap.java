@@ -672,6 +672,16 @@ public final class AreaMap {
                 }
             });
         }
+        final ca.spottedleaf.moonrise.common.misc.NearbyPlayers nearby = this.level.moonrise$getNearbyPlayers();
+        if (nearby.weft$trackedPlayers() != this.level.players().size()) { // Citizens takes its NPCs out of the list of the level. What they have marked would stay as it was in their last tick
+            final java.util.Set<ServerPlayer> listed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            listed.addAll(this.level.players());
+            for (final ServerPlayer player : nearby.weft$players()) {
+                if (!listed.contains(player)) {
+                    nearby.weft$visitAround(player, (same, around, a, b, c, d, e, f) -> around.leave());
+                }
+            }
+        }
     }
 
     // ---- joining

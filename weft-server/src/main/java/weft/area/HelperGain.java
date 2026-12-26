@@ -35,6 +35,9 @@ public final class HelperGain {
     private static final Switch NUMBER = Switch.of("areas.gain.number", true);
     /** Off: a trial goes on to its end whatever it costs. */
     private static final Switch SHORT = Switch.of("areas.gain.short", true);
+    /** Off: the server thread begins alone, and others help after a trial has shown that it brings something. On: they are there from the start on, and go where they hinder. */
+    private static final Switch FIRST = Switch.of("areas.gain.first", true);
+    private static final boolean EAGER = FIRST.enabled();
     /** Off: the levels are divided also while nobody helps. */
     private static final Switch WHOLE = Switch.of("areas.gain.whole", true);
     /** Every answer, not only another one. */
@@ -71,9 +74,11 @@ public final class HelperGain {
     }
 
     private static final boolean FEW = Defaults.areFew(Defaults.CORES);
-    /** With few processors: the players are far apart. */
+    /** The players are far apart. Only asked with few processors, or if others help from the start on. */
     private static boolean wide;
-    private static final HelperChoice CHOICE = new HelperChoice(numbers(), Crew.FIRST, SOON, SELDOM, FEW);
+    /** Nobody was online in the last tick. */
+    private static boolean empty;
+    private static final HelperChoice CHOICE = new HelperChoice(numbers(), Crew.FIRST, SOON, SELDOM, FEW, EAGER);
     private static final BlockTrial TRIAL = new BlockTrial();
     /** At the beginning and at the end of what counts of each block. */
     private static final State[] STATES = new State[8];
@@ -109,7 +114,7 @@ public final class HelperGain {
         if (Crew.THREADS == 0 || !Areas.ENABLED || !SWITCH.enabled() || Weft.SCALE || Weft.AB || weft.team.Team.ALWAYS || OneThread.isOn()) {
             return;
         }
-        final int wanted = !SWITCH.on() ? Crew.FIRST : SHUFFLE != 0 ? shuffled(MinecraftServer.currentTick / SHUFFLE) : TRIAL.isRunning() && TRIAL.isOther() ? tried : CHOICE.helpers();
+        final int wanted = !SWITCH.on() ? Crew.FIRST : SHUFFLE != 0 ? shuffled(MinecraftServer.currentTick / SHUFFLE) : isEmpty() ? 0 : TRIAL.isRunning() && TRIAL.isOther() ? tried : CHOICE.helpers();
         if (wanted != now && !Crew.isBusy()) {
             now = wanted;
             Crew.use(wanted);
@@ -119,6 +124,12 @@ public final class HelperGain {
             STATES[2 * TRIAL.block()] = State.now();
         }
         start = System.nanoTime();
+    }
+
+    /** Nobody is online. Then others would only cost processor time, on a machine with many servers that counts. Whoever joins has them from the next tick on. */
+    private static boolean isEmpty() {
+        final MinecraftServer server = MinecraftServer.getServer();
+        return EAGER && REST.on() && server != null && server.getPlayerCount() == 0;
     }
 
     private static int shuffled(final int place) {
@@ -160,6 +171,22 @@ public final class HelperGain {
             return;
         }
         final long nanos = System.nanoTime() - start;
+        if (isEmpty()) { // nothing to measure, and what was being measured is over
+            if (!empty) {
+                empty = true;
+                CHOICE.begin(); // who comes next may do something else
+            }
+            TRIAL.stop();
+            pending = 0;
+            tooDear = false;
+            seen = 0;
+            middle = usual = 0.0;
+            others = 0;
+            before = watched = null;
+            java.util.Arrays.fill(PLAYERS, 0);
+            return;
+        }
+        empty = false;
         if (TRIAL.isRunning()) {
             inTrial(nanos);
             return;
@@ -176,7 +203,7 @@ public final class HelperGain {
             middle = BlockTrial.middle(recent);
             PLAYERS[seen / CYCLE % PLAYERS.length] = MinecraftServer.getServer().getPlayerCount();
             final boolean rested = CHOICE.rests();
-            wide = FEW && (middle > ASKS || CHOICE.helpers() != 0) && Spread.isWide(wide);
+            wide = (EAGER || FEW && (middle > ASKS || CHOICE.helpers() != 0)) && Spread.isWide(wide);
             CHOICE.cycle(middle, REST.on(), isCalm(), wide);
             if (rested != CHOICE.rests()) {
                 usual = 0.0; // of ticks with another number
@@ -324,7 +351,7 @@ public final class HelperGain {
     static String describe() {
         final int helpers = Crew.parallelism() - 1;
         if (helpers == 0) {
-            return "the server thread alone" + (CHOICE.rests() && !OneThread.isOn() ? ", there is little to do" : "");
+            return "the server thread alone" + (OneThread.isOn() ? "" : isEmpty() ? ", nobody is online" : EAGER && CHOICE.chosen() != 0 ? ", to compare" : EAGER ? ", helpers hindered here" : CHOICE.rests() ? ", there is little to do" : "");
         }
         return "the server thread and " + helpers + (helpers == 1 ? " helper" : " helpers") + (CHOICE.gain() == 0.0 ? "" : String.format(Locale.ROOT, ", %.2f times as fast as alone", CHOICE.gain()));
     }

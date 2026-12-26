@@ -131,7 +131,9 @@ class OneThreadTest {
         try {
             tick(null);
             HelperGain.begin();
-            assertEquals(1, Crew.parallelism(), "none help before a trial");
+            final boolean atOnce = Boolean.parseBoolean(System.getProperty("weft.areas.gain.first", "true"));
+            final int first = atOnce ? Crew.FIRST + 1 : 1;
+            assertEquals(first, Crew.parallelism(), "they help from the start on, or none before a trial");
             Crew.use(HELPERS); // as in a trial
             Areas.stayWhole(false);
             tick(first());
@@ -142,8 +144,8 @@ class OneThreadTest {
             assertFalse(OneThread.isOn());
             assertEquals(HELPERS + 1, Crew.parallelism());
             HelperGain.begin();
-            assertEquals(1, Crew.parallelism(), "those that came back have not shown a gain");
-            assertTrue(Areas.areWhole());
+            assertEquals(first, Crew.parallelism(), "as many as before");
+            assertEquals(!atOnce, Areas.areWhole());
             HelperGain.duringWhole();
             HelperGain.end();
         } finally {
