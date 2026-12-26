@@ -12,6 +12,19 @@ Helper threads are always at work now, Weft does not switch them on and off any 
 
 - **PvP with 18 plugins and scripts, 100 fighters:** with helpers always at work ticks are longer than in beta 4, which sent them away there. On 8 vCPUs 9.2 to 10.3 ms with 3 helpers (four runs), beta 4 had 9.4 ms on average (seven runs). On 4 vCPUs 11.6 ms with 2 helpers (one run), beta 4 had 9.9 ms (eleven runs). `one-thread=true` avoids that.
 - **Not measured yet:** the setting for 8 or more processors as it is now, 5 helpers of which at most 3 join the main thread in one crowded place, in a crowd.
+
+**Less work in PvP with many plugins** (newer than the numbers above). Apple M5 Pro limited to 8 processors, 150 fighters, 18 plugins and scripts, average tick. Each pair was switched on and off in turns inside one running server, ± is one standard error:
+
+| What changed | Average tick |
+|---|---|
+| The chunk lists of the players are made in the pause before the tick | -0.34 ± 0.03 ms |
+| After a hit or a bite only the inventory slots that changed are compared | -0.21 ± 0.05 ms |
+| Only players whose view of an entity changed are looked at | -0.14 ± 0.05 ms |
+| Kinds of work that plugins listen to stay on the main thread from the start | **+0.32 ± 0.08 ms** |
+
+- A tick took 3.5 to 4.0 ms there before. The first change saves no work, it only moves it out of the tick, and a server without a pause gains nothing from it.
+- **The last change made ticks longer on this Mac**, but freed the processor time of the helpers (about 5 ms per tick). It is meant for servers with few and slower processors: on 4 EPYC vCPUs one tick thread had been faster than several with 130 to 200 fighters. With the change it has not been measured there yet. `-Dweft.kinds.route=false` turns it off.
+- A helper thread for the chunk lists was tried as well. It gained too little and stays off.
 - **Empty server:** nobody is woken for ticks with next to nothing in them. On a Mac, 30 seconds took 0.71 seconds of processor time, with one tick thread 0.73 (one run each).
 
 ## Beta 4

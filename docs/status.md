@@ -36,7 +36,7 @@ Beta 4 is out. Finished features are first collected and reviewed together on `n
 
 - PvP with 200 fighters on 4 vCPUs: held in 11 of 16 runs so far
 - Other Minecraft versions, beginning with 1.20.1
-- Crowded places on several cores: about 3 times faster is the limit of the present design, so this needs another one
+- Crowded places on several cores: about 3 times faster is the limit of the present design. Another design for PvP with many plugins, split by kind of work instead of by place, was tried on `next`: at most 1.4 times faster by calculation, so only its cheap parts stay
 
 ## Other branches
 
