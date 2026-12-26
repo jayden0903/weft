@@ -504,6 +504,13 @@ public final class AreaMap {
 
     // ---- the front
 
+    /** The server is paused because nobody is online, so there is no front. A plugin can load and unload land all the same, and what is left of it must not pile up. Main thread. */
+    public void paused() {
+        if (this.emptied.size() >= 256) {
+            this.front();
+        }
+    }
+
     /** At the front of a tick, before any area runs: join and part what has changed since the last one. Main thread, after the work of the chunk system. */
     public void front() {
         if (!Areas.ENABLED) {

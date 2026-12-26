@@ -3,9 +3,7 @@ package weft.area;
 import org.junit.jupiter.api.Test;
 import weft.team.Team;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class DefaultsTest {
@@ -20,19 +18,14 @@ public class DefaultsTest {
 
     @Test
     public void helpersForEverySize() {
-        final int[] first = {0, 1, 2, 2, 3, 3, 3, 3, 3};
-        final int[] most = {0, 1, 2, 2, 3, 3, 3, 5, 5};
-        for (int cores = 1; cores <= first.length; ++cores) {
-            assertEquals(first[cores - 1], Defaults.helpers(cores), cores + " processors");
-            assertEquals(most[cores - 1], Defaults.most(cores), cores + " processors");
+        final int[] helpers = {0, 1, 2, 2, 3, 3, 3, 5, 5};
+        final int[] team = {2, 2, 2, 3, 4, 4, 4, 4, 4};
+        for (int cores = 1; cores <= helpers.length; ++cores) {
+            assertEquals(helpers[cores - 1], Defaults.helpers(cores), cores + " processors");
+            assertEquals(team[cores - 1], Defaults.team(cores), cores + " processors");
             assertEquals(cores >= 4, Defaults.parallel(cores), cores + " processors");
-            final int[] numbers = Defaults.numbers(cores);
-            assertEquals(0, numbers[0]);
-            assertEquals(most[cores - 1], numbers[numbers.length - 1]);
-            assertTrue(java.util.Arrays.binarySearch(numbers, first[cores - 1]) >= 0, cores + " processors");
         }
-        assertEquals(5, Defaults.most(64));
-        assertArrayEquals(new int[]{0, 1, 3, 5}, Defaults.numbers(8));
-        assertArrayEquals(new int[]{0, 1, 2}, Defaults.numbers(4));
+        assertEquals(5, Defaults.helpers(64));
+        assertEquals(4, Defaults.team(64));
     }
 }

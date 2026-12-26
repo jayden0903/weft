@@ -117,8 +117,7 @@ class OneThreadTest {
         tick(first());
         OneThread.begin();
         assertTrue(OneThread.isOn());
-        HelperGain.begin();
-        assertEquals(1, Crew.parallelism(), "nobody else may take helpers now");
+        assertEquals(1, Crew.parallelism());
         assertFalse(Areas.divides());
         Areas.begin(true);
         assertFalse(Areas.isRunning() || Areas.isAsking(), "a tick as on Paper");
@@ -126,30 +125,17 @@ class OneThreadTest {
     }
 
     @Test
-    void afterwardsTheNumberOfHelpersIsAskedAgain() {
-        assumeTrue(Defaults.GAIN.on() && !weft.team.Team.ALWAYS, "needs the choice of the number");
-        try {
+    void afterwardsAllOfThemAreBack() {
+        tick(null);
+        assertEquals(HELPERS + 1, Crew.parallelism());
+        assertEquals(Areas.SWITCH.on(), Areas.divides(), "from the first tick on");
+        tick(first());
+        for (int i = 0; i < 1_000 && (i == 0 || OneThread.isOn()); ++i) {
             tick(null);
-            HelperGain.begin();
-            final boolean atOnce = Boolean.parseBoolean(System.getProperty("weft.areas.gain.first", "true"));
-            final int first = atOnce ? Crew.FIRST + 1 : 1;
-            assertEquals(first, Crew.parallelism(), "they help from the start on, or none before a trial");
-            Crew.use(HELPERS); // as in a trial
-            Areas.stayWhole(false);
-            tick(first());
-            for (int i = 0; i < 1_000 && (i == 0 || OneThread.isOn()); ++i) {
-                tick(null);
-                assertTrue(i != 0 || OneThread.isOn());
-            }
-            assertFalse(OneThread.isOn());
-            assertEquals(HELPERS + 1, Crew.parallelism());
-            HelperGain.begin();
-            assertEquals(first, Crew.parallelism(), "as many as before");
-            assertEquals(!atOnce, Areas.areWhole());
-            HelperGain.duringWhole();
-            HelperGain.end();
-        } finally {
-            Areas.stayWhole(false);
+            assertTrue(i != 0 || OneThread.isOn());
         }
+        assertFalse(OneThread.isOn());
+        assertEquals(HELPERS + 1, Crew.parallelism());
+        assertEquals(Areas.SWITCH.on(), Areas.divides());
     }
 }

@@ -76,7 +76,7 @@ public final class Warmup {
         final IteratorSafeOrderedReferenceSet<Entity> entities = current.weft$entityTickList().weft$entities();
         final int size = entities.weft$listSize();
         final int tracked = current.getChunkSource().chunkMap.weft$tracked();
-        if (position >= Math.max(size, tracked) || current.weft$areas.isDivided()) { // areas have threads and caches of their own
+        if (position >= Math.max(size, tracked) || current.weft$areas.isDivided() && weft.area.AreaRun.isShared()) { // then areas run on other threads, with caches of their own
             ++Warmup.level;
             position = 0;
             return;

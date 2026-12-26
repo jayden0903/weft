@@ -141,7 +141,7 @@ public final class OneThread {
         if (!Files.exists(FILE)) {
             write(false, "");
         }
-        LOGGER.info("[Weft] Up to {} threads run the tick. Back to one: {}=true in {}", Crew.parallelism(), NAME, FILE);
+        LOGGER.info("[Weft] {} threads run the tick. Back to one: {}=true in {}", Crew.parallelism(), NAME, FILE);
         Standstill.watch();
     }
 
@@ -190,7 +190,6 @@ public final class OneThread {
         } else if (reason == null && (looksUntil != 0 ? MinecraftServer.currentTick >= looksUntil : strikes() < STRIKES)) {
             alone = false;
             Crew.use(Crew.THREADS);
-            HelperGain.again();
         }
     }
 

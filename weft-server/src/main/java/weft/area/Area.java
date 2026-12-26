@@ -734,11 +734,6 @@ public final class Area {
         }
         if (this.gains[threads] == null) {
             this.gains[threads] = new TeamGain();
-            for (final TeamGain other : this.gains) {
-                if (other != null && this.gains[threads].isLike(other)) {
-                    break;
-                }
-            }
         }
         return this.gains[threads];
     }

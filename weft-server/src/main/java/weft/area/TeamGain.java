@@ -38,22 +38,6 @@ final class TeamGain {
     private int seen;
     private int pause = SOON;
 
-    /**
-     * Another number of threads is new here: until it has a trial of its own, what is known for this one counts. {@link HelperGain} compares the two numbers now, and a trial would be in the way.
-     *
-     * @return whether anything is known
-     */
-    boolean isLike(final TeamGain other) {
-        if (other == this || other.trial || FIXED != 0.0) {
-            return false;
-        }
-        this.gain = other.gain;
-        this.cost = other.cost;
-        this.trial = false;
-        this.left = SOON;
-        return true;
-    }
-
     /** Once per tick, before {@link #expected}. */
     void next(final long costNow) {
         if (this.trial || FIXED != 0.0) {
@@ -66,7 +50,7 @@ final class TeamGain {
             final long now = middle(this.recent);
             other = now > this.cost * OTHER || now * OTHER < this.cost;
         }
-        if ((--this.left <= 0 || other) && !HelperGain.isTrial()) {
+        if (--this.left <= 0 || other) {
             this.trial = true;
             this.seen = 0;
             this.missing = 2 * CYCLE;
@@ -102,7 +86,7 @@ final class TeamGain {
 
     /** @param nanos what the whole tick of the area took */
     void measured(final boolean team, final long nanos) {
-        if (!this.trial || HelperGain.isTrial()) {
+        if (!this.trial) {
             return;
         }
         final long[] into = team ? this.together : this.alone;

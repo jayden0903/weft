@@ -24,6 +24,7 @@ public final class FullMachine {
     @Nullable
     private static ReadyTime time;
     private static boolean asked;
+    private static int lastTick;
     private static long lastNow;
     private static long lastStood;
     private static double wall;
@@ -49,11 +50,16 @@ public final class FullMachine {
             time = null;
             return;
         }
-        if (lastNow != 0L) {
+        final int tick = net.minecraft.server.MinecraftServer.currentTick;
+        if (lastNow == 0L || tick != lastTick + 1) { // one thread has run the last ticks, or the server was paused: a gap says nothing about this tick, and would outweigh the next thirty
+            wall = stood = 0.0;
+            full = false;
+        } else {
             wall = wall * KEEPS + (now - lastNow);
             stood = stood * KEEPS + (stoodNow - lastStood);
             full = isFull(full, stood / wall);
         }
+        lastTick = tick;
         lastNow = now;
         lastStood = stoodNow;
     }

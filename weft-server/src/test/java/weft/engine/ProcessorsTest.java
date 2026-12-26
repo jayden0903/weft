@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ProcessorsTest {
 
@@ -25,31 +24,24 @@ class ProcessorsTest {
         this.write("a/cpu.max", "400000 100000\n");
         this.write("a/b/cpu.max", "max 100000\n");
         this.write("a/b/c/cpu.max", "600000 100000\n");
-        this.write("a/cpu.stat", "usage_usec 5\nnr_throttled 3\nthrottled_usec 1234\n");
-        final Processors.Limit limit = Processors.limit(this.root, List.of("0::/a/b/c"));
-        assertEquals(4.0, limit.processors());
-        assertEquals(1_234_000L, Processors.stopped(limit.statistics()));
-        assertNull(Processors.limit(this.root, List.of("0::/other")));
+        assertEquals(4.0, Processors.limit(this.root, List.of("0::/a/b/c")));
+        assertEquals(Double.POSITIVE_INFINITY, Processors.limit(this.root, List.of("0::/other")));
     }
 
     @Test
     void inAContainerTheGroupIsTheRoot() throws IOException {
         this.write("cpu.max", "250000 100000\n");
-        assertEquals(2.5, Processors.limit(this.root, List.of("0::/")).processors());
-        assertEquals(2.5, Processors.limit(this.root, List.of("0::/../other")).processors());
-        assertEquals(0L, Processors.stopped(this.root.resolve("cpu.stat")));
+        assertEquals(2.5, Processors.limit(this.root, List.of("0::/")));
+        assertEquals(2.5, Processors.limit(this.root, List.of("0::/../other")));
     }
 
     @Test
     void theFirstVersionOfTheGroups() throws IOException {
         this.write("cpu/docker/x/cpu.cfs_quota_us", "300000\n");
         this.write("cpu/docker/x/cpu.cfs_period_us", "100000\n");
-        this.write("cpu/docker/x/cpu.stat", "nr_periods 9\nthrottled_time 77\n");
         this.write("cpu/cpu.cfs_quota_us", "-1\n");
         this.write("cpu/cpu.cfs_period_us", "100000\n");
-        final Processors.Limit limit = Processors.limit(this.root, List.of("5:memory:/docker/x", "4:cpu,cpuacct:/docker/x"));
-        assertEquals(3.0, limit.processors());
-        assertEquals(77L, Processors.stopped(limit.statistics()));
+        assertEquals(3.0, Processors.limit(this.root, List.of("5:memory:/docker/x", "4:cpu,cpuacct:/docker/x")));
     }
 
     @Test

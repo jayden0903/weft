@@ -234,6 +234,14 @@
      public void tickServer(BooleanSupplier hasTimeLeft) {
          org.spigotmc.WatchdogThread.tick(); // Spigot
          long nanos = Util.getNanos();
+@@ -1513,6 +_,7 @@
+                 for (final ServerLevel level : this.levels.values()) {
+                     // process unloads
+                     level.getChunkSource().tick(() -> true, false);
++                    level.weft$areas.paused(); // Weft - areas
+                 }
+                 // Paper end - avoid issues with certain tasks not processing during sleep
+                 this.server.spark.executeMainThreadTasks(); // Paper - spark
 @@ -1522,16 +_,25 @@
              }
          }
@@ -271,7 +279,7 @@
              }
              for (final ServerLevel level : this.getAllLevels()) {
                  if (level.paperConfig().chunks.autoSaveInterval.value() > 0) {
-@@ -1556,15 +_,26 @@
+@@ -1556,15 +_,25 @@
          }
          profiler.pop();
          // Paper end - Incremental chunk and player saving
@@ -281,7 +289,6 @@
          ProfilerFiller profilerFiller = Profiler.get();
 -        this.runAllTasks(); // Paper - move runAllTasks() into full server tick (previously for timings)
 +        final long x15xpacketsend = weft.Timings.start(); weft.area.PacketRound.endTick(this); weft.Timings.end(weft.Timings.Phase.X_PACKETS_END, x15xpacketsend); // Paper - move runAllTasks() into full server tick (previously for timings) // Weft - areas
-+        final long x15xhelpergain = weft.Timings.start(); weft.area.HelperGain.end(); weft.Timings.end(weft.Timings.Phase.X_HELPER_GAIN, x15xhelpergain); // Weft - areas - with the packets: when others help they handle most of them inside the tick
          this.server.spark.executeMainThreadTasks(); // Paper - spark
          // Paper start - Server Tick Events
          long endTime = System.nanoTime();
@@ -299,13 +306,12 @@
          this.server.spark.tickEnd(((double)(endTime - lastTick) / 1000000D)); // Paper - spark
          profilerFiller.push("tallying");
          long l = Util.getNanos() - nanos;
-@@ -1655,10 +_,22 @@
+@@ -1655,10 +_,21 @@
  
      protected void tickChildren(BooleanSupplier hasTimeLeft) {
          ProfilerFiller profilerFiller = Profiler.get();
 +        weft.area.OneThread.begin(); // Weft - areas - before anybody asks how many threads there are
 +        final long x15xnews = weft.Timings.start(); weft.net.News.beforeTick(this); weft.Timings.end(weft.Timings.Phase.X_NEWS, x15xnews); // Weft - flush rule between ticks
-+        weft.area.HelperGain.begin(); // Weft - areas - before anybody asks whether levels are divided
 +        if (weft.area.Areas.divides()) net.minecraft.server.network.ServerCommonPacketListenerImpl.weft$suspendAll(); else // Weft - areas
          this.getPlayerList().getPlayers().forEach(serverPlayer1 -> serverPlayer1.connection.suspendFlushing());
 -        this.server.getScheduler().mainThreadHeartbeat(); // CraftBukkit
@@ -356,7 +362,7 @@
              for (Player entityhuman : level.players()) {
                  if (!(entityhuman instanceof ServerPlayer) || (tickCount + entityhuman.getId()) % 20 != 0) {
                      continue;
-@@ -1703,12 +_,15 @@
+@@ -1703,12 +_,14 @@
              }
          }
  
@@ -365,7 +371,6 @@
 +        weft.area.Areas.begin(false); // Weft - areas - the front is over
 +        try { // Weft - areas
          this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
-+        if (!weft.area.Areas.divides()) weft.area.HelperGain.duringWhole(); // Weft - areas
 +        if (weft.area.Areas.divides()) weft.area.AreaRun.tick(this, hasTimeLeft); else // Weft - areas
          for (ServerLevel serverLevel : this.getAllLevels()) {
 -            serverLevel.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent

@@ -29,17 +29,15 @@ public final class Crew {
 
     private static final int CORES = Defaults.CORES;
     /**
-     * How many threads help the main thread at first, if there are any, see {@link Defaults}. One processor stays free for the network: measured on 4 virtual processors of an EPYC, a third
-     * thread gave nothing to 60 players far apart (2.02 and 2.08 times as fast) and made a town of 200 slower than no thread at all (1.11 and 0.80).
+     * How many threads run the tick beside the main thread, from the start of the server to its end, see {@link Defaults}. One processor stays free for the network: measured on 4 virtual processors of an
+     * EPYC, a third thread gave nothing to 60 players far apart (2.02 and 2.08 times as fast) and made a town of 200 slower than no thread at all (1.11 and 0.80).
      */
-    static final int FIRST = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Defaults.HELPERS);
-    /** So many are there: with areas {@link HelperGain} may take more of them than those that begin. */
-    public static final int THREADS = Weft.SCALE || Weft.AB || !Areas.ENABLED || !Defaults.GAIN.enabled() || Integer.getInteger("weft.threads") != null ? FIRST : Math.max(FIRST, Defaults.most(CORES));
+    public static final int THREADS = Weft.SCALE ? ScaleTest.MOST : Integer.getInteger("weft.threads", Defaults.HELPERS);
     /**
      * So many of them, with the main thread, work together in one place. Areas far from each other are worth the last core too, but the threads of a team wait for each other: if one of
      * them loses its core to the network, all of them stand still.
      */
-    private static final int MOST_OF_A_TEAM = Integer.getInteger("weft.team.threads", Weft.SCALE ? Integer.MAX_VALUE : Math.max(2, CORES - 1));
+    private static final int MOST_OF_A_TEAM = Integer.getInteger("weft.team.threads", Weft.SCALE ? Integer.MAX_VALUE : Defaults.TEAM);
     /** So long the threads stay awake at most while they are {@link #held}: if the main thread waits for a chunk or a listener hangs, those that make the chunk need the cores. Who publishes work wakes them anyway. */
     private static final long HELD_NANOS = 5_000_000L;
     private static final long SPIN_NANOS = CORES <= THREADS ? 0L : Long.getLong("weft.spinMicros", 30L) * 1_000L;
@@ -117,11 +115,6 @@ public final class Crew {
     /** Whether this is the main thread of the crew. */
     public static boolean isOwner() {
         return Thread.currentThread() == owner;
-    }
-
-    /** Number of threads that can take part, with the main thread. */
-    static int most() {
-        return started.length == 0 ? 1 : started.length - SPARES + 1;
     }
 
     /** Number of threads that take part, with the main thread. */

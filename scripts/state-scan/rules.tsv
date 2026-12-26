@@ -272,8 +272,6 @@ safe	weft/net/NetLoops	foreign	volatile, only ever set to true, by event loops
 locked	weft/net/NetLoops	*	replaced under the lock of the class, volatile
 safe	weft/net/LoopLoad	server|thread|busy|before|given|asked|waited	volatile or atomic. The server thread looks once a second, the event loop answers with its id and the time that a task waited, and the thread that takes connections reads numbers: an old one gives a player another thread, no more
 main	weft/net/LoopLoad|weft/net/LoopLoad$Group	*	at the end of a tick
-safe	weft/net/LoopWaits$Reading	*	the server thread makes it and sets the number of threads before they get their jobs; what they answer is atomic
-main	weft/net/LoopWaits$Mean	*	adds up what has been answered, between two ticks
 main	weft/net/News	*	between ticks, when packets of players are handled
 safe	weft/net/LentBuf	*	of one packet, as every buffer of Netty: whoever has it. Its own memory is made under its lock and volatile, because asking for its address is reading
 safe	weft/net/LoopBytes	*	one for each event loop, a buffer that is released on another thread does not come back
@@ -391,11 +389,6 @@ main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|
 locked	weft/area/AreaMap	strays	under its own monitor while areas run
 main	weft/area/AreaRun	trial	at the front and after the barrier
 main	weft/area/TeamGain	*	at the front and after the barrier
-main	weft/area/Areas	whole	at the very front of a tick
-main	weft/area/HelperGain	*	between two ticks
-main	weft/area/HelperChoice	*	the only one belongs to HelperGain, which asks it between two ticks
-main	weft/area/BlockTrial	*	a trial of whole ticks
-main	weft/area/AreaRun	inTrial	at the front of the areas
 main	weft/area/AreaRun	shared	at the front of the areas
 area	weft/area/Loud	*	whoever runs the area; the server thread reads it at the front
 main	weft/area/AreaMap$Reach	*	for one player at a time, at the front or when an entity is placed by the server thread
@@ -457,7 +450,7 @@ safe	weft/area/Work	id	written before the work is published in a volatile field
 area	weft/area/Counter	*	counts for one area
 main	weft/lane/PluginBlocks	any	written while plugins make their blocks, fluids and items, before the first tick or on the server thread between two ticks
 main	weft/lane/Lane	everything	only the server thread
-main	weft/area/FullMachine	time|asked|lastNow|lastStood|wall|stood|full	only the server thread, before the areas of a tick begin
+main	weft/area/FullMachine	time|asked|lastTick|lastNow|lastStood|wall|stood|full	only the server thread, before the areas of a tick begin
 main	weft/lane/HandOver	price|calls|lost|inPart|listens|opened|openedAt|listenerNanos	only the server thread. Area threads read the price while areas run, and it is written when they are done
 main	weft/lane/Lane	opened|openedAt|listenerNanos|othersNanos	only the server thread
 tool	weft/lane/LaneTrace|weft/lane/LaneTrace$*	*	only with weft.lane.trace: sums in maps for several threads, each sum under its own monitor

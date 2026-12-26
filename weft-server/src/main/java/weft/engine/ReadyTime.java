@@ -35,18 +35,10 @@ public final class ReadyTime {
         try {
             this.file.seek(0L);
             final int length = this.file.read(this.buffer);
-            this.turns = number(this.buffer, length, 2);
             return number(this.buffer, length, 1);
         } catch (final Exception e) {
             return -1L;
         }
-    }
-
-    private long turns;
-
-    /** @return how many times the thread had got a processor when {@link #nanos} was asked */
-    public long turns() {
-        return this.turns;
     }
 
     /** One of the numbers in the line: 0 is the time on a processor, 1 the time ready without one, 2 the number of turns. */

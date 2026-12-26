@@ -47,8 +47,6 @@ public final class Areas {
     private static boolean reported;
     /** Whether the gates ask, see {@link #isAsking}. Written like {@link #running}. */
     private static boolean asking;
-    /** Nobody helps in this tick, so it is one without areas, in Paper's loop over the levels. Main thread, before anybody asks {@link #divides()}. */
-    private static boolean whole;
 
     private Areas() {
     }
@@ -77,11 +75,11 @@ public final class Areas {
 
     /** @param divided whether some level is more than one area: then every turn and every step has random numbers of its own */
     static void begin(final boolean parallel, final boolean divided) {
-        final boolean on = ENABLED && !whole && !OneThread.isOn() && SWITCH.on();
+        final boolean on = ENABLED && !OneThread.isOn() && SWITCH.on();
         asking = on && (parallel || ASK);
         Turns.useOwnRandom(divided || Turns.ENTITY_RANDOM.on());
         running = on;
-        if (on && !reported && (VERIFY || COUNT || HelperGain.LOG)) {
+        if (on && !reported && (VERIFY || COUNT)) {
             reported = true; // for whoever tests
             LOGGER.info("[weft-areas] The levels tick as areas, the gates {}{}{}", asking ? "ask" : "sleep", VERIFY ? ", with checks" : "", COUNT ? ", counting" : "");
         }
@@ -89,16 +87,7 @@ public final class Areas {
 
     /** Whether levels are cut into areas: {@link AreaRun#tick} instead of Paper's loop over the levels. Asked at the front of a tick. */
     public static boolean divides() {
-        return ENABLED && !whole && SWITCH.on() && DIVIDE.on() && weft.state.Shared.SWITCH.enabled() && !OneThread.isOn();
-    }
-
-    /** For {@link HelperGain}, at the very front of a tick: while the main thread is alone levels tick as if areas were off. */
-    static void stayWhole(final boolean stay) {
-        whole = stay;
-    }
-
-    static boolean areWhole() {
-        return whole;
+        return ENABLED && SWITCH.on() && DIVIDE.on() && weft.state.Shared.SWITCH.enabled() && !OneThread.isOn();
     }
 
     public static boolean divides(final ServerLevel level) {
@@ -125,7 +114,7 @@ public final class Areas {
             lines.add(OneThread.describe());
         }
         if (ENABLED && !Crew.isEmpty()) {
-            lines.add("Up to " + Crew.most() + " threads can run the tick. Now: " + (SWITCH.on() ? HelperGain.describe() : "areas are off"));
+            lines.add(Crew.parallelism() == 1 || !SWITCH.on() ? "The server thread runs the tick alone" : Crew.parallelism() + " threads run the tick");
         }
         if (ENABLED) {
             for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {

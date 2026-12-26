@@ -91,7 +91,6 @@ public final class AreaRun {
     /** One thread runs this area in this tick to find out what a team is good for there, or null. Main thread. */
     @Nullable
     private static Area trial;
-    private static boolean inTrial;
     /** Nanoseconds. What is cheaper is done before a team has a plan. */
     private static final long LEAST_CROWDED = 300_000L;
 
@@ -137,13 +136,12 @@ public final class AreaRun {
             long start = Timings.start();
             final Area[] areas = sorted(levels);
             trial = null;
-            inTrial = false; // also while the others sleep: else HelperGain would wait for the end of a trial for ever
             FullMachine.next();
             final List<Area> crowded = parallel && !FullMachine.isFull() ? takeCrowded(areas, levels) : List.of();
             final List<Area> others = new ArrayList<>(Arrays.asList(areas).subList(crowded.size(), areas.length));
             final Area[] loud = Slate.isAnyLoud(levels) ? Allot.takeLoud(others, Crew.parallelism()).toArray(new Area[0]) : NONE; // else the areas themselves are not looked at
-            final AreaWork work = new AreaWork(others.toArray(new Area[0]), loud, parallel && UNLOADS.on() ? levels : List.of(), new ChunkWork(ChunkWork.of(levels)), !crowded.isEmpty() && loud.length == 0 && areCheap(others));
-            final boolean shares = !SLEEP.on() || others.size() + Math.min(1, loud.length) > 1;
+            final AreaWork work = new AreaWork(others.toArray(new Area[0]), loud, parallel && UNLOADS.on() ? levels : List.of(), new ChunkWork(ChunkWork.of(levels)), loud.length == 0 && isLess(others, crowded.isEmpty() ? LITTLE_NANOS : CHEAP_NANOS));
+            final boolean shares = !SLEEP.on() || others.size() + Math.min(1, loud.length) > 1 && (loud.length != 0 || !isLess(others, LITTLE_NANOS));
             if (shares != shared) {
                 shared = shares;
                 if (parallel && shares) {
@@ -167,7 +165,6 @@ public final class AreaRun {
             Trace.startAreas();
             final long begun = System.nanoTime();
             beside = true;
-            HelperGain.duringTick();
             try {
                 try {
                     work.run();
@@ -221,18 +218,18 @@ public final class AreaRun {
         }
     }
 
-    /** Beside a crowd: whether all others together take the server thread less time than the way to another thread and back. */
-    private static boolean areCheap(final List<Area> areas) {
+    /** Whether all of these together took less time than this: then the server thread runs them before another thread is awake. */
+    private static boolean isLess(final List<Area> areas, final long nanos) {
         long sum = 0L;
         for (int i = 0; i < areas.size(); ++i) {
             sum += areas.get(i).cost;
         }
-        return CHEAP.on() && trial == null && sum < CHEAP_NANOS;
+        return CHEAP.on() && trial == null && sum < nanos;
     }
 
     /** For {@link weft.engine.LongTicks}: the areas that took more than 5 ms, who ran them and why. */
     private static String describe(final List<Area> crowded, final Area[] loud, final Area[] others) {
-        final StringBuilder text = new StringBuilder(HelperGain.isTrial() ? " (whole ticks are compared)" : "").append(trial == null ? "" : " (one thread runs what a team could)");
+        final StringBuilder text = new StringBuilder(trial == null ? "" : " (one thread runs what a team could)");
         text.append(" (").append(FullMachine.percent()).append(" % of the time without a processor").append(FullMachine.isFull() ? ", no team)" : ")");
         for (final Area area : crowded) {
             text.append(String.format(java.util.Locale.ROOT, "; a crowd of %d comes next, %s", area.players().size(), area.loud));
@@ -249,7 +246,10 @@ public final class AreaRun {
     }
 
     private static final Switch CHEAP = Switch.of("areas.cheap", true);
+    /** Beside a crowd: the way to another thread and back. */
     private static final long CHEAP_NANOS = 25_000L;
+    /** All there is in the tick, as on a server where nobody is online: threads that wait awake for it would cost several times as much as it does. */
+    private static final long LITTLE_NANOS = Long.getLong("weft.areas.littleMicros", 1_000L) * 1_000L;
 
     private static void guard(final ServerLevel level, final Runnable task) {
         try {
@@ -336,12 +336,10 @@ public final class AreaRun {
                     break; // calls are only counted while areas ask
                 }
             } else {
-                final boolean asks = gain.isTrial() && !HelperGain.isTrial(); // while whole ticks are compared a team is used wherever it can be good for something
-                inTrial |= asks;
                 if (first.cost / gain.expected() + Math.max(next, rest / threads) > 0.95 * beside) {
                     break;
                 }
-                if (asks && !gain.wantsTeam()) {
+                if (gain.isTrial() && !gain.wantsTeam()) {
                     trial = first;
                     break;
                 }
@@ -380,11 +378,6 @@ public final class AreaRun {
         area.took = (long)(area.cost * firstHalf);
         area.tookSecond = area.cost - area.took;
         area.level.weft$areas.slate.write(area);
-    }
-
-    /** Whether it is being measured what a team is good for in some area, as of the last tick. Then ticks differ for that reason. */
-    static boolean hasTrial() {
-        return inTrial;
     }
 
     /** What happens for the whole level, before its areas. They are all at rest. */
