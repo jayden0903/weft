@@ -17,6 +17,8 @@
 
 # ---- single fields that a rule further down would answer wrongly
 safe	HopperBlockEntity	CACHED_SLOTS	written with a release, everybody would make the same
+safe	weft/world/SharedByChunk	table	a map for several threads
+safe	LevelTicks	allContainers	one for the level and all its areas: weft.world.SharedByChunk, a map for several threads. Chunks come and go while areas far from them run
 main	HopperBlockEntity	skipHopperEvents	written at the front
 main	ServerChunkCache$MainThreadExecutor	weft$isDone	only the thread that the executor belongs to
 safe	EnchantingTableBlockEntity	RANDOM	only used in the client
@@ -94,8 +96,10 @@ main	ServerChunkCache	weft$chunkGrid	see ChunkGrid
 main	TimerQueue|TimerCallbacks	*	functions on a timer run at the front
 safe	weft/spawn/SpawnRange	last	volatile, and the object in it is never changed
 start	UpgradeData	MAP|CHUNKY_FIXERS	filled when the class is loaded
-area	LocalMobCapCalculator|LocalMobCapCalculator$*|NaturalSpawner$SpawnState|PotentialCalculator	*	made by one spawn loop for itself
-area	weft/spawn/*	*	belongs to one spawn loop, which belongs to one area
+area	LocalMobCapCalculator|LocalMobCapCalculator$*|NaturalSpawner$SpawnState|PotentialCalculator	*	made by one spawn loop for itself; the state of the level is made at the front, and areas write into copies (weft$forArea)
+locked	weft/spawn/MobLedger	*	one for a level. What areas change is changed under the lock of the entity lookup, the rest at the front
+main	weft/spawn/SpawnTables	*	one for a level, made anew at the front; the spawn loops of areas only read it
+area	weft/spawn/*	*	belongs to one spawn loop, which belongs to one area. Those of the level are changed at the front
 
 # ---- the front of the tick and code of plugins: the server thread alone, or while everything that it changes is at rest
 main	ServerLevel	lastSpawnChunkRadius|noSave|emptyTime|handlingTick|hasPhysicsEvent|hasEntityMoveEvent|lagCompensationTick|dragonFight|lastMidTickFailure	written at the front or by a command or plugin, areas only read it
@@ -113,10 +117,10 @@ area	ServerBossEvent	*	belongs to the wither, dragon or raid that has made it
 main	WorldBorder|WorldBorder$*|BorderChangeListener$*	*	moves at the front, areas only read it
 main	GameRules$*	*	commands and plugins. WorldGate gets a new number after each change
 main	PrimaryLevelData|LevelSettings|CommandStorage|CommandStorage$Container|LevelSummary|LevelStorageSource$*	*	time and weather change at the front, everything else by commands and plugins
-main	EndDragonFight	*	ticks where the dragon is, or at the front. The area of the main island calls it
+main	EndDragonFight	*	ticks at the front. Whoever breaks or places a crystal goes through weft.lane.Lane and has the whole level rest
 main	VillageSiege|PatrolSpawner|PhantomSpawner	*	spawners of the level: at the front, or in the one area of the player they have chosen
 main	PlayerList|SleepStatus	*	joins and leaves are at the front. The counts of sleeping players are made under the lock of the SleepStatus by whoever goes to bed last
-main	StoredUserList|GameProfileCache|GameProfileCache$*	*	commands and joins; the profiles have a lock
+main	StoredUserList|GameProfileCache|GameProfileCache$*	*	commands, plugins and joins; the list of operators and the like is a map for several threads, and the profiles have a lock
 main	CraftServer|CraftServerLinks|CraftWorld|CraftWorldBorder	*	code of plugins runs on the server thread
 main	org/bukkit/craftbukkit/scheduler/*	*	tasks run at the front, before any area starts. The lists are safe for tasks that are added from elsewhere
 main	FoliaGlobalRegionScheduler|FoliaGlobalRegionScheduler$*	*	runs at the front, has a lock of its own
@@ -166,7 +170,7 @@ area	BaseCommandBlock|BaseSpawner|PistonMovingBlockEntity|SculkSpreader|SculkSpr
 locked	Level	explosionDensityCache	a ConcurrentHashMap. An area only asks for places of its own
 turn	Level	preventPoiUpdated|captureBlockStates|captureTreeGeneration|isBlockPlaceCancelled|capturedBlockStates|capturedTileEntities|captureDrops	of the server thread and of plugins. The turns of other threads have their own (weft.state.Capture)
 safe	Level	weft$captures	volatile map of the turns that capture something, made anew under a lock
-main	Level	populating	chunks are only loaded by the server thread
+main	Level	populating	set by the server thread when it loads a new chunk, which can be while areas far from it run. Whoever reads it asks TurnState.populates whether it is his own turn
 locked	Level	wakeupInactiveRemaining*	the sum of a level, taken under a lock while several areas tick. Which area gets the last ones is free
 safe	Level	chunkData	a map for several threads
 turn	CollectingNeighborUpdater|CollectingNeighborUpdater$*	*	the stack of one turn, see weft.state.Updates
@@ -193,7 +197,7 @@ safe	+SavedData	dirty	only ever set to true by areas, read when they are done
 locked	weft/state/LockedRandom	*	see RandomSequences
 locked	RandomSequences|RandomSequences$*	*	the map under its lock, each sequence under its own while several areas tick. Which of two areas draws first from the same sequence is free
 locked	Scoreboard|ServerScoreboard|PlayerTeam|Objective|PlayerScores|Score|ScoreboardSaveData|Scoreboard$*	*	written by commands, by plugins and by criteria of the server. The team of a name and the objectives of a criterion can be read at any time, scores are under the monitor of their map, never across a listener
-main	CraftScoreboard|CraftScoreboardManager	*	code of plugins and joins
+main	CraftScoreboard|CraftScoreboardManager	*	code of plugins and joins. Areas ask for the board of a player: playerBoards is a ConcurrentHashMap
 safe	ObjectiveCriteria	CRITERIA_CACHE	a ConcurrentHashMap
 start	ObjectiveCriteria	*	filled when the class is loaded
 
@@ -250,7 +254,8 @@ safe	PersistentEntitySectionManager*|TransientEntitySectionManager*|EntitySectio
 # ---- players, tracker, connections: package D
 locked	ChunkMap	entityMap	see weft.state.SharedIntMap: under its own lock while several areas tick, whoever iterates has a copy. The trackers in it belong to the area of their entity
 locked	weft/state/SharedIntMap	*	under its own lock, a copy belongs to whoever has made it
-main	ChunkMap|ChunkMap$*|PlayerMap|ServerEntity	*	the tracker runs when the areas are done
+safe	PlayerMap	players	volatile and replaced by a changed copy; only ignorePlayer and unIgnorePlayer change a value in it, on the server thread
+main	ChunkMap|ChunkMap$*|ServerEntity	*	the tracker runs when the areas are done, or for the players of an area in it
 area	ServerPlayer	enderPearls	under the monitor of the set, a pearl can be in another area than its thrower
 area	ChunkHolder	*	the blocks that have changed belong to the area of the chunk, the rest to the chunk system
 area	ServerPlayer|ServerPlayerGameMode|DemoMode|BlockDestructionProgress	*	belongs to the area of the player
@@ -381,7 +386,7 @@ main	weft/net/TapeStrips	loop|kept	between two loops of several threads
 main	weft/team/PlayerCalls	*	before the pass begins
 main	weft/area/Area	cells|players|place|landChanged|mayHaveParts|partsSince|seed|connections	at the front. The list of the players is replaced, also when one leaves in a lane turn
 area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server thread at the front or while it is at rest
-main	weft/area/AreaMap	cells	a map for one writer and many readers. The server thread adds and removes land when the chunk system runs, while no area runs or all of the level rest
+safe	weft/area/AreaMap	cells	a map for one writer, the server thread, and many readers: land comes and goes while areas far from it run
 main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged|playersSeen|lookedFrom|reach|lastFront|newCells|ended	at the front, or when the chunk system or a lane turn of the server thread changes land or players
 locked	weft/area/AreaMap	strays	under its own monitor while areas run
 main	weft/area/AreaRun	trial	at the front and after the barrier
@@ -550,8 +555,17 @@ start	net/minecraft/data/*|net/minecraft/util/datafix/*|net/minecraft/commands/*
 start	GrassColor|FoliageColor|GameRules|GameRules$*|MapColor|Entity|SpawnPlacements|WorkAtComposter|PoiTypes|EnderDragonPhase|DyeItem|Item|SpawnEggItem|BundleContents|CustomData|BannerBlock|CandleCakeBlock|ChiseledBookShelfBlock|ComposterBlock|DispenserBlock|RedStoneWireBlock|FlowerPotBlock|InfestedBlock|VineBlock|DebugLevelSource|LootContextParamSets|BuiltInLootTables|BlockSetType|WoodType|TreeGrower	*	filled while the server starts
 locked	LootPoolSingletonContainer	lastLuck|lastWeight	one remembered weight, not used while several areas tick
 start	net/minecraft/world/level/storage/loot/*|net/minecraft/world/level/validation/*	*	tables are finished before others see them; builders belong to one
+safe	CraftPlayer	invertedVisibilityEntities|weft$hiddenVersion	a ConcurrentHashMap and a counter for several threads: every area takes out the entities that it removes
+safe	CraftRegistry	cache	a ConcurrentHashMap; whoever comes first decides
+area	org/bukkit/craftbukkit/entity/*	*	the Bukkit side of one entity, it goes with the area of the entity; plugins change it on the server thread while that area is at rest
+area	org/bukkit/craftbukkit/block/*|org/bukkit/craftbukkit/inventory/*|org/bukkit/craftbukkit/persistence/*|org/bukkit/craftbukkit/util/*|org/bukkit/craftbukkit/damage/*|org/bukkit/craftbukkit/projectiles/*	*	made by a call for itself, or it belongs to one block, entity or item
+main	org/bukkit/craftbukkit/map/*	*	drawn on the server thread: weft.lane.Lane.ask
+main	org/bukkit/craftbukkit/ban/*|org/bukkit/craftbukkit/conversations/*|org/bukkit/craftbukkit/help/*	*	commands and plugins
 start	org/bukkit/craftbukkit/*	*	filled while the server starts
 start	io/papermc/paper/*	*	filled while the server starts, or made by a call for itself
+start	org/spigotmc/*	*	filled while the server starts and when a command reads the settings again, for which everything is at rest
+area	PaperLootableInventoryData|PaperPathfinder|CraftPlayerProfile|CraftPlayerProfile$*	*	belongs to one block or entity, or made by a call for itself
+main	com/destroystokyo/paper/*	*	commands and events, made by a call for itself
 
 # ---- faster methods for a known Skript: weft.compat, weft.skript. Scripts run on the server thread, also those that hear an event of an area thread (weft.lane.Lane), so areas add no thread here.
 # The other threads are Skript's own: asynchronous events and tasks, and the thread that saves variables

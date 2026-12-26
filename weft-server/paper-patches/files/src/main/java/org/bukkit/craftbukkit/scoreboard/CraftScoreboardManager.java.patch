@@ -1,6 +1,14 @@
 --- a/src/main/java/org/bukkit/craftbukkit/scoreboard/CraftScoreboardManager.java
 +++ b/src/main/java/org/bukkit/craftbukkit/scoreboard/CraftScoreboardManager.java
-@@ -33,6 +_,7 @@
+@@ -26,13 +_,14 @@
+     private final CraftScoreboard mainScoreboard;
+     private final MinecraftServer server;
+     private final Collection<CraftScoreboard> scoreboards = new WeakCollection<>();
+-    private final Map<CraftPlayer, CraftScoreboard> playerBoards = new HashMap<>();
++    private final Map<CraftPlayer, CraftScoreboard> playerBoards = new java.util.concurrent.ConcurrentHashMap<>(); // Weft - state - areas ask while a plugin gives somebody else another one
+ 
+     public CraftScoreboardManager(MinecraftServer minecraftserver, net.minecraft.world.scores.Scoreboard scoreboardServer) {
+         this.mainScoreboard = new CraftScoreboard(scoreboardServer);
          mainScoreboard.registeredGlobally = true; // Paper
          this.server = minecraftserver;
          this.scoreboards.add(this.mainScoreboard);

@@ -1,0 +1,25 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftRegistry.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftRegistry.java
+@@ -158,7 +_,7 @@
+     }
+ 
+     private final Class<?> bukkitClass; // Paper - relax preload class
+-    private final Map<NamespacedKey, B> cache = new HashMap<>();
++    private final Map<NamespacedKey, B> cache = new java.util.concurrent.ConcurrentHashMap<>(); // Weft - state - whoever asks first fills it
+     private final net.minecraft.core.Registry<M> minecraftRegistry;
+     private final io.papermc.paper.registry.entry.RegistryTypeMapper<M, B> minecraftToBukkit; // Paper - switch to Holder
+     private final BiFunction<NamespacedKey, ApiVersion, NamespacedKey> serializationUpdater; // Paper - rename to make it *clear* what it is *only* for
+@@ -222,9 +_,10 @@
+             return null;
+         }
+ 
+-        this.cache.put(namespacedKey, bukkit);
+-
+-        return bukkit;
++        // Weft start - state - two threads can ask for the first time at once, and there is only one of each
++        final B before = this.cache.putIfAbsent(namespacedKey, bukkit);
++        return before != null ? before : bukkit;
++        // Weft end - state
+     }
+ 
+     @NotNull

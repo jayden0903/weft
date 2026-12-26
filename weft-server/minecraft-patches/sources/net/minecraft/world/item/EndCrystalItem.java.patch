@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/item/EndCrystalItem.java
++++ b/net/minecraft/world/item/EndCrystalItem.java
+@@ -50,6 +_,7 @@
+                         level.addFreshEntity(endCrystal);
+                         level.gameEvent(context.getPlayer(), GameEvent.ENTITY_PLACE, blockPos);
+                         EndDragonFight dragonFight = ((ServerLevel)level).getDragonFight();
++                        if (dragonFight != null && weft.lane.Lane.isCall() && dragonFight.weft$isNearPortal(aboveBlockPosition)) weft.lane.Lane.call(() -> { weft.lane.Lane.reach((ServerLevel)level); dragonFight.tryRespawn(aboveBlockPosition); }); else // Weft - areas - the dragon and the other crystals may be in another one
+                         if (dragonFight != null) {
+                             dragonFight.tryRespawn(aboveBlockPosition); // Paper - Perf: Do crystal-portal proximity check before entity lookup
+                         }

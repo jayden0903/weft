@@ -40,6 +40,9 @@ public final class TurnState {
     /** The sculk catalyst from which something spreads. */
     @Nullable
     public BlockPos spreadSource;
+    /** The level for whose new chunk this turn runs block populators: only what they change does not tell its neighbours. */
+    @Nullable
+    public net.minecraft.world.level.Level populates;
     /** Whether block states are made without a snapshot. Null: as {@code CraftBlockEntityState.DISABLE_SNAPSHOT} says. */
     @Nullable
     public Boolean withoutSnapshot;

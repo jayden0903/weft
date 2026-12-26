@@ -1,0 +1,32 @@
+--- a/net/minecraft/server/level/PlayerMap.java
++++ b/net/minecraft/server/level/PlayerMap.java
+@@ -5,18 +_,26 @@
+ import java.util.Set;
+ 
+ public final class PlayerMap {
+-    private final Object2BooleanMap<ServerPlayer> players = new Object2BooleanOpenHashMap<>();
++    private volatile Object2BooleanMap<ServerPlayer> players = new Object2BooleanOpenHashMap<>(); // Weft - state - replaced by a changed copy: areas ask while somebody comes or goes
+ 
+     public Set<ServerPlayer> getAllPlayers() {
+         return this.players.keySet();
+     }
+ 
+     public void addPlayer(ServerPlayer player, boolean skipPlayer) {
+-        this.players.put(player, skipPlayer);
++        // Weft start - state
++        final Object2BooleanMap<ServerPlayer> changed = new Object2BooleanOpenHashMap<>(this.players);
++        changed.put(player, skipPlayer);
++        this.players = changed;
++        // Weft end - state
+     }
+ 
+     public void removePlayer(ServerPlayer player) {
+-        this.players.removeBoolean(player);
++        // Weft start - state
++        final Object2BooleanMap<ServerPlayer> changed = new Object2BooleanOpenHashMap<>(this.players);
++        changed.removeBoolean(player);
++        this.players = changed;
++        // Weft end - state
+     }
+ 
+     public void ignorePlayer(ServerPlayer player) {

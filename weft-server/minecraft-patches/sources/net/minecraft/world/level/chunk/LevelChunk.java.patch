@@ -328,6 +328,24 @@
          if (this.isInLevel()) {
              BlockEntity blockEntity = this.blockEntities.remove(pos);
              // CraftBukkit start - SPIGOT-5561: Also remove from pending map
+@@ -646,6 +_,9 @@
+ 
+                 org.bukkit.World world = this.level.getWorld();
+                 if (world != null) {
++                    final weft.state.TurnState weftTurn = weft.state.TurnState.now(); // Weft - state
++                    final Level weftBefore = weftTurn.populates; // Weft - state
++                    weftTurn.populates = this.level; // Weft - state
+                     this.level.populating = true;
+                     try {
+                         for (org.bukkit.generator.BlockPopulator populator : world.getPopulators()) {
+@@ -653,6 +_,7 @@
+                         }
+                     } finally {
+                         this.level.populating = false;
++                        weftTurn.populates = weftBefore; // Weft - state
+                     }
+                 }
+                 server.getPluginManager().callEvent(new org.bukkit.event.world.ChunkPopulateEvent(bukkitChunk));
 @@ -691,6 +_,7 @@
      // Paper start - rewrite chunk system
      @Override

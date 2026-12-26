@@ -1,12 +1,19 @@
 --- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-@@ -211,6 +_,19 @@
+@@ -210,7 +_,25 @@
+     private boolean hasPlayedBefore = false;
      private final ConversationTracker conversationTracker = new ConversationTracker();
      private final Set<String> channels = new HashSet<String>();
-     private final Map<UUID, Set<WeakReference<Plugin>>> invertedVisibilityEntities = new HashMap<>();
+-    private final Map<UUID, Set<WeakReference<Plugin>>> invertedVisibilityEntities = new HashMap<>();
++    private final Map<UUID, Set<WeakReference<Plugin>>> invertedVisibilityEntities = new java.util.concurrent.ConcurrentHashMap<>(); // Weft - state - every area takes out the entities that it removes
 +    // Weft start - skip unchanged viewers in the entity tracker
 +    /** Changes with {@code invertedVisibilityEntities}. */
-+    public int weft$hiddenVersion;
++    public volatile int weft$hiddenVersion;
++    private static final java.util.concurrent.atomic.AtomicIntegerFieldUpdater<CraftPlayer> WEFT_HIDDEN_VERSION = java.util.concurrent.atomic.AtomicIntegerFieldUpdater.newUpdater(CraftPlayer.class, "weft$hiddenVersion");
++
++    private void weft$hiddenChanged() {
++        WEFT_HIDDEN_VERSION.incrementAndGet(this);
++    }
 +
 +    public boolean weft$hasHidden() {
 +        return !this.invertedVisibilityEntities.isEmpty();
@@ -695,7 +702,7 @@
          invertedPlugins = new HashSet<>();
          invertedPlugins.add(CraftPlayer.getPluginWeakReference(plugin));
          this.invertedVisibilityEntities.put(entity.getUniqueId(), invertedPlugins);
-+        ++this.weft$hiddenVersion; // Weft - skip unchanged viewers in the entity tracker
++        this.weft$hiddenChanged(); // Weft - skip unchanged viewers in the entity tracker
  
          return true;
      }
@@ -703,7 +710,7 @@
              return;
          }
  
-+        ++this.weft$hiddenVersion; // Weft - skip unchanged viewers in the entity tracker
++        this.weft$hiddenChanged(); // Weft - skip unchanged viewers in the entity tracker
          if (this.invertedVisibilityEntities.remove(entity.getUniqueId()) == null) {
              this.untrackAndHideEntity(entity);
          }
@@ -711,7 +718,7 @@
              return false; // Some other plugins still want the entity inverted
          }
          this.invertedVisibilityEntities.remove(entity.getUniqueId());
-+        ++this.weft$hiddenVersion; // Weft - skip unchanged viewers in the entity tracker
++        this.weft$hiddenChanged(); // Weft - skip unchanged viewers in the entity tracker
  
          return true;
      }
@@ -719,7 +726,7 @@
              return;
          }
  
-+        ++this.weft$hiddenVersion; // Weft - skip unchanged viewers in the entity tracker
++        this.weft$hiddenChanged(); // Weft - skip unchanged viewers in the entity tracker
          if (this.invertedVisibilityEntities.remove(entity.getUniqueId()) == null) {
              this.trackAndShowEntity(entity);
          }
@@ -728,7 +735,7 @@
  
      public void onEntityRemove(Entity entity) {
 -        this.invertedVisibilityEntities.remove(entity.getUUID());
-+        if (this.invertedVisibilityEntities.remove(entity.getUUID()) != null) ++this.weft$hiddenVersion; // Weft - skip unchanged viewers in the entity tracker
++        if (this.weft$hasHidden() && this.invertedVisibilityEntities.remove(entity.getUUID()) != null) this.weft$hiddenChanged(); // Weft - skip unchanged viewers in the entity tracker
      }
  
      @Override

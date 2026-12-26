@@ -1,5 +1,24 @@
 --- a/net/minecraft/world/level/border/WorldBorder.java
 +++ b/net/minecraft/world/level/border/WorldBorder.java
+@@ -43,16 +_,12 @@
+     }
+ 
+     // Paper start - Bound treasure maps to world border
+-    private final BlockPos.MutableBlockPos mutPos = new BlockPos.MutableBlockPos();
+-
+     public boolean isBlockInBounds(int chunkX, int chunkZ) {
+-        this.mutPos.set(chunkX, 64, chunkZ);
+-        return this.isWithinBounds(this.mutPos);
++        return this.isWithinBounds(new BlockPos(chunkX, 64, chunkZ)); // Weft - state - was one object for the level
+     }
+ 
+     public boolean isChunkInBounds(int chunkX, int chunkZ) {
+-        this.mutPos.set(((chunkX << 4) + 15), 64, (chunkZ << 4) + 15);
+-        return this.isWithinBounds(this.mutPos);
++        return this.isWithinBounds(new BlockPos((chunkX << 4) + 15, 64, (chunkZ << 4) + 15)); // Weft - state - was one object for the level
+     }
+     // Paper end - Bound treasure maps to world border
+ 
 @@ -155,6 +_,7 @@
          this.centerX = x;
          this.centerZ = z;

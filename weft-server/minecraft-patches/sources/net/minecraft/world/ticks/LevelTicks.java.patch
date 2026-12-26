@@ -18,7 +18,7 @@
      public LevelTicks(LongPredicate tickCheck) {
          this.tickCheck = tickCheck;
 -    }
-+        this.allContainers = new Long2ObjectOpenHashMap<>(); // Weft - areas
++        this.allContainers = new weft.world.SharedByChunk<>(); // Weft - areas - chunks come and go while areas far from them run
 +    }
 +
 +    // Weft start - areas

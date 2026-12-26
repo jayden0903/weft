@@ -1047,6 +1047,15 @@
          return this.players;
      }
  
+@@ -2363,7 +_,7 @@
+     public void blockUpdated(BlockPos pos, Block block) {
+         if (!this.isDebug()) {
+             // CraftBukkit start
+-            if (this.populating) {
++            if (this.populating && (!weft.state.Shared.isShared() || weft.state.TurnState.now().populates == this)) { // Weft - state - areas far from the new chunk go on meanwhile
+                 return;
+             }
+             // CraftBukkit end
 @@ -2473,9 +_,31 @@
      }
  
