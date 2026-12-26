@@ -54,7 +54,7 @@
 - **Faster on a single thread.** Weft cuts work that Paper repeats every tick for nothing. All numbers above are with one tick thread, unless the table says otherwise.
 - **Checked against Paper.** We ran the same scenes on both and compared the world state 910 times, with no differences. Random ticks and natural spawning draw other random numbers, so we compared their odds statistically. [Details](docs/compatibility.md)
 - **Optimizations can be switched off.** Most have a switch of their own. Turn a suspicious one off with `-Dweft.<name>=false`, or all of them with `-Dweft.all=false`.
-- **The main tick on several threads.** On by default with 4 or more processors. Weft starts with one thread, measures whether helpers make ticks shorter, and uses them only while they do. With 120 players spread out on 8 vCPUs, ticks got almost 5 times shorter. [Details](docs/options.md#several-threads)
+- **The main tick on several threads.** Always on with 4 or more processors, from the start of the server to its end. With 120 players spread out on 8 vCPUs, ticks got almost 5 times shorter. In one big crowd it can cost more than it brings, and one line in a file turns it off. [Details](docs/options.md#several-threads)
 
 ## Getting started
 

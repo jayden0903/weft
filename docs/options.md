@@ -13,7 +13,7 @@ Most optimizations have a switch of their own.
 
 ## Several threads
 
-With 4 or more processors, Weft may tick the world on several threads. It starts with the main thread alone. When ticks get long, it tries helper threads for a moment and keeps them only if ticks become shorter. The console says at the start how many threads there can be, and `/weft areas` says how many are in use.
+With 4 or more processors, Weft ticks the world on several threads. They are at work from the first tick to the last one, and their number does not change. The console says at the start how many there are, and so does `/weft areas`.
 
 **Back to one thread:** write `one-thread=true` into `config/weft.properties` and restart. The server creates this file when it starts with several threads.
 
@@ -22,10 +22,11 @@ With 4 or more processors, Weft may tick the world on several threads. It starts
 | `-Dweft.parallel=false` | One tick thread, like `one-thread=true` in `config/weft.properties` |
 | `-Dweft.areas=true` | Several threads with fewer than 4 processors as well |
 | `-Dweft.team=false` | Only places far from each other are shared between the threads, not one crowded place |
-| `-Dweft.threads=<n>` | At most this many helper threads beside the main thread. Default: 2 with 4 processors, 3 with 5 to 7, 5 with 8 or more |
+| `-Dweft.threads=<n>` | This many helper threads beside the main thread. Default: 2 with 4 processors, 3 with 5 to 7, 5 with 8 or more |
+| `-Dweft.team.threads=<n>` | At most this many threads, the main thread included, work together on one crowded place. Default: 3 with 4 processors, otherwise 4 |
 
-- **It helps most when players are spread out.** With 120 of them, ticks were 2.1 to 2.3 times shorter on 4 vCPUs and almost 5 times on 8. In PvP with many plugins it brings nothing, and Weft usually stays with one thread there. [All numbers](benchmarks.md#several-threads)
-- **When helpers start:** with 8 or more processors when ticks take over 6 ms, with 4 to 7 over 30 ms. If most players are in one place, 4 to 7 processors also wait until nobody has joined for a while, because trying helpers in a crowd costs a lot there.
+- **It helps most when players are spread out.** With 120 of them, ticks were 2.1 to 2.3 times shorter on 4 vCPUs and almost 5 times on 8. In PvP with many plugins it brings nothing and makes ticks a little longer, above all with 4 processors. For a server that is nothing but one big fight, `one-thread=true` is faster. [All numbers](benchmarks.md#several-threads)
+- **The number of threads never changes by itself.** Up to beta 4, Weft compared ticks with and without helpers and switched them on and off. The options `-Dweft.areas.gain` and those below it are gone and do nothing. In one crowded place Weft still measures which kinds of work are worth sharing.
 - **Plugin code stays on the main thread**, one listener at a time. While helpers are at work, listeners can hear the events of places far from each other in another order than on Paper. If a plugin behaves oddly, try `one-thread=true` first.
 - **If something goes wrong** on several threads, Weft says so in the console and goes on with one thread until the next restart. If a single mob or block throws an exception, Weft first looks for 100 ticks whether the same happens on one thread too, because then the threads are not the reason.
 - Nobody has measured a server with 16 or more processors yet.
@@ -78,7 +79,7 @@ java -Xms4G -Xmx4G -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=weft.jsa -
 
 On Linux, Weft asks the system to use large 2 MB pages for the heap memory that is already in use. It does not change any system settings. Turn this off with `-Dweft.hugepages=false`.
 
-Many hosts lower the clock of idle virtual servers. If yours does, add `-Dweft.awake=25` to the start command. The main thread then stays awake for 25 ms of every tick, and the clock drops less. On an EPYC with 4 vCPUs and both turned on, the average tick went from 13.3–14.4 to 11.4–12.1 ms with 20 players spread out, and from 9.1–9.2 to 7.5–7.7 ms with 100 players in a town.
+Many hosts lower the clock of idle virtual servers. If yours does, add `-Dweft.awake=25` to the start command. The main thread then stays awake for 25 ms of every tick, and the clock drops less. On an EPYC with 4 vCPUs, one tick thread and both turned on, the average tick went from 13.3–14.4 to 11.4–12.1 ms with 20 players spread out, and from 9.1–9.2 to 7.5–7.7 ms with 100 players in a town.
 
 - This costs about half a core of extra CPU while players are online. Do not use it in containers with a CPU limit or on servers whose clock does not drop.
 - It changes nothing on servers so busy that ticks take longer than 25 ms.

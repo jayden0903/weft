@@ -14,18 +14,28 @@ There are three kinds of optimizations.
 - **Spawn attempts:** Run inside Weft, alternating with Paper's spawning code. With about 4.15 million groups on each side, the difference was +0.05% (±0.18) in the overworld and 0.00% (±0.22) in the Nether. In the End it was +0.02% (±0.28), with about 3.15 million mobs on each side.
 - **Limits:** This does not prove that there is no difference. Rare events such as growing saplings could be off by a few percent without this test noticing. Places where players crowd together, daytime, and spawn rules from datapacks have not been compared yet.
 
-**While helper threads are at work or are being tried**, random numbers are drawn in another order, and things far from each other happen in another order. What a mob or a block may do does not change. The comparisons above are with one thread.
+**With several threads**, random numbers are drawn in another order, and things far from each other happen in another order. What a mob or a block may do does not change. The comparisons above are with one thread. Since the version after beta 4, several threads are always at work with 4 or more processors, so this is the normal case. With `one-thread=true` it is as in the comparisons.
 
 If even the random numbers have to match Paper, use Paper's code with `-Dweft.all=false`. With this setting, 910 comparisons in the same scenes were all identical too.
+
+## Changed after beta 4
+
+- **Citizens:** in beta 4, some kinds of mobs (bats, squid, fish) could stop spawning around player NPCs while helper threads were at work. Fixed: in a scene with 10 NPCs as many mobs spawn as on Paper. One difference is left with helpers: an NPC of type player does not count as a player for random ticks and natural spawning. Where a real player is near, that changes nothing you would notice. Chunks that only an NPC is near do not get random ticks or new mobs then. With `one-thread=true` it is as on Paper.
+- **Shared tables:** with helper threads, beta 4 could read some tables while the main thread was changing them. All of these are fixed, and none of them affects `one-thread=true`.
+  - The table of chunks with scheduled ticks could break when players far from each other loaded new chunks. The server then wrote an error and went on with one thread until the next start. Seen once, with 100 spread-out bots.
+  - If a plugin hides entities from players, the list of a player could be left with a wrong entry. Seen in a test.
+  - Two threads could each make their own Bukkit object for the same registry entry, so a comparison with `==` could fail. Seen once that two threads wrote at the same time, not what it did.
+  - Found only by reading the code: block updates far away that got lost while a plugin's `BlockPopulator` ran, End crystals destroyed far from the dragon, the table of players, the boards of players, and the check of the world border.
+- **Several threads all the time:** they used to come and go by themselves, now they stay. 1.07 million plugin events of up to 88 kinds, joins and leaves in a rush, `/reload` and restarts with 60 players online, with helpers at work from the first player on: all plugin code ran on the main thread, and nobody lost data.
 
 ## Checked for beta 4
 
 With bots, like everything here.
 
-- **World state:** with 4 processors and default options, the 12 scenes ended as on Paper, with the one known exception in the order of packets. With more processors helpers are tried in two of the scenes, and then the random numbers differ.
+- **World state:** with 4 processors and the default options of beta 4, the 12 scenes ended as on Paper, with the one known exception in the order of packets. With more processors helpers are tried in two of the scenes, and then the random numbers differ.
 - **Fights with GrimAC:** two scripted fights, the same reports and events as on Paper.
 - **Shortcuts against Paper's way:** 5.4 billion comparisons in a town, in PvP with all plugins and with players who come and go, with one thread, several, and a number that changes all the time. No difference.
-- **Plugins on several threads:** a plugin written for this hears every event and reaches into far places and other worlds, together with 18 real plugins. Every listener and task ran on the main thread, one at a time. It found one fault, now fixed: events of other places could come between the damage and the death of one attack, so a plugin that remembers the last attacker could read the wrong one. Not tried yet with several threads: Citizens, MythicMobs and ModelEngine.
+- **Plugins on several threads:** a plugin written for this hears every event and reaches into far places and other worlds, together with 18 real plugins. Every listener and task ran on the main thread, one at a time. It found one fault, now fixed: events of other places could come between the damage and the death of one attack, so a plugin that remembers the last attacker could read the wrong one. Not tried yet with several threads: MythicMobs and ModelEngine.
 - **Handlers that see packets:** plugins that change, drop, delay, add or keep packets, also added and removed in the middle of a tick, with compression and encryption. Every client got the same bytes as with Paper's code.
 - **Faults on purpose:** exceptions, blocked threads and helpers that die, 16 kinds in a running server. It always went on and stopped in order.
 - **105 minutes without a break** on two servers with 8 vCPUs, 100 fighters with all plugins and scripts on one and 60 players spread out on the other: 20.0 ticks per second to the end, ticks of about 9 to 11 and 7 to 8 ms, longest tick after the start 93 and 155 ms. The memory in use did not grow. The only errors came from the missing internet of the test servers and from Essentials, which does not know the version.

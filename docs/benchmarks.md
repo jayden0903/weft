@@ -2,6 +2,18 @@
 
 All numbers were measured with bots, at night with many mobs. Weft has not been measured yet on a server with many real players. Two values are two runs. Unless a table says otherwise, the main tick ran on one thread, which was the default up to beta 3. The large comparison with Paper, Folia and Leaf was made with the first beta. What changed since then is in the next sections.
 
+## After beta 4
+
+Helper threads are always at work now, Weft does not switch them on and off any more. Average tick on the same EPYC servers, 26 December 2026. These are test builds with a fixed number of helpers.
+
+| | 3 helpers | 5 helpers |
+|---|---|---|
+| 120 players spread out, 8 vCPUs | 18.4 / 18.5 ms | **15.9 / 15.7 ms** |
+
+- **PvP with 18 plugins and scripts, 100 fighters:** with helpers always at work ticks are longer than in beta 4, which sent them away there. On 8 vCPUs 9.2 to 10.3 ms with 3 helpers (four runs), beta 4 had 9.4 ms on average (seven runs). On 4 vCPUs 11.6 ms with 2 helpers (one run), beta 4 had 9.9 ms (eleven runs). `one-thread=true` avoids that.
+- **Not measured yet:** the setting for 8 or more processors as it is now, 5 helpers of which at most 3 join the main thread in one crowded place, in a crowd.
+- **Empty server:** nobody is woken for ticks with next to nothing in them. On a Mac, 30 seconds took 0.71 seconds of processor time, with one tick thread 0.73 (one run each).
+
 ## Beta 4
 
 EPYC 7003, 26 December 2026, on two equal servers at the same time, then swapped. The values are in the order of the pairs. Weft ran without any options. The tables were measured with builds shortly before the last one. What changed since then are repairs, and that helpers begin earlier with 4 to 7 processors. Short checks afterwards: 170 and 200 fighters were held in both of two runs (95% of the answers within 0.10 / 0.20 seconds with 200), 120 players spread out took 18.2 ms per tick on 8 vCPUs (one run), and 27.2 / 31.4 ms on 4 vCPUs with the final build.
@@ -155,7 +167,7 @@ Before beta 4 the number of threads was fixed by hand and did not change by itse
 - **Ticks over new land:** Folia's are shorter (p95 4 ms, Weft 13 ms). With only 8 cores Paper's are as well (6 ms), but it makes less than half as many chunks.
 - **Many players joining at once:** Since beta 2, land appears later, because world generation steps back for the main thread. With 100 players joining within 20 seconds, 90% of it was there after 44 / 44 seconds instead of 38 / 42 in the first beta.
 - **100 spread-out players leaving at once:** The last ones stay in the world for up to about 2 seconds longer. With the first beta, the 4 and 5 GB heaps were nearly full for a moment, so give such a server more memory.
-- **PvP with many plugins on 8 or more processors:** 2 to 5% slower than with `one-thread=true`, because Weft now and then tries whether helper threads are worth it.
+- **PvP with many plugins:** slower than with one tick thread, because helpers bring nothing there and are always at work. [Numbers](#after-beta-4)
 
 **Memory is no longer on this list.** Beta 2 holds less than Paper: with 100 players in a town 357 MB instead of 534 MB (Mac, one run each). An empty server on the EPYC took 0.62 / 0.63 GB, Paper 0.97 / 1.87 GB, both with `-Xms128M -Xmx4G`. With `-Xms` equal to `-Xmx`, nothing is given back.
 

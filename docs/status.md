@@ -19,12 +19,12 @@ Beta 4 is out. Finished features are first collected and reviewed together on `n
 | Fix for Skript 2.14.3 sometimes failing to load its aliases | on |
 | Less memory in use, and memory given back when nobody is online | on |
 | Fewer long ticks when chunks load and when many players join or leave | on |
-| The world split into areas that tick on several threads (plugin code stays on the server thread) | on with 4 or more processors, while it makes ticks shorter |
+| The world split into areas that tick on several threads (plugin code stays on the server thread) | always on with 4 or more processors |
 | One crowded place shared by several threads | the same |
 | Faster startup, and keeping the clock up on virtual servers | off, see the [options](options.md) |
 
 - New chunks are the same as on stock Paper if they are generated in the same order. In a single run on a Mac, overworld generation went from 30 to 311 chunks per second on 1 thread and from 116 to 897 on 4 threads.
-- Several threads help most when players are spread out, a little less in crowds, and not in PvP with many plugins. There Weft usually stays with one thread by itself. [Numbers](benchmarks.md#several-threads)
+- Several threads help most when players are spread out, a little less in crowds, and not in PvP with many plugins. There ticks get a little longer with them, and `one-thread=true` is faster. [Numbers](benchmarks.md#several-threads)
 
 ## Reviews
 
