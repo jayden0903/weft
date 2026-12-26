@@ -137,8 +137,11 @@
      public boolean runDistanceManagerUpdates() { // Paper - public
          return ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().chunkHolderManager.processTicketUpdates(); // Paper - rewrite chunk system
      }
-@@ -483,24 +_,245 @@
+@@ -481,26 +_,249 @@
+ 
+     @Override
      public void tick(BooleanSupplier hasTimeLeft, boolean tickChunks) {
++        if (weft.kinds.LandAhead.SWITCH.enabled()) weft.kinds.LandAhead.close(); // Weft - chunk loaders ahead of the tick
          ProfilerFiller profilerFiller = Profiler.get();
          profilerFiller.push("purge");
 +        long weftSystem = weft.Timings.start(); // Weft - timings
@@ -171,6 +174,7 @@
 +     * @param weftBeside whether {@link weft.area.ChunkWork} changes the status of chunks while the areas run */
 +    public void weft$beforeAreas(final boolean weftBeside) {
 +        final long start = weft.Timings.start();
++        if (weft.kinds.LandAhead.SWITCH.enabled()) weft.kinds.LandAhead.close(); // chunk loaders ahead of the tick
 +        if (this.level.tickRateManager().runsNormally() || this.level.spigotConfig.unloadFrozenChunks) { // Spigot
 +            if (weftBeside) this.chunkMap.level.moonrise$getChunkTaskScheduler().chunkHolderManager.weft$tickBeside(); else
 +            this.distanceManager.purgeStaleTickets();

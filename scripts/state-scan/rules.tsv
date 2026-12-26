@@ -41,6 +41,12 @@ safe	weft/worldgen/Decoration	structures	volatile, two who ask at the same time 
 main	weft/worldgen/ChunkOrder	seen	only the server thread, at the front of a tick
 replaced	weft/worldgen/ChunkOrder	centres	volatile: the server thread puts a new array there at the front, generation threads read it
 main	weft/world/LandPace	tick|LAST|ticks|started|took|share	only the server thread changes them, at both ends of a tick; the two that others read are volatile
+safe	weft/kinds/Claim	weft$state	volatile and compared: one thread at a time has it, and what that one has written is seen by the next one
+safe	weft/kinds/LandAhead	round|inside|sleeps|helper|stopped	volatile: first announced and then looked again, see close and through
+main	weft/kinds/LandAhead	next|ticks|lastCpu|rounds|closedEarly	the server thread, between two ticks and before the first level ticks
+safe	weft/kinds/LandAhead	helperTook|helperCpu	volatile, for the log. A number of one tick can get lost when the log starts again at 0
+safe	weft/kinds/LandAhead$Loader	weft$failed	whoever has claimed the loader, see weft.kinds.Claim
+safe	weft/kinds/Stops	waitsForLoaded|loaded|waitsForFull|full|limits	part of the chunk loader of a player: whoever has claimed it, see weft.kinds.Claim
 turn	weft/world/LandPace$Turn	saved|seen	part of the chunk loader of a player, asked by whoever goes through his queues, and that is one thread at a time
 main	weft/worldgen/GiveWay	ticking|more|shortage|startWall|startOwn|startReady|ready|asked|waitedFor	only the server thread changes them, at both ends of a tick and around a wait for a chunk; the two that others read are volatile
 safe	weft/world/StructureStarts	known|asked	for several threads; what is kept never changes
@@ -387,8 +393,10 @@ area	weft/area/Area	*	its own lists and numbers: whoever runs it, or the server 
 safe	weft/area/AreaMap	cells	a map for one writer, the server thread, and many readers: land comes and goes while areas far from it run
 main	weft/area/AreaMap	lastId|lastNumber|all|areas|nowhere|divided|runsNormally|rows|isAwake|contacts|emptied|poorer|landCame|seed|listChanged|playersChanged|playersSeen|lookedFrom|reach|lastFront|newCells|ended	at the front, or when the chunk system or a lane turn of the server thread changes land or players
 locked	weft/area/AreaMap	strays	under its own monitor while areas run
-main	weft/area/AreaRun	trial	at the front and after the barrier
+main	weft/area/AreaRun	trial|heard|wokenBefore	at the front and after the barrier
 main	weft/area/TeamGain	*	at the front and after the barrier
+main	weft/team/Route	*	at the front, before the others begin, and after the barrier
+main	weft/team/Route$Ears	*	once per tick at the front
 main	weft/area/AreaRun	shared	at the front of the areas
 area	weft/area/Loud	*	whoever runs the area; the server thread reads it at the front
 main	weft/area/AreaMap$Reach	*	for one player at a time, at the front or when an entity is placed by the server thread
@@ -426,7 +434,7 @@ safe	weft/area/PacketRound$Round	*	a LongAdder and a volatile field, read after 
 safe	weft/area/PacketRound$Queued	*	by the server thread, or while areas run by whoever has the area of the player; the barrier is between them
 main	weft/area/Trace	*	measuring, on the server thread
 safe	weft/area/Crew	held|current|besides|started|threads	volatile, written by the main thread only; besides is replaced and never written into
-main	weft/area/Crew	owner|lastId|kept	before any work is published
+main	weft/area/Crew	owner|lastId|kept|given|away	before any work is published
 tool	weft/area/Fault	*	faults on purpose, for a test
 safe	weft/area/OneThread	reason|struck	volatile, written under a lock or by the server thread before a tick
 locked	weft/area/OneThread	SEEN	guarded by itself
@@ -587,7 +595,7 @@ turn	weft/compat/grim/readcode/*	*	of one wrapper, which the thread that reads t
 turn	weft/net/Pass	past|called|promise|awaited	of one connection, on its event loop
 safe	weft/net/Lent	*	a buffer for each thread
 safe	weft/net/ItemBytes	ENTRIES|SAME|turn	records that say of which text they were made. Whoever fills a place writes a whole one; an update of turn that is lost only takes another place
-tool	weft/net/NetCost	ids	for the comparison inside one server
+tool	weft/net/NetCost	ids|helpers	for the comparison inside one server
 safe	weft/skript/AliasLoad	running	volatile, written by the server thread when Skript is enabled, when aliases are reloaded and after it has waited. A value that is lost only means that nobody waits
 start	weft/skript/Names	keepEmptyEnd	before the first class of Skript is defined
 safe	weft/skript/Changes	waiting	volatile, written together with the queue of changes under the lock of weft$lastChange

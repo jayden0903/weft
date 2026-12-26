@@ -102,7 +102,7 @@ public final class ChunkSends extends Work {
             crowd = null;
         }
         if (!SWITCH.on() || !weft.team.Team.isUsed() || Crew.parallelism() == 1 || Crew.isBusy() || !Crew.isOwner() || !Tape.SWITCH.on() || !ChunkShare.SWITCH.on()
-            || area.ownsLists() && !area.crowded || area.level.chunkPacketBlockController != ChunkPacketBlockController.NO_OPERATION_INSTANCE || hasListeners(PlayerChunkLoadEvent.getHandlerList())) {
+            || area.ownsLists() && !(area.crowded && area.route.sharesFront()) || area.level.chunkPacketBlockController != ChunkPacketBlockController.NO_OPERATION_INSTANCE || hasListeners(PlayerChunkLoadEvent.getHandlerList())) {
             return;
         }
         final boolean likely = before >= LEAST && players > 1; // there were some in the last tick, so most likely there are some again

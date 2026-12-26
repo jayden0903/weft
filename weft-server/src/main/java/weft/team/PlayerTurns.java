@@ -140,7 +140,7 @@ public final class PlayerTurns {
     }
 
     private static boolean canGoBesideBlocks(final Area area, final boolean looksAgain) {
-        return BESIDE_BLOCKS.on() && area.ownsLists() && Team.canHaveWorkBefore() && SWITCH.on() && area.connections.size() >= LEAST && !area.comparesEach() && threadsFor(area.connections.size()) > 1
+        return BESIDE_BLOCKS.on() && area.ownsLists() && Team.canHaveWorkBefore() && SWITCH.on() && area.connections.size() >= LEAST && area.route.shares(Route.PLAYERS) && !area.comparesEach() && threadsFor(area.connections.size()) > 1
             && !area.tickers().isEmpty() && area.blocksNear(looksAgain).areAllNear(area.level.getGameTime());
     }
 
@@ -151,7 +151,7 @@ public final class PlayerTurns {
      * @return whether they have had their turns. {@link #over} wants to know it afterwards. If not, nobody has done the other thing either
      */
     public static boolean run(final Here here, final Area area, @Nullable final Runnable blocks) {
-        if (!Team.isWorthwhile() || !SWITCH.on() || area.connections.size() < LEAST && !Team.ALONE || area.comparesEach() && !area.playersWorth.wantsTeam()) {
+        if (!Team.isWorthwhile() || !SWITCH.on() || area.connections.size() < LEAST && !Team.ALONE || !area.route.shares(Route.PLAYERS) || area.comparesEach() && !area.playersWorth.wantsTeam()) {
             return false;
         }
         final long x15p = weft.Timings.start();

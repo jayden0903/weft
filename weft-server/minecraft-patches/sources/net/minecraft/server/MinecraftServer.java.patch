@@ -61,11 +61,12 @@
          // CraftBukkit start - prevent double stopping on multiple threads
          synchronized(this.stopLock) {
              if (this.hasStopped) return;
-@@ -1000,6 +_,9 @@
+@@ -1000,6 +_,10 @@
          }
  
          LOGGER.info("Stopping server");
 +        weft.net.ChunkSends.stop(); // Weft - several threads - before listeners hear of it and players leave
++        weft.kinds.LandAhead.stop(); // Weft - chunk loaders ahead of the tick
 +        weft.area.Crew.stop(); // Weft - engine
 +        if (this.isSameThread()) weft.net.LeaveQueue.finish(this.getConnection().getConnections()); // Weft - many leaves at once
          Commands.COMMAND_SENDING_POOL.shutdownNow(); // Paper - Perf: Async command map building; Shutdown and don't bother finishing
@@ -102,7 +103,7 @@
              org.spigotmc.WatchdogThread.tick();
              // Paper end
              org.spigotmc.WatchdogThread.hasStarted = true; // Paper
-@@ -1379,8 +_,18 @@
+@@ -1379,8 +_,19 @@
          super.managedBlock(() -> throwIfFatalException() && isDone.getAsBoolean());
      }
  
@@ -119,10 +120,11 @@
 +        weft.world.Pause.use(this); // Weft - work between ticks
 +        weft.net.JoinWarmup.step(this); // Weft - join warm-up
 +        weft.net.MainWaker.tickEnded(this, lastTick); // Weft - stay awake, warm up
++        if (weft.kinds.LandAhead.SWITCH.enabled()) weft.kinds.LandAhead.open(this); // Weft - chunk loaders ahead of the tick
          this.waitingForNextTick = true;
  
          try {
-@@ -1390,17 +_,94 @@
+@@ -1390,17 +_,103 @@
          }
      }
  
@@ -189,6 +191,15 @@
 +            if (this.weft$chunkProgress()) l1 = Math.min(l1, 5_000_000L);
 +        }
 +        // Weft end - woken for finished chunks between two ticks
++        // Weft start - chunk loaders ahead of the tick
++        if (weft.kinds.LandAhead.SWITCH.enabled() && this.waitingForNextTick && !this.runningTask()) {
++            if (weft.kinds.LandAhead.step()) {
++                this.weft$asleep = false;
++                return;
++            }
++            l1 = weft.kinds.LandAhead.sleep(l1);
++        }
++        // Weft end - chunk loaders ahead of the tick
 +        if (!weft.net.News.isEmpty()) l1 = Math.min(l1, Math.max(weft.net.News.timeLeft(), 1L));
 +        if (weft.net.MainWaker.SWITCH.enabled()) weft.net.MainWaker.park(this, l1, this.waitingForNextTick); else
 +        // Weft end - flush rule between ticks, wake the main thread once

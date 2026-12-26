@@ -83,7 +83,7 @@ public final class LoopAhead implements Runnable {
 
     /** When all connections are known and before the scheduled ticks. Nothing if the area is not crowded, or if there is no thread for it. */
     public static void begin(final Area area) {
-        if (area.crowded && isOn(area.table()) && Crew.threads().length >= LEAST && Crew.teamSize() > 1 && area.level.getChunkSource().weft$areasTick()) {
+        if (area.crowded && area.route.sharesFront() && isOn(area.table()) && Crew.threads().length >= LEAST && Crew.teamSize() > 1 && area.level.getChunkSource().weft$areasTick()) {
             area.table().ahead().offer();
         }
     }

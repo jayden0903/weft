@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import weft.Counts;
 import weft.Switch;
 import weft.Timings;
+import weft.kinds.LandAhead;
 import weft.lane.HandOver;
 import weft.lane.Lane;
 import weft.lane.LaneStats;
@@ -28,6 +29,7 @@ import weft.net.Tape;
 import weft.state.Shared;
 import weft.state.TurnState;
 import weft.team.PlayerTurns;
+import weft.team.Route;
 import weft.team.Team;
 import weft.turn.Turns;
 
@@ -114,12 +116,15 @@ public final class AreaRun {
 
     /** One tick of all levels, instead of Paper's loop over them. Main thread. */
     public static void tick(final MinecraftServer server, final BooleanSupplier hasTimeLeft) {
-        final boolean parallel = Crew.parallelism() > 1 || AS_MANY.on() || Team.ALWAYS;
+        final boolean several = Crew.given() > 1 || AS_MANY.on() || Team.ALWAYS;
         final List<ServerLevel> levels = new ArrayList<>();
         final List<ServerLevel> whole = new ArrayList<>(0);
         ticked = 0;
         tickedAt = MinecraftServer.currentTick;
-        if (parallel && shared) {
+        if (weft.Weft.VERIFY && Crew.areAway()) { // from the front of the last tick until here, with everything between the ticks
+            weft.Verify.check("kinds.route.quiet", Crew.woken() == wokenBefore && Crew.parallelism() == 1 && !Crew.isHolding(), () -> "somebody was woken although there was nothing to share");
+        }
+        if (several && shared) {
             Crew.hold();
         }
         try {
@@ -133,18 +138,43 @@ public final class AreaRun {
                 Timings.end(Timings.Phase.X_LEVEL, x15front);
                 (level.weft$areas.isDivided() ? levels : whole).add(level);
             }
+            if (LandAhead.SWITCH.enabled()) {
+                LandAhead.close(); // the fronts have done that, but for one that failed before it came to it
+            }
             long start = Timings.start();
             final Area[] areas = sorted(levels);
             trial = null;
             FullMachine.next();
-            final List<Area> crowded = parallel && !FullMachine.isFull() ? takeCrowded(areas, levels) : List.of();
-            final List<Area> others = new ArrayList<>(Arrays.asList(areas).subList(crowded.size(), areas.length));
-            final Area[] loud = Slate.isAnyLoud(levels) ? Allot.takeLoud(others, Crew.parallelism()).toArray(new Area[0]) : NONE; // else the areas themselves are not looked at
+            final boolean routed = Crew.given() > 1 && Route.isOn();
+            final List<Area> crowded = routed ? takeRouted(areas, levels) : several && !FullMachine.isFull() ? takeCrowded(areas, levels) : List.of();
+            final List<Area> others = new ArrayList<>(Arrays.asList(areas));
+            others.removeAll(crowded);
+            final Area heard = routed ? AreaRun.heard : null;
+            AreaRun.heard = null;
+            if (heard != null) {
+                others.remove(heard);
+            }
+            // nothing is left to share: the tick is that of a server with one thread
+            final boolean quiet = routed && whole.isEmpty() && crowded.isEmpty() && (heard == null ? areas.length < 2 : Route.isLittle(others));
+            if (quiet && heard != null) {
+                others.addFirst(heard);
+            }
+            if (quiet != Crew.areAway()) {
+                weft.world.TicketTurn.over(); // one of them can still be at those that run out
+                Crew.sendAway(quiet);
+            }
+            final boolean parallel = several && !quiet;
+            wokenBefore = quiet && weft.Weft.VERIFY ? Crew.woken() : 0L;
+            final List<Area> ofServerThread = Slate.isAnyLoud(levels) ? new ArrayList<>(Allot.takeLoud(others, Crew.parallelism())) : new ArrayList<>(0); // else the areas themselves are not looked at
+            if (heard != null && !quiet) {
+                ofServerThread.addFirst(heard); // the others sleep when they are done with theirs
+            }
+            final Area[] loud = ofServerThread.isEmpty() ? NONE : ofServerThread.toArray(new Area[0]);
             final AreaWork work = new AreaWork(others.toArray(new Area[0]), loud, parallel && UNLOADS.on() ? levels : List.of(), new ChunkWork(ChunkWork.of(levels)), loud.length == 0 && isLess(others, crowded.isEmpty() ? LITTLE_NANOS : CHEAP_NANOS));
-            final boolean shares = !SLEEP.on() || others.size() + Math.min(1, loud.length) > 1 && (loud.length != 0 || !isLess(others, LITTLE_NANOS));
+            final boolean shares = !quiet && heard == null && (!SLEEP.on() || others.size() + Math.min(1, loud.length) > 1 && (loud.length != 0 || !isLess(others, LITTLE_NANOS)));
             if (shares != shared) {
                 shared = shares;
-                if (parallel && shares) {
+                if (several && shares) {
                     Crew.hold();
                 } else {
                     Crew.release();
@@ -154,8 +184,10 @@ public final class AreaRun {
             start = Timings.start();
             weft.world.TicketTurn.over();
             Areas.begin(parallel, true);
-            if (parallel) {
+            if (several) {
                 PluginTurns.tick(server.getTickCount());
+            }
+            if (parallel) {
                 final long x15xsharedbegin = weft.Timings.start(); Shared.begin(levels); weft.Timings.end(weft.Timings.Phase.X_SHARED_BEGIN, x15xsharedbegin);
                 final long x15h = Timings.start(); Tape.handOver(); Timings.end(Timings.Phase.X_HAND_OVER, x15h);
             }
@@ -196,6 +228,7 @@ public final class AreaRun {
                 Shared.end();
                 Timings.end(Timings.Phase.AREA_SHARE, start);
             }
+            Route.count(quiet, heard != null, !crowded.isEmpty());
             if (Trace.ON) {
                 Trace.endAreas(server.getTickCount(), work.areas, expected);
             }
@@ -298,7 +331,7 @@ public final class AreaRun {
 
     /**
      * An area so dear that all others would be done long before it: a {@link Team} runs its turns when the others are done, if that is faster than one thread beside them. How much faster
-     * it is, {@link TeamGain} finds out.
+     * it is, {@link TeamGain} finds out. Only without {@link Route}, see {@link #takeRouted}.
      *
      * @param areas the dearest first
      * @return the first ones of them
@@ -324,6 +357,7 @@ public final class AreaRun {
             }
             if (Team.ALWAYS) {
                 first.crowded = true;
+                first.route.shareAll();
                 crowded.add(first);
                 continue;
             }
@@ -345,10 +379,82 @@ public final class AreaRun {
                 }
             }
             first.crowded = true;
+            first.route.shareAll();
             first.onItsOwn = onItsOwn;
             crowded.add(first);
         }
         return crowded;
+    }
+
+    /** The one in which nothing is left to share, from {@link #takeRouted} to the areas. Main thread. */
+    @Nullable
+    private static Area heard;
+    /** {@link Crew#woken} when they were sent away. */
+    private static long wokenBefore;
+    /** So many of the dearest areas are looked at. */
+    private static final int MOST_ROUTED = 8;
+
+    /**
+     * The same by {@link Route}: what several threads share in an area follows from what is in it and who listens. If nothing is shared in one large area because of that it is {@link #heard}: the server thread runs it, and
+     * the others at most what is somewhere else. Where there are several of these, {@link Allot} says who runs them, as they can run beside each other.
+     */
+    private static List<Area> takeRouted(final Area[] areas, final List<ServerLevel> levels) {
+        heard = null;
+        Route.look();
+        final int looked = Math.min(areas.length, MOST_ROUTED);
+        int shares = 0; // a bit each
+        int silent = 0;
+        for (int i = 0; i < looked; ++i) {
+            if (Route.isLarge(areas[i])) {
+                shares |= areas[i].route.decide(areas[i]) ? 1 << i : 0;
+                silent |= areas[i].route.isHeard() ? 1 << i : 0;
+            }
+        }
+        double server = 0.0;
+        double rest = 0.0;
+        for (final ServerLevel level : levels) {
+            rest += level.weft$areas.slate.allCosts();
+        }
+        if (Integer.bitCount(silent) == 1) {
+            heard = areas[Integer.numberOfTrailingZeros(silent)];
+            server = heard.cost;
+            rest -= server;
+        }
+        if (shares == 0 || FullMachine.isFull()) {
+            return List.of();
+        }
+        final List<Area> crowded = new ArrayList<>(1);
+        for (int i = 0; i < looked; ++i) {
+            final Area area = areas[i];
+            if (area == heard) {
+                continue;
+            }
+            final double all = rest;
+            rest -= area.cost;
+            final Area second = i + 1 < areas.length ? areas[i + 1] : null;
+            final double next = second == null || second == heard ? 0.0 : second.level.weft$areas.slate.costs[second.index];
+            if ((shares & 1 << i) == 0 || areas.length > 1 && !isCrowd(area.cost, area.route.gain(), all, next, server, Crew.given(), area.crowdedAt == MinecraftServer.currentTick - 1)) {
+                break;
+            }
+            area.crowded = true;
+            area.crowdedAt = MinecraftServer.currentTick;
+            crowded.add(area);
+        }
+        return crowded;
+    }
+
+    /**
+     * Whether several threads are done sooner if they come to this area together after all others, than if one of them runs it beside the others. Then it lasts as long as both its halves do: another thread can have the
+     * second one, but only when the first one is over.
+     *
+     * @param cost   of both halves
+     * @param all    of all areas from this one on
+     * @param next   of the dearest one behind it
+     * @param server what the server thread has to run itself
+     * @param before whether they did so in the last tick: its cost is only guessed from what they needed, and it should not change from tick to tick
+     */
+    static boolean isCrowd(final double cost, final double gain, final double all, final double next, final double server, final int threads, final boolean before) {
+        return cost / gain + Math.max(server, Math.max(next, (all - cost) / threads)) <= (before ? 1.05 : 0.95) * Math.max(server, Math.max(cost, all / threads));
     }
 
     private static void runCrowded(final Area area) {
@@ -370,6 +476,13 @@ public final class AreaRun {
             Timings.endCrowded(start, Team.workNanos - work - (Team.clockNanos - clock));
         }
         if (area.onItsOwn) {
+            return;
+        }
+        if (Route.isOn()) {
+            area.cost = (long)(area.cost * area.route.gain()); // as one thread would need for it
+            area.took = (long)(area.cost * firstHalf);
+            area.tookSecond = area.cost - area.took;
+            area.level.weft$areas.slate.write(area);
             return;
         }
         final TeamGain gain = area.gain(Crew.parallelism());
@@ -676,10 +789,12 @@ public final class AreaRun {
             }
             Timings.end(Timings.Phase.X_TIME, x15t);
             final long x15k = Timings.start();
-            if (area.crowded && ALONG.on() && weft.net.ChunkSends.areBeside() && !area.isLoud()) {
+            final boolean front = area.crowded && area.route.sharesFront(); // else they come only for the second halves
+            final boolean keeps = front && weft.net.ChunkSends.areBeside() && (Route.isOn() || !area.isLoud()); // where it is loud the server thread is with the plugins for most of the time
+            if (keeps && ALONG.on()) {
                 Crew.keep(Crew.teamSize() - 1); // so that they are awake when the loader begins
             }
-            if (area.crowded && ALONG.on()) {
+            if (front && ALONG.on()) {
                 weft.world.LoaderPass.along(() -> takeConnections(area), true); // nobody asks for them before the entities are done
                 weft.world.LoaderPass.along(() -> weft.net.TrackerPass.ahead(area), false);
             } else {
@@ -694,8 +809,8 @@ public final class AreaRun {
             Counts.mark(Timings.Phase.SCHEDULED_TICKS);
             Trace.mark(area, 2);
             final long x15w = Timings.start();
-            if (area.crowded && weft.net.ChunkSends.areBeside()) {
-                if (!area.isLoud()) { // else the server thread is with the plugins for most of the time
+            if (front && weft.net.ChunkSends.areBeside()) {
+                if (keeps) {
                     Crew.keep(Crew.teamSize() - 1); // from here on there is always something for them
                 }
                 if (map.isAwake) {
@@ -725,6 +840,9 @@ public final class AreaRun {
                 area.level.getChunkSource().chunkMap.weft$track(here, area);
             }
             Timings.end(Timings.Phase.TRACKER, tracker);
+            if (front && !area.route.shares(Route.TURNS)) {
+                Crew.keep(0); // the server thread runs the turns, and nobody has anything to do meanwhile
+            }
             if (Fault.ON) Fault.inArea(area.crowded ? "tracked" : "later");
             final long x15s = Timings.start();
             if (area.crowded && map.isAwake) {

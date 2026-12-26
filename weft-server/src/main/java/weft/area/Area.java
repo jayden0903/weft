@@ -102,6 +102,10 @@ public final class Area {
 
     /** So dear in this tick that a team runs it, when the others are done: see {@link AreaRun}. */
     public boolean crowded;
+    /** Which kinds of work the team gets then. */
+    public final weft.team.Route route = new weft.team.Route();
+    /** The last tick in which it was. */
+    int crowdedAt = -2;
     /** Until this pass of the {@link Team} one thread runs the turns of the entities here, and the second halves of the players. */
     public int teamRestsUntil;
     public int playersRestUntil;
@@ -406,15 +410,16 @@ public final class Area {
         return this.loud.calls * weft.lane.HandOver.LEAST > 0.1 * this.loud.own;
     }
 
-    /** Whether each kind of work, the tracker, the entities and the players, is compared on its own with a team and without. */
+    /** Whether each kind of work, the tracker, the entities and the players, is compared on its own with a team and without. Not where a {@link weft.team.Route} says it. */
     public boolean comparesEach() {
-        return this.onItsOwn || this.isLoud();
+        return !weft.team.Route.isOn() && (this.onItsOwn || this.isLoud());
     }
 
     /** All that this one had belongs to the other one now. Main thread, at the front. */
     void join(final Area successor) {
         this.successor = successor.current();
         this.successor.loud.join(this.loud);
+        this.successor.route.joined();
     }
 
     /**

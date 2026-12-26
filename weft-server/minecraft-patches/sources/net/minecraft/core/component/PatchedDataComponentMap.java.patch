@@ -7,7 +7,7 @@
 +    // Weft start - baggage
 +    /** Whom to tell when something changes, see ItemStack. */
 +    @Nullable
-+    public weft.player.Baggage weft$claimedBy;
++    public weft.player.Baggage.Place weft$claimedBy;
 +
 +    public Reference2ObjectMap<DataComponentType<?>, Optional<?>> weft$patch() {
 +        return this.patch;

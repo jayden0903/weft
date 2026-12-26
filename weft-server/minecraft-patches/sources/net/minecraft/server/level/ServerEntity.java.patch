@@ -211,7 +211,7 @@
      private void handleMinecartPosRot(NewMinecartBehavior behavior, byte yRot, byte xRot, boolean dirty) {
          this.sendDirtyEntityData();
          if (behavior.lerpSteps.isEmpty()) {
-@@ -307,10 +_,50 @@
+@@ -307,10 +_,55 @@
          player.connection.send(new ClientboundRemoveEntitiesPacket(this.entity.getId()));
      }
  
@@ -253,6 +253,11 @@
 +    // Weft end - tape
 +
      public void addPairing(ServerPlayer player) {
++        // Weft start - chunk loaders ahead of the tick
++        if (weft.Weft.VERIFY && weft.kinds.LandAhead.SWITCH.enabled() && player.moonrise$getChunkLoader() != null) {
++            weft.Verify.check("kinds.land.order", !player.moonrise$getChunkLoader().weft$isUntold(this.entity.chunkPosition().longKey), () -> this.entity + " comes before its chunk to " + player.getScoreboardName());
++        }
++        // Weft end - chunk loaders ahead of the tick
          List<Packet<? super ClientGamePacketListener>> list = new ArrayList<>();
          this.sendPairingData(player, list::add);
 -        player.connection.send(new ClientboundBundlePacket(list));

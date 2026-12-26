@@ -1,0 +1,26 @@
+--- a/src/main/java/ca/spottedleaf/moonrise/common/misc/AllocatingRateLimiter.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/misc/AllocatingRateLimiter.java
+@@ -24,6 +_,23 @@
+         this.lastTakeUpdate = time;
+     }
+ 
++    // Weft start - chunk loaders ahead of the tick
++    /** From now on this one is as the other one is now. */
++    public void weft$copy(final AllocatingRateLimiter other) {
++        this.allocation = other.allocation;
++        this.lastAllocationUpdate = other.lastAllocationUpdate;
++        this.takeCarry = other.takeCarry;
++        this.lastTakeUpdate = other.lastTakeUpdate;
++    }
++
++    /** What {@link #previewAllocation} would say after {@link #tickAllocation}. Changes nothing. */
++    public long weft$preview(final long time, final double rate, final double maxAllocation, final long maxTake) {
++        final double allocation = Math.min(maxAllocation - this.takeCarry, this.allocation + rate * (Math.min(this.maxGranularity, time - this.lastAllocationUpdate)*1.0E-9D));
++        final double take = Math.min(Math.min((double)maxTake - this.takeCarry, allocation), rate * (Math.min(this.maxGranularity, time - this.lastTakeUpdate)*1.0E-9));
++        return (long)Math.floor(this.takeCarry + take);
++    }
++    // Weft end - chunk loaders ahead of the tick
++
+     // rate in units/s, and time in ns
+     public void tickAllocation(final long time, final double rate, final double maxAllocation) {
+         final long diff = Math.min(this.maxGranularity, time - this.lastAllocationUpdate);

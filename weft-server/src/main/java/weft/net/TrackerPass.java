@@ -24,6 +24,7 @@ import weft.area.Watcher;
 import weft.area.Work;
 import weft.state.Shared;
 import weft.state.TurnState;
+import weft.team.Route;
 import weft.team.Team;
 
 /**
@@ -43,7 +44,7 @@ public final class TrackerPass extends Work implements Watcher {
 
     private static final Switch SWITCH = Switch.of("team.tracker", true);
     /** With fewer entities the threads are not worth waking. */
-    private static final int LEAST = Integer.getInteger("weft.team.leastTracked", 192);
+    public static final int LEAST = Integer.getInteger("weft.team.leastTracked", 192);
     private static final int STRIP = 16;
     private static final Switch BESIDE = Switch.of("team.trackerBeside", true);
 
@@ -126,7 +127,7 @@ public final class TrackerPass extends Work implements Watcher {
 
     /** Whether several threads can run the tracker of this area in this tick, or of the whole level. Main thread, which runs the area. */
     private static boolean isPossible(final Area area, final int size) {
-        if (size < LEAST || area.ownsLists() && !area.crowded || Here.now().area != area || !isWorthwhile()) {
+        if (size < LEAST || area.ownsLists() && !(area.crowded && area.route.shares(Route.TRACKER)) || Here.now().area != area || !isWorthwhile()) {
             return false;
         }
         for (final ServerPlayer player : area.ownsLists() ? area.players() : area.level.players()) { // code of a plugin that takes the packets

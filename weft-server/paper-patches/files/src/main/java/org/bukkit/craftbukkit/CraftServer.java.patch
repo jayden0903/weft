@@ -142,7 +142,7 @@
      @Override
      public boolean isPrimaryThread() {
 -        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThread(); // Paper - rewrite chunk system
-+        return Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread thread && !thread.weft$here.ofAreaThread; // Paper - rewrite chunk system // Weft - lane - the one thread that plugins run on, not every thread that ticks
++        return Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread thread && !thread.weft$here.ofAreaThread && !thread.weft$here.ofKindThread; // Paper - rewrite chunk system // Weft - lane - the one thread that plugins run on, not every thread that ticks
      }
  
      // Paper start - Adventure

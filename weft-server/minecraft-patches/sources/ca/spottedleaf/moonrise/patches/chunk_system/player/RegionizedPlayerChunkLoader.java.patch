@@ -8,7 +8,7 @@
  
      public static final int MIN_VIEW_DISTANCE = 2;
      public static final int MAX_VIEW_DISTANCE = 32;
-@@ -176,6 +_,40 @@
+@@ -176,6 +_,43 @@
          return data.lastSendDistance;
      }
  
@@ -39,7 +39,10 @@
 +        for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
 +            final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
 +            if (loader != null && !loader.removed && loader.world == this.world) {
++                if (weft.kinds.LandAhead.SWITCH.enabled() && !loader.weft$tryHold()) continue; // Weft - chunk loaders ahead of the tick - done already
++                if (loader.weft$failed == null) // Weft - chunk loaders ahead of the tick - else it is up to the tick
 +                loader.updateQueues(now);
++                if (weft.kinds.LandAhead.SWITCH.enabled()) loader.weft$letGo(); // Weft - chunk loaders ahead of the tick
 +            }
 +        }
 +        return true;
@@ -67,7 +70,7 @@
                      return true;
                  }
              }
-@@ -304,6 +_,15 @@
+@@ -304,18 +_,75 @@
      public void tick() {
          TickThread.ensureTickThread("Cannot tick player chunk loader async");
          long currTime = System.nanoTime();
@@ -83,7 +86,10 @@
          for (final ServerPlayer player : new java.util.ArrayList<>(this.world.players())) {
              final PlayerChunkLoaderData loader = ((ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
              if (loader == null || loader.removed || loader.world != this.world) {
-@@ -313,9 +_,55 @@
+                 // not our problem anymore
+                 continue;
+             }
++            if (weft.kinds.LandAhead.SWITCH.enabled() && loader.weft$tickServed(currTime)) continue; // Weft - chunk loaders ahead of the tick
              loader.update(); // can't invoke plugin logic
              loader.updateQueues(currTime);
          }
@@ -128,6 +134,7 @@
 +            }
 +            // Weft end - players of whom nothing has changed
 +            if (loader != null && !loader.removed && loader.world == this.world && weft.area.Here.runs(players.get(i))) { // else a listener of the one before has taken him to another area
++                if (weft.kinds.LandAhead.SWITCH.enabled() && loader.weft$tickServed(time)) continue; // Weft - chunk loaders ahead of the tick
 +                here.turn.entity = players.get(i); // if a listener takes him away now, his new area rests until this is over
 +                loader.update();
 +                if (!loader.removed && weft.area.Here.runs(players.get(i))) loader.updateQueues(time);
@@ -138,7 +145,7 @@
 +    }
 +    // Weft end - areas
 +
-+    public static final class PlayerChunkLoaderData implements weft.world.LoaderPass.One { // Weft - chunk loaders by several threads
++    public static final class PlayerChunkLoaderData extends weft.kinds.LandAhead.Loader implements weft.world.LoaderPass.One, weft.kinds.Stops.Look { // Weft - chunk loaders by several threads, chunk loaders ahead of the tick
  
          private static final AtomicLong ID_GENERATOR = new AtomicLong();
          private final long id = ID_GENERATOR.incrementAndGet();
@@ -247,7 +254,7 @@
          }
  
          private void flushDelayedTicketOps() {
-+            if (this.weft$loads != null) this.weft$writeLoads(); // Weft - chunk loaders by several threads
++            if (this.weft$loads != null) this.weft$writeLoads(false); // Weft - chunk loaders by several threads
              if (this.delayedTicketOps.isEmpty()) {
                  return;
              }
@@ -329,12 +336,17 @@
              } else if (configLimit < 0L) {
                  configLimit = Integer.MAX_VALUE;
              } // else: use the value configured
-@@ -644,11 +_,29 @@
+@@ -640,15 +_,51 @@
+         }
+ 
+         void updateQueues(final long time) {
++            if (!this.weft$isAhead) // Weft - chunk loaders ahead of the tick - whoever does that has claimed it, and the areas may run meanwhile
+             TickThread.ensureTickThread(this.player, "Cannot tick player chunk loader async");
              if (this.removed) {
                  throw new IllegalStateException("Ticking removed player chunk loader");
              }
 +            // Weft start - players whose chunks are all there
-+            if (weft$IDLE.on() && (this.weft$isSettled || this.weft$hasNothingToDo())) {
++            if (weft$IDLE.on() && !this.weft$isAgain && (this.weft$isSettled || this.weft$hasNothingToDo())) { // after a turn ahead the limits have to be put right first
 +                if (weft.Weft.VERIFY) weft.Verify.check("chunkloader.idle", this.weft$hasNothingToDo(), () -> this.player.getScoreboardName());
 +                this.weft$isSettled = true; // until update() fills the queues again
 +                this.weft$isIdle = true;
@@ -356,10 +368,27 @@
 +                this.chunkSendLimiter.takeAllocation(this.weft$idleSince, sendRate, MAX_RATE);
 +            }
 +            // Weft end - players whose chunks are all there
++            // Weft start - chunk loaders ahead of the tick - the limits of one tick are for both turns together
++            if (this.weft$isAhead) {
++                this.weft$loadsBefore.weft$copy(this.chunkLoadTicketLimiter);
++                this.weft$generationsBefore.weft$copy(this.chunkGenerateTicketLimiter);
++                this.weft$sendsBefore.weft$copy(this.chunkSendLimiter);
++                this.weft$loadsAhead = this.weft$generationsAhead = this.weft$sendsAhead = 0;
++            }
++            final int weftLoads = this.weft$isAgain ? this.weft$loadsAhead : 0;
++            final int weftGenerations = this.weft$isAgain ? this.weft$generationsAhead : 0;
++            final int weftSends = this.weft$isAgain ? this.weft$sendsAhead : 0;
++            if (this.weft$isAgain) {
++                this.weft$isAgain = false;
++                this.chunkLoadTicketLimiter.weft$copy(this.weft$loadsBefore);
++                this.chunkGenerateTicketLimiter.weft$copy(this.weft$generationsBefore);
++                this.chunkSendLimiter.weft$copy(this.weft$sendsBefore);
++            }
++            // Weft end - chunk loaders ahead of the tick
              this.chunkLoadTicketLimiter.tickAllocation(time, loadRate, loadRate);
              this.chunkGenerateTicketLimiter.tickAllocation(time, genRate, genRate);
              this.chunkSendLimiter.tickAllocation(time, sendRate, sendRate);
-@@ -658,7 +_,7 @@
+@@ -658,9 +_,10 @@
                  final long pendingLoadChunk = this.loadingQueue.firstLong();
                  final int pendingChunkX = CoordinateUtils.getChunkX(pendingLoadChunk);
                  final int pendingChunkZ = CoordinateUtils.getChunkZ(pendingLoadChunk);
@@ -367,12 +396,30 @@
 +                final ChunkAccess pending = this.weft$anyChunk(pendingChunkX, pendingChunkZ); // Weft - full chunks are found faster
                  if (pending == null) {
                      // nothing to do here
++                    if (this.weft$isAhead) this.weft$stops.waitsForLoaded(pendingLoadChunk); // Weft - chunk loaders ahead of the tick
                      break;
+                 }
+                 // chunk has loaded, so we can take it out of the queue
+@@ -679,7 +_,13 @@
+ 
+             // try to push more chunk loads
+             final long maxLoads = Math.max(0L, Math.min(MAX_RATE, Math.min(this.loadQueue.size(), this.getMaxChunkLoads())));
+-            final int maxLoadsThisTick = (int)this.chunkLoadTicketLimiter.takeAllocation(time, loadRate, maxLoads);
++            final int maxLoadsThisTick = Math.max(0, (int)this.chunkLoadTicketLimiter.takeAllocation(time, loadRate, weftLoads + maxLoads) - weftLoads); // Weft - chunk loaders ahead of the tick
++            // Weft start - chunk loaders ahead of the tick
++            if (this.weft$isAhead) {
++                this.weft$loadsAhead = maxLoadsThisTick;
++                if (maxLoadsThisTick < maxLoads) this.weft$stops.limited(weft.kinds.Stops.LOADS);
++            }
++            // Weft end - chunk loaders ahead of the tick
+             if (maxLoadsThisTick > 0) {
+                 final LongArrayList chunks = new LongArrayList(maxLoadsThisTick);
+                 for (int i = 0; i < maxLoadsThisTick; ++i) {
 @@ -698,13 +_,18 @@
                      this.loadingQueue.enqueue(chunk);
                  }
  
-+                if (this.weft$isDeciding) { this.weft$loads = chunks; this.weft$ticketsOfLoads = this.delayedTicketOps.size(); } else { // Weft - chunk loaders by several threads - see weft$writeTickets
++                if (this.weft$isDeciding) { if (this.weft$loads == null) this.weft$loads = chunks; else this.weft$loads.addAll(chunks); this.weft$ticketsOfLoads = this.delayedTicketOps.size(); } else { // Weft - chunk loaders by several threads - see weft$writeTickets
                  // here we need to flush tickets, as scheduleChunkLoad requires tickets to be propagated with addTicket = false
                  this.flushDelayedTicketOps();
                  // we only need to call scheduleChunkLoad because the loaded ticket level is not enough to start the chunk
@@ -404,32 +451,70 @@
              }
  
              // try to progress chunk generations
-@@ -762,7 +_,8 @@
+@@ -732,6 +_,7 @@
+                 final LevelChunk pending = ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(pendingChunkX, pendingChunkZ);
+                 if (pending == null) {
+                     // nothing to do here
++                    if (this.weft$isAhead) this.weft$stops.waitsForFull(pendingGenChunk); // Weft - chunk loaders ahead of the tick
+                     break;
+                 }
+ 
+@@ -756,16 +_,18 @@
+             // try to push more chunk generations
+             final long maxGens = Math.max(0L, Math.min(MAX_RATE, Math.min(this.genQueue.size(), this.getMaxChunkGenerates())));
+             // preview the allocations, as we may not actually utilise all of them
+-            final long maxGensThisTick = this.chunkGenerateTicketLimiter.previewAllocation(time, genRate, maxGens);
++            final long maxGensThisTick = this.chunkGenerateTicketLimiter.previewAllocation(time, genRate, weftGenerations + maxGens) - weftGenerations; // Weft - chunk loaders ahead of the tick
+             long ratedGensThisTick = 0L;
+             while (!this.genQueue.isEmpty()) {
                  final long chunkKey = this.genQueue.firstLong();
                  final int chunkX = CoordinateUtils.getChunkX(chunkKey);
                  final int chunkZ = CoordinateUtils.getChunkZ(chunkKey);
 -                final ChunkAccess chunk = ((ChunkSystemLevel)this.world).moonrise$getAnyChunkIfLoaded(chunkX, chunkZ);
-+                if (!this.weft$full.takes(this.world, chunkX, chunkZ, this.weft$away(chunkX, chunkZ), false)) break; // Weft - land follows the length of the ticks
++                if (!this.weft$full.takes(this.world, chunkX, chunkZ, this.weft$away(chunkX, chunkZ), false)) { this.weft$stops.limited(weft.kinds.Stops.PACE); break; } // Weft - land follows the length of the ticks
 +                final ChunkAccess chunk = this.weft$anyChunk(chunkX, chunkZ); // Weft - full chunks are found faster
                  if (chunk.getPersistedStatus() != ChunkStatus.FULL) {
                      // only rate limit actual generations
                      if ((ratedGensThisTick + 1L) > maxGensThisTick) {
++                        if (maxGensThisTick < maxGens) this.weft$stops.limited(weft.kinds.Stops.GENERATIONS); // Weft - chunk loaders ahead of the tick
+                         break;
+                     }
+                     ++ratedGensThisTick;
+@@ -787,7 +_,8 @@
+                 this.generatingQueue.enqueue(chunkKey);
+             }
+             // take the allocations we actually used
+-            this.chunkGenerateTicketLimiter.takeAllocation(time, genRate, ratedGensThisTick);
++            this.chunkGenerateTicketLimiter.takeAllocation(time, genRate, weftGenerations + ratedGensThisTick); // Weft - chunk loaders ahead of the tick
++            if (this.weft$isAhead) this.weft$generationsAhead = (int)ratedGensThisTick; // Weft - chunk loaders ahead of the tick
+ 
+             // try to pull ticking chunks
+             while (!this.tickingQueue.isEmpty()) {
 @@ -800,6 +_,8 @@
                      break;
                  }
  
-+                if (!this.weft$ticking.takes(this.world, pendingChunkX, pendingChunkZ, this.weft$away(pendingChunkX, pendingChunkZ), this.weft$hasLand())) break; // Weft - land follows the length of the ticks
++                if (!this.weft$ticking.takes(this.world, pendingChunkX, pendingChunkZ, this.weft$away(pendingChunkX, pendingChunkZ), this.weft$hasLand())) { this.weft$stops.limited(weft.kinds.Stops.PACE); break; } // Weft - land follows the length of the ticks
 +
                  // only gets here if all neighbours were marked as generated or ticking themselves
                  this.tickingQueue.dequeueLong();
                  this.pushDelayedTicketOp(
-@@ -820,12 +_,142 @@
+@@ -818,14 +_,150 @@
+ 
+             // try to pull sending chunks
              final long maxSends = Math.max(0L, Math.min(MAX_RATE, Integer.MAX_VALUE)); // note: no logic to track concurrent sends
-             final int maxSendsThisTick = Math.min((int)this.chunkSendLimiter.takeAllocation(time, sendRate, maxSends), this.sendQueue.size());
+-            final int maxSendsThisTick = Math.min((int)this.chunkSendLimiter.takeAllocation(time, sendRate, maxSends), this.sendQueue.size());
++            final int maxSendsThisTick = Math.min(Math.max(0, (int)this.chunkSendLimiter.takeAllocation(time, sendRate, maxSends) - weftSends), this.sendQueue.size()); // Weft - chunk loaders ahead of the tick
              // we do not return sends that we took from the allocation back because we want to limit the max send rate, not target it
 +            // Weft start - chunks by several threads
 +            if (this.weft$isDeciding) {
 +                this.weft$takeChunks(maxSendsThisTick);
++                // Weft start - chunk loaders ahead of the tick
++                if (this.weft$isAhead) {
++                    this.weft$sendsAhead = this.weft$sent.size() + this.weft$sendsLeft;
++                    if (this.weft$sendsAhead == maxSendsThisTick && this.sendQueue.size() > this.weft$sendsLeft) this.weft$stops.limited(weft.kinds.Stops.SENDS);
++                }
++                // Weft end - chunk loaders ahead of the tick
 +                return;
 +            }
 +            if (maxSendsThisTick > 0 && weft.net.ChunkSends.add(this)) {
@@ -567,7 +652,7 @@
                      // nothing to do
                      // the target chunk may not be owned by this region, but this should be resolved in the future
                      break;
-@@ -851,6 +_,200 @@
+@@ -851,6 +_,408 @@
              this.flushDelayedTicketOps();
          }
  
@@ -604,6 +689,7 @@
 +                return false;
 +            }
 +            if (weft.Weft.VERIFY) weft.Verify.check("chunkloader.quiet", this.weft$isUpToDate() && this.weft$hasNothingToDo(), () -> this.player.getScoreboardName());
++            if (weft.Weft.VERIFY && weft.kinds.LandAhead.SWITCH.enabled()) weft.Verify.check("kinds.land.again", !this.weft$isAgain && this.weft$failed == null, () -> this.player.getScoreboardName()); // Weft - chunk loaders ahead of the tick
 +            return true;
 +        }
 +        // Weft end - players of whom nothing has changed
@@ -625,6 +711,11 @@
 +
 +        @Override
 +        public int weft$decide(final long time) {
++            // Weft start - chunk loaders ahead of the tick
++            if (weft.kinds.LandAhead.SWITCH.enabled() && this.weft$isServed(time)) {
++                return this.weft$left();
++            }
++            // Weft end - chunk loaders ahead of the tick
 +            if (this.weft$isQuiet()) {
 +                this.weft$idleSince = time;
 +                return 0;
@@ -639,6 +730,10 @@
 +            } finally {
 +                this.weft$isDeciding = false;
 +            }
++            return this.weft$left();
++        }
++
++        private int weft$left() {
 +            return (this.delayedTicketOps.isEmpty() ? 0 : weft.world.LoaderPass.TICKETS) | (this.weft$sent.isEmpty() ? 0 : weft.world.LoaderPass.CHUNKS)
 +                | (this.weft$sendsLeft == 0 ? 0 : weft.world.LoaderPass.UNFINISHED);
 +        }
@@ -657,9 +752,7 @@
 +                    this.weft$sendsLeft = maxSendsThisTick - i;
 +                    break;
 +                }
-+                if (!this.weft$addSent(key)) {
-+                    throw new IllegalStateException();
-+                }
++                // it counts as sent when he is told of it, see weft$tellChunks: others ask for that meanwhile
 +                this.sendQueue.dequeueLong();
 +                this.weft$sent.add(key);
 +                this.weft$chunks.add(chunk);
@@ -669,6 +762,9 @@
 +        @Override
 +        public void weft$tellChunks() {
 +            for (int i = 0; i < this.weft$sent.size(); ++i) {
++                if (!this.weft$addSent(this.weft$sent.getLong(i))) {
++                    continue; // a listener of one before it has brought us here
++                }
 +                final int chunkX = CoordinateUtils.getChunkX(this.weft$sent.getLong(i));
 +                final int chunkZ = CoordinateUtils.getChunkZ(this.weft$sent.getLong(i));
 +                final LevelChunk chunk = this.weft$chunks.get(i);
@@ -684,8 +780,9 @@
 +            this.weft$chunks.clear();
 +        }
 +
-+        /** Those up to the chunks that have to be loaded, and these, as in {@link #updateQueues}. */
-+        private void weft$writeLoads() {
++        /** Those up to the chunks that have to be loaded, and these, as in {@link #updateQueues}.
++         * @param now whether chunks may change their status at once, as they do there. This can call plugin logic */
++        private void weft$writeLoads(final boolean now) {
 +            final LongArrayList loads = this.weft$loads;
 +            if (loads == null) {
 +                return;
@@ -693,7 +790,8 @@
 +            this.weft$loads = null;
 +            final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler scheduler = ((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler();
 +            scheduler.chunkHolderManager.weft$performTicketUpdates(this.delayedTicketOps, this.weft$ticketsOfLoads);
-+            scheduler.chunkHolderManager.weft$processTicketUpdates(false);
++            scheduler.chunkHolderManager.weft$processTicketUpdates(now);
++            if (this.removed) return; // Weft - chunk loaders ahead of the tick
 +            for (int i = 0; i < loads.size(); ++i) {
 +                if (weft$THERE.on() && this.weft$anyChunk(CoordinateUtils.getChunkX(loads.getLong(i)), CoordinateUtils.getChunkZ(loads.getLong(i))) != null) continue; // as in updateQueues
 +                scheduler.beginChunkLoadForNonFullSync(CoordinateUtils.getChunkX(loads.getLong(i)), CoordinateUtils.getChunkZ(loads.getLong(i)), ChunkStatus.EMPTY, Priority.NORMAL); // scheduleChunkLoad without somebody to tell, for any thread
@@ -707,6 +805,7 @@
 +
 +        /** Verify mode, between two ticks of this player: the tickets and the chunks that the server knows of him are those that he thinks he has. */
 +        private void weft$verify() {
++            if (this.weft$isDone()) return; // Weft - chunk loaders ahead of the tick - in the middle of a turn
 +            final ChunkHolderManager holders = ((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager;
 +            weft.world.TicketTurn.beforeTickets(holders);
 +            weft.Verify.check("chunkloader.left", this.delayedTicketOps.isEmpty() && this.weft$loads == null && this.weft$sent.isEmpty() && this.weft$chunks.isEmpty() && this.weft$sendsLeft == 0, () -> this.player.getScoreboardName());
@@ -735,7 +834,7 @@
 +
 +        @Override
 +        public void weft$finishChunks() {
-+            this.weft$writeLoads();
++            this.weft$writeLoads(!this.world.weft$areas.isDivided() && !weft.area.AreaRun.isBeside()); // Weft - chunk loaders ahead of the tick - undivided levels too
 +            this.weft$tellChunks();
 +            final int left = this.weft$sendsLeft;
 +            this.weft$sendsLeft = 0;
@@ -754,6 +853,7 @@
 +
 +        @Override
 +        public void weft$tickAlone(final long time) {
++            if (this.weft$left() != 0 && this.weft$isUpToDate()) this.weft$finishChunks(); // Weft - chunk loaders ahead of the tick - and he has come into another chunk since, and back
 +            final weft.area.Here here = weft.area.Here.now();
 +            if (this.removed || this.player.moonrise$getChunkLoader() != this || !weft.area.Here.runs(this.player)) { // because of somebody before him
 +                return;
@@ -765,10 +865,203 @@
 +        }
 +        // Weft end - chunk loaders by several threads
 +
++        // Weft start - chunk loaders ahead of the tick, see weft.kinds.LandAhead
++        /** updateQueues is asked for the tick that comes next. */
++        private boolean weft$isAhead;
++        private final weft.kinds.Stops weft$stops = new weft.kinds.Stops();
++        // if the tick has to go through the queues again: what the limits were like before, and what was used of them
++        private final AllocatingRateLimiter weft$loadsBefore = new AllocatingRateLimiter(ALLOCATION_GRANULARITY);
++        private final AllocatingRateLimiter weft$generationsBefore = new AllocatingRateLimiter(ALLOCATION_GRANULARITY);
++        private final AllocatingRateLimiter weft$sendsBefore = new AllocatingRateLimiter(ALLOCATION_GRANULARITY);
++        private int weft$loadsAhead;
++        private int weft$generationsAhead;
++        private int weft$sendsAhead;
++        private boolean weft$isAgain;
++
++        /** A turn that was taken ahead is not enough: the next one goes on with what is left of the limits. */
++        private void weft$again() {
++            this.weft$isAgain = true;
++            this.weft$sendsAhead -= this.weft$sendsLeft;
++            this.weft$sendsLeft = 0;
++        }
++
++        /** He comes into another chunk after that, and the queues are made anew: what nobody else knows of yet has not happened. So in the tick he gets what he would have got without it.
++         * @return whether there was something. Then it is missing in the queues */
++        private boolean weft$undo() {
++            final boolean ret = !this.weft$sent.isEmpty() || this.weft$loads != null;
++            this.weft$sendsAhead -= this.weft$sent.size();
++            this.weft$sent.clear();
++            this.weft$chunks.clear();
++            if (this.weft$loads != null && this.weft$ticketsOfLoads == this.weft$loads.size()) {
++                this.weft$loadsAhead -= this.weft$ticketsOfLoads;
++                for (int i = 0; i < this.weft$ticketsOfLoads; ++i) {
++                    this.delayedTicketOps.pollFirst(); // the tickets for these are the first ones
++                    this.chunkTicketStage.remove(this.weft$loads.getLong(i));
++                }
++                this.weft$loads = null;
++            }
++            return ret;
++        }
++
++        @Override
++        protected boolean weft$ahead(final long time, final boolean beside) {
++            if (this.removed || this.weft$isAgain || this.weft$isSettled || this.weft$hasNothingToDo() || this.weft$full.isHeld() || this.weft$ticking.isHeld() || !this.weft$isUpToDate()) {
++                return false;
++            }
++            this.weft$stops.clear();
++            this.weft$isDeciding = true;
++            this.weft$isAhead = true;
++            try {
++                this.updateQueues(time);
++            } finally {
++                this.weft$isAhead = false;
++                this.weft$isDeciding = false;
++            }
++            weft.kinds.LandAhead.chunks(this.weft$sent.size());
++            if (beside) {
++                if (this.weft$loads == null) {
++                    this.flushDelayedTicketOps(); // else they belong together with the loads: those are for the server thread
++                }
++                for (int i = 0; i < this.weft$chunks.size() && weft.kinds.LandAhead.isOpen(); ++i) {
++                    final weft.area.Area area = this.weft$chunks.get(i).weft$area;
++                    if (area != null) area.current().chunkShare().ahead(this.world, this.weft$chunks.get(i));
++                }
++            }
++            return true;
++        }
++
++        @Override
++        protected void weft$tellAhead() {
++            final boolean several = this.weft$sent.size() > 1; // then they are flushed together
++            if (several) this.player.connection.suspendFlushing();
++            try {
++                if (!this.weft$stops.isLimited(weft.kinds.Stops.LOADS)) { // else he may have to spend them on others, if he comes into another chunk before the tick
++                    this.weft$writeLoads(!weft.area.AreaRun.isBeside()); // as weft$betweenTicks
++                }
++                if (this.weft$loads == null) {
++                    this.flushDelayedTicketOps();
++                }
++                this.weft$tellChunks();
++            } finally {
++                if (several) this.player.connection.resumeFlushing();
++            }
++        }
++
++        /** What went wrong on the helper, in the tick and before anything else happens there. */
++        private void weft$throwFailed() {
++            final Throwable failed = this.weft$failed;
++            if (failed != null) {
++                this.weft$failed = null;
++                throw new IllegalStateException("The chunk loader of " + this.player.getScoreboardName() + " failed ahead of the tick", failed);
++            }
++        }
++
++        /** In the tick, whoever runs the player: whether his turn was taken ahead and there is nothing new since. What {@link #weft$left} says is left to do in both cases. */
++        private boolean weft$isServed(final long time) {
++            final boolean isDone = this.weft$takeDone();
++            this.weft$throwFailed(); // also if he has come into another chunk since, and it is not done any more
++            if (!isDone) {
++                if (!this.weft$isSettled) weft.kinds.LandAhead.inTick();
++                return false;
++            }
++            this.weft$putBack();
++            final boolean crossed = !this.weft$isUpToDate();
++            if (crossed) {
++                weft.kinds.LandAhead.crossed();
++            }
++            if (crossed || this.weft$stops.areOver(this, time)) {
++                if (!crossed) weft.kinds.LandAhead.counted(true);
++                this.weft$again();
++                return false;
++            }
++            weft.kinds.LandAhead.counted(false);
++            if (weft.Weft.VERIFY) weft.Verify.check("kinds.land.same", !this.weft$goesOn(), () -> this.player.getScoreboardName() + " could go on");
++            return true;
++        }
++
++        /** The same where nobody collects what is left: it is done here. Returns whether this was his turn. */
++        boolean weft$tickServed(final long time) {
++            final boolean served = this.weft$isServed(time);
++            if (this.weft$left() != 0 && this.weft$isUpToDate()) { // else update() undoes it
++                this.weft$finishChunks();
++            }
++            if (served || this.removed) {
++                return true;
++            }
++            if (!this.world.weft$areas.isDivided() && this.weft$isQuiet()) {
++                this.weft$idleSince = time;
++                return true;
++            }
++            return !weft.area.Here.runs(this.player); // a listener has taken him to another area
++        }
++
++        /** The level can have been divided since these chunks were decided on: those of other areas wait, as in {@link #weft$takeChunks}. */
++        private void weft$putBack() {
++            for (int i = 0; i < this.weft$chunks.size(); ++i) {
++                final LevelChunk chunk = this.weft$chunks.get(i);
++                if (weft.area.Here.ownsChunk(chunk) && ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(chunk.locX, chunk.locZ) == chunk) {
++                    continue;
++                }
++                this.weft$sendsAhead -= this.weft$chunks.size() - i + this.weft$sendsLeft;
++                this.weft$sendsLeft = 0;
++                while (this.weft$chunks.size() > i) {
++                    this.weft$chunks.remove(this.weft$chunks.size() - 1);
++                    this.sendQueue.enqueue(this.weft$sent.removeLong(this.weft$sent.size() - 1));
++                }
++            }
++        }
++
++        /** Verify mode: whether Paper would find something to do in this tick that has not come since the turn ahead. */
++        private boolean weft$goesOn() {
++            if (!this.sendQueue.isEmpty() && this.weft$sendsLeft == 0 && !this.weft$stops.isLimited(weft.kinds.Stops.SENDS)) {
++                final int chunkX = CoordinateUtils.getChunkX(this.sendQueue.firstLong());
++                final int chunkZ = CoordinateUtils.getChunkZ(this.sendQueue.firstLong());
++                final LevelChunk chunk = ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(chunkX, chunkZ);
++                if (this.areNeighboursGenerated(chunkX, chunkZ, 1) && chunk != null && weft.area.Here.ownsChunk(chunk)) {
++                    return true;
++                }
++            }
++            if (!this.tickingQueue.isEmpty() && this.areNeighboursGenerated(CoordinateUtils.getChunkX(this.tickingQueue.firstLong()), CoordinateUtils.getChunkZ(this.tickingQueue.firstLong()),
++                ChunkHolderManager.FULL_LOADED_TICKET_LEVEL - ChunkHolderManager.ENTITY_TICKING_TICKET_LEVEL)) {
++                return true;
++            }
++            return !this.loadQueue.isEmpty() && this.getMaxChunkLoads() > 0L && !this.weft$stops.isLimited(weft.kinds.Stops.LOADS)
++                || !this.genQueue.isEmpty() && this.getMaxChunkGenerates() > 0L && !this.weft$stops.isLimited(weft.kinds.Stops.GENERATIONS);
++        }
++
++        @Override
++        public boolean weft$isLoaded(final long chunk) {
++            return this.weft$anyChunk(CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk)) != null;
++        }
++
++        @Override
++        public boolean weft$isFull(final long chunk) {
++            return ((ChunkSystemLevel)this.world).moonrise$getFullChunkIfLoaded(CoordinateUtils.getChunkX(chunk), CoordinateUtils.getChunkZ(chunk)) != null;
++        }
++
++        @Override
++        public boolean weft$gives(final int limit, final long time) {
++            return switch (limit) {
++                case weft.kinds.Stops.LOADS -> weft$gives(this.weft$loadsBefore, this.getMaxChunkLoadRate(), time, this.weft$loadsAhead);
++                case weft.kinds.Stops.GENERATIONS -> weft$gives(this.weft$generationsBefore, this.getMaxChunkGenRate(), time, this.weft$generationsAhead);
++                default -> weft$gives(this.weft$sendsBefore, this.getMaxChunkSendRate(), time, this.weft$sendsAhead);
++            };
++        }
++
++        private static boolean weft$gives(final AllocatingRateLimiter before, final double rate, final long time, final int used) {
++            return before.weft$preview(time, rate, rate, used + 1L) > used;
++        }
++
++        /** Verify mode: whether he is going to get this chunk, but has not been told of it yet. Not while the helper is still at it: then the lists are its own, and the next entity that comes to him shows it. */
++        public boolean weft$isUntold(final long chunk) {
++            return this.weft$isDone() && !this.weft$chunks.isEmpty() && this.weft$sent.contains(chunk);
++        }
++        // Weft end - chunk loaders ahead of the tick, see weft.kinds.LandAhead
++
          void add() {
              TickThread.ensureTickThread(this.player, "Cannot add player asynchronously");
              if (this.removed) {
-@@ -946,9 +_,18 @@
+@@ -946,9 +_,26 @@
                      && this.canGenerateChunks == canGenerateChunks
              ) {
                  // nothing we care about changed, so we're not re-calculating
@@ -776,10 +1069,18 @@
                  return;
              }
 +            if (weft.lane.Lane.isCall()) { weft.lane.Lane.call(this::update); return; } // Weft - areas
++            // Weft start - chunk loaders ahead of the tick
++            final int weftBefore = this.weft$hold();
++            if (weftBefore == DONE) {
++                weft.kinds.LandAhead.crossed();
++                this.weft$again();
++            }
++            final boolean weftUndone = this.weft$isAgain && this.weft$undo();
++            // Weft end - chunk loaders ahead of the tick
 +            this.weft$settle(); // Weft - chunk loaders by several threads
  
 +            // Weft start - one step
-+            final boolean weftSettled = weft.world.LoaderSteps.SWITCH.on() && canGenerateChunks && this.canGenerateChunks
++            final boolean weftSettled = !weftUndone && weft.world.LoaderSteps.SWITCH.on() && canGenerateChunks && this.canGenerateChunks
 +                && sendViewDistance == this.lastSendDistance && loadViewDistance == this.lastLoadDistance && tickViewDistance == this.lastTickDistance
 +                && weft.world.LoaderSteps.isStep(currentChunkX - prevChunkX, currentChunkZ - prevChunkZ) && this.weft$hasNothingToDo();
 +            // Weft end - one step
@@ -825,10 +1126,24 @@
  
                  if (!sendChunk && sentChunk) {
                      // have sent the chunk, but don't want it anymore
-@@ -1063,6 +_,7 @@
+@@ -1056,6 +_,7 @@
+             }
+ 
+             this.flushDelayedTicketOps();
++            if (weftBefore != HELD) this.weft$letGo(); // Weft - chunk loaders ahead of the tick
+         }
+ 
+         void remove() {
+@@ -1063,6 +_,13 @@
              if (this.removed) {
                  throw new IllegalStateException("Removing removed player chunk loader");
              }
++            // Weft start - chunk loaders ahead of the tick - he does not get that any more, as he would not have without them. From now on it stays held
++            if (this.weft$hold() == DONE) {
++                this.weft$again();
++                this.weft$undo();
++            }
++            // Weft end - chunk loaders ahead of the tick
 +            this.weft$settle(); // Weft - chunk loaders by several threads
              this.removed = true;
              // sends the chunk unload packets

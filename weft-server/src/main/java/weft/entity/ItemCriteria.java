@@ -27,6 +27,8 @@ import weft.net.RegistryCache;
 public final class ItemCriteria {
 
     public static final Switch SWITCH = Switch.of("itemcriteria", true);
+    /** For a criterion with several items: looks for one after the other and stops at the first that is missing, instead of asking all of them about every slot. */
+    public static final Switch SEVERAL = Switch.of("itemcriteria.several", true);
 
     /** The last one made. It is replaced by a larger copy if a player has criteria that are not in it, so whoever has one can read it. */
     private static volatile Table table = new Table(-1);

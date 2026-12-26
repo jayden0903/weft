@@ -310,7 +310,7 @@
  
              if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
                  // need to purge any players possible not in the chunk list
-@@ -1122,7 +_,124 @@
+@@ -1122,7 +_,127 @@
                      }
                  }
              }
@@ -352,11 +352,14 @@
 +            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk lastTrackedChunk = this.lastTrackedChunk;
 +            this.lastChunkUpdate = currChunkUpdate;
 +            this.lastTrackedChunk = chunk;
++            boolean bits = false; // Weft - tracker bits
 +            if (changes) {
++                final boolean purge = lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk;
 +                // the order of the list, events can show it
 +                final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
 +                final boolean weftShare = this.weft$collectNewViewers(eye); // Weft - tape
-+                for (int i = 0, len = players.size(); i < len; ++i) {
++                bits = BITS.on() && !weft$isTrackingHeard() && this.weft$updateChanged(players, view.numbers(), different, purge, mainEpoch); // Weft - tracker bits
++                for (int i = 0, len = players.size(); !bits && i < len; ++i) { // Weft - tracker bits
 +                    final ServerPlayer player = playersRaw[i];
 +                    if (player == null) continue; // Weft - areas - as in the other loop: a listener of somebody else has taken players away from here
 +                    if (view.contains(different, player) || weft.MainEpoch.now() != mainEpoch) { // a listener may have changed what the others see
@@ -364,7 +367,7 @@
 +                    }
 +                }
 +                if (weftShare) this.weft$pairNewViewers(); // Weft - tape
-+                if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
++                if (purge && !bits) { // Weft - tracker bits
 +                    // need to purge any players possible not in the chunk list
 +                    for (final ServerPlayerConnection conn : new java.util.ArrayList<>(this.seenBy)) {
 +                        final ServerPlayer player = conn.getPlayer();
@@ -375,7 +378,7 @@
 +                }
 +            }
 +            this.weft$settle(this.entity, this.seenBy, range, view, different, weft.MainEpoch.now() != mainEpoch);
-+            if (weft.Weft.VERIFY && weft.MainEpoch.now() == mainEpoch) this.weft$verifyViewers("audience", chunk);
++            if (weft.Weft.VERIFY && weft.MainEpoch.now() == mainEpoch) this.weft$verifyViewers(bits ? "tracker.bits" : "audience", chunk); // Weft - tracker bits
 +            return true;
 +        }
 +
@@ -573,7 +576,7 @@
          public void broadcastAndSend(Packet<?> packet) {
              this.broadcast(packet);
              if (this.entity instanceof ServerPlayer) {
-@@ -1196,6 +_,24 @@
+@@ -1196,11 +_,30 @@
          }
  
          public void broadcastRemoved() {
@@ -598,6 +601,20 @@
              for (ServerPlayerConnection serverPlayerConnection : this.seenBy) {
                  this.serverEntity.removePairing(serverPlayerConnection.getPlayer());
              }
+         }
+ 
++        @Override // Weft - tracker bits
+         public void removePlayer(ServerPlayer player) {
+             org.spigotmc.AsyncCatcher.catchOp("player tracker clear"); // Spigot
+             if (this.seenBy.remove(player.connection)) {
+@@ -1208,6 +_,7 @@
+             }
+         }
+ 
++        @Override // Weft - tracker bits
+         public void updatePlayer(ServerPlayer player) {
+             org.spigotmc.AsyncCatcher.catchOp("player tracker update"); // Spigot
+             if (player != this.entity) {
 @@ -1232,7 +_,7 @@
                  flag = flag && this.entity.broadcastToPlayer(player) && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x, this.entity.chunkPosition().z);
                  // Paper end - Configurable entity tracking range by Y

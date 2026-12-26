@@ -177,6 +177,9 @@ public final class OneThread {
 
     /** The server thread begins a tick, nobody else has anything to do. */
     public static void begin() {
+        if (Crew.areAway() && !Areas.divides()) {
+            Crew.sendAway(false); // nobody else calls them back
+        }
         if (!alone) {
             if (Crew.parallelism() > 1) {
                 severalAt = MinecraftServer.currentTick;

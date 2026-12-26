@@ -114,13 +114,14 @@ public final class Areas {
             lines.add(OneThread.describe());
         }
         if (ENABLED && !Crew.isEmpty()) {
-            lines.add(Crew.parallelism() == 1 || !SWITCH.on() ? "The server thread runs the tick alone" : Crew.parallelism() + " threads run the tick");
+            lines.add(Crew.given() == 1 || !SWITCH.on() ? "The server thread runs the tick alone" : Crew.given() + " threads run the tick"
+                + (Crew.areAway() ? ", but now there is nothing that they could share" : ""));
         }
         if (ENABLED) {
             for (final ServerLevel level : MinecraftServer.getServer().getAllLevels()) {
                 for (final Area area : level.weft$areas.all()) {
                     lines.add(String.format(Locale.ROOT, "%s: %.2f ms, %d entities, %d players%s", area, area.cost / 1.0E6, area.entityCount(), area.players().size(),
-                        weft.team.Team.isWorthwhile() ? ", gain of a team " + area.gain(Crew.parallelism()) : ""));
+                        !weft.team.Team.isUsed() ? "" : !weft.team.Route.isOn() ? ", gain of a team " + area.gain(Crew.given()) : weft.team.Route.isLarge(area) ? ", " + area.route.describe() : ""));
                     if (area.watch instanceof final Counter counter) {
                         lines.addAll(counter.describe());
                     }

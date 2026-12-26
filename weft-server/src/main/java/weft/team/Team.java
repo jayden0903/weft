@@ -99,7 +99,7 @@ public final class Team implements Watcher {
     private static final int DUMP_TO = DUMP.length == 3 ? Integer.parseInt(DUMP[2]) : 0;
     private static final boolean TIME_TURNS = SIMULATE || DUMP.length == 3;
     /** Fewer entities are not worth it. */
-    private static final int LEAST = Integer.getInteger("weft.team.least", 64);
+    static final int LEAST = Integer.getInteger("weft.team.least", 64);
     /** Tests want a team whether it is worth it or not. */
     private static final boolean ALL_THREADS = LEAST <= 1 || ALWAYS || CHECK || Weft.VERIFY || WRITE_KNOWN != null;
 
@@ -489,7 +489,7 @@ public final class Team implements Watcher {
      * @return false if nobody ran, and the caller has to
      */
     public static boolean run(final Here here, final Area area) {
-        if (isWorthwhile()) {
+        if (isWorthwhile() && mayRun(area)) {
             final IteratorSafeOrderedReferenceSet<Entity> list = area.entities().weft$entities();
             final int threads = threadsFor(area);
             if (list.weft$end() >= LEAST && threads > 1 || ALONE || ONE) {
@@ -512,9 +512,14 @@ public final class Team implements Watcher {
         return false;
     }
 
+    /** Whether several threads may run the turns of its entities in this tick. */
+    private static boolean mayRun(final Area area) {
+        return Route.decides(area) ? area.route.shares(Route.TURNS) : area.teamRestsUntil - passes <= 0;
+    }
+
     /** Whether there is enough in the area for a team, if it is dear enough. */
     public static boolean isFor(final Area area) {
-        return isWorthwhile() && area.teamRestsUntil - passes <= 0 && (ALONE || area.entities().weft$entities().weft$end() >= LEAST || area.players().size() >= PlayerTurns.LEAST);
+        return isWorthwhile() && mayRun(area) && (ALONE || area.entities().weft$entities().weft$end() >= LEAST || area.players().size() >= PlayerTurns.LEAST);
     }
 
     /**
@@ -529,7 +534,7 @@ public final class Team implements Watcher {
      * that they are going to have.
      */
     public static void planAhead(final Area area) {
-        if (AHEAD && isWorthwhile() && !ALONE && !isTried('p') && !area.level.players().isEmpty() && area.entities().weft$entities().weft$end() >= LEAST && area.teamRestsUntil - passes <= 0) {
+        if (AHEAD && isWorthwhile() && !ALONE && !isTried('p') && !area.level.players().isEmpty() && area.entities().weft$entities().weft$end() >= LEAST && mayRun(area)) {
             final int threads = threadsFor(area);
             if (threads > 1) {
                 TEAM.learnKnown();
@@ -541,7 +546,7 @@ public final class Team implements Watcher {
 
     /** Main thread: whether the next thing that anybody sends in this area is sent by turns of entities, and {@link #pass} brings the others what was sent before. */
     public static boolean sendsKept(final Area area) {
-        return SENDS_LATER.on() && area.crowded && area.ownsLists() && area.level.weft$areas.isAwake() && area.blockEvents().isEmpty() && isWorthwhile() && !ALONE && area.teamRestsUntil - passes <= 0
+        return SENDS_LATER.on() && area.crowded && area.ownsLists() && area.level.weft$areas.isAwake() && area.blockEvents().isEmpty() && isWorthwhile() && !ALONE && mayRun(area)
             && area.entities().weft$entities().weft$end() != 0;
     }
 
@@ -557,7 +562,7 @@ public final class Team implements Watcher {
 
     /** The entities have their turns soon: wakes the threads, which takes longer than a thread needs for its first turns. */
     public static void soon(final Area area) {
-        if (isWorthwhile() && !ALONE && area.entities().weft$entities().weft$end() >= LEAST && area.teamRestsUntil - passes <= 0 && !(woken && Crew.isHolding())) {
+        if (isWorthwhile() && !ALONE && area.entities().weft$entities().weft$end() >= LEAST && mayRun(area) && !(woken && Crew.isHolding())) {
             final int threads = threadsFor(area);
             if (threads > 1) {
                 wake(area, threads);
@@ -577,11 +582,11 @@ public final class Team implements Watcher {
 
     /** One if the turns of this level are over sooner without a team. */
     private static int threadsFor(final Area area) {
-        return ROTATE != null ? rotated() : ALL_THREADS ? Crew.teamSize() : area.entities().weft$worth.threads(Crew.teamSize(), area.crowded && !area.comparesEach());
+        return ROTATE != null ? rotated() : ALL_THREADS || Route.decides(area) ? Crew.teamSize() : area.entities().weft$worth.threads(Crew.teamSize(), area.crowded && !area.comparesEach());
     }
 
     static boolean run(final Here here, final Area area, final Round round, final int threads) {
-        if ((round.isOfPlayers() ? area.playersRestUntil : area.teamRestsUntil) - passes > 0) {
+        if (!Route.decides(area) && (round.isOfPlayers() ? area.playersRestUntil : area.teamRestsUntil) - passes > 0) {
             ++passes;
             return false;
         }
@@ -627,6 +632,10 @@ public final class Team implements Watcher {
         }
     }
 
+    static void learnKinds() {
+        TEAM.learnKnown();
+    }
+
     /** Before the first plan, also one that is made ahead: a kind that comes first never gets what is known about it, and a thread that plans meanwhile meets interests without a list. Main thread. */
     private void learnKnown() {
         if (!this.begun) {
@@ -642,6 +651,9 @@ public final class Team implements Watcher {
         final long prepares = Picture.start();
         this.step(-1);
         this.learnKnown();
+        if (Weft.VERIFY && Route.decides(area)) {
+            weft.Verify.check("kinds.route.pass", area.crowded && area.route.shares(round.isOfPlayers() ? Route.PLAYERS : Route.TURNS), () -> "a team has turns that it should not get in " + area);
+        }
         this.area = area;
         this.level = area.level;
         this.round = round;
@@ -1053,7 +1065,11 @@ public final class Team implements Watcher {
         if (LOG != 0 || weft.Weft.TIMINGS) {
             this.countPass(nanos);
         }
-        if (!ALONE && !IDS && this.failure == null) {
+        if (Route.decides(this.area)) {
+            if (kind == 0) {
+                this.area.route.hadStops(this.plan.stops(), this.size);
+            }
+        } else if (!ALONE && !IDS && this.failure == null) {
             this.judge(contacts);
         }
         if (LOG != 0 && this.logged % LOG == 0) {

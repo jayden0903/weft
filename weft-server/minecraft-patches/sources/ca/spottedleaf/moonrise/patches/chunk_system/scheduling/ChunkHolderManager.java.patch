@@ -888,10 +888,11 @@
      private static final ThreadLocal<List<ChunkProgressionTask>> CURRENT_TICKET_UPDATE_SCHEDULING = new ThreadLocal<>();
  
      static List<ChunkProgressionTask> getCurrentTicketUpdateScheduling() {
-@@ -1330,6 +_,7 @@
+@@ -1330,6 +_,8 @@
      }
  
      private boolean processTicketUpdates(final boolean processFullUpdates, List<ChunkProgressionTask> scheduledTasks) {
++        if (weft.Weft.VERIFY) weft.kinds.KindThread.verifyNotHere("ticket updates"); // Weft - chunk loaders ahead of the tick
 +        weft.world.TicketTurn.beforeTickets(this); // Weft - chunk loaders by several threads
          if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
              throw new IllegalStateException("Cannot update ticket level while unloading chunks or updating entity manager");

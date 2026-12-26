@@ -5,7 +5,7 @@
  
      public TransientCraftingContainer(AbstractContainerMenu menu, int width, int height, Player player) {
 -        this(menu, width, height);
-+        this(menu, width, height, menu instanceof InventoryMenu ? weft.player.Baggage.items(player.getInventory().weft$baggage, width * height) : NonNullList.withSize(width * height, ItemStack.EMPTY)); // Weft - baggage
++        this(menu, width, height, menu instanceof InventoryMenu ? weft.player.Baggage.items(player.getInventory().weft$baggage, weft.player.Baggage.GRID) : NonNullList.withSize(width * height, ItemStack.EMPTY)); // Weft - baggage
          this.owner = player;
      }
      // CraftBukkit end

@@ -1,24 +1,32 @@
 --- a/net/minecraft/world/item/ItemStack.java
 +++ b/net/minecraft/world/item/ItemStack.java
-@@ -202,6 +_,27 @@
+@@ -202,6 +_,35 @@
      PatchedDataComponentMap components;
      @Nullable
      private Entity entityRepresentation;
 +    // Weft start - baggage
 +    /** Whom to tell when the count, the item or a component changes. */
 +    @Nullable
-+    private weft.player.Baggage weft$claimedBy;
++    private weft.player.Baggage.Place weft$claimedBy;
 +
-+    public boolean weft$isClaimedBy(weft.player.Baggage baggage) {
-+        return this.weft$claimedBy == baggage && this.components.weft$claimedBy == baggage;
++    public boolean weft$isClaimedBy(weft.player.Baggage.Place place) {
++        return this.weft$claimedBy == place && this.components.weft$claimedBy == place;
 +    }
 +
-+    public void weft$claim(weft.player.Baggage baggage) {
-+        if (this.weft$claimedBy != null && this.weft$claimedBy != baggage) {
++    public void weft$claim(weft.player.Baggage.Place place) {
++        if (this.weft$claimedBy != null && this.weft$claimedBy != place) {
 +            this.weft$claimedBy.changed();
 +        }
-+        this.weft$claimedBy = baggage;
-+        this.components.weft$claimedBy = baggage;
++        this.weft$claimedBy = place;
++        this.components.weft$claimedBy = place;
++    }
++
++    /** The stack is not there any more. */
++    public void weft$release(weft.player.Baggage.Place place) {
++        if (this.weft$claimedBy == place) {
++            this.weft$claimedBy = null;
++            this.components.weft$claimedBy = null;
++        }
 +    }
 +
 +    public it.unimi.dsi.fastutil.objects.Reference2ObjectMap<DataComponentType<?>, Optional<?>> weft$patch() {
@@ -159,7 +167,11 @@
          ItemStack itemStack = this.copy();
          ItemStack itemStack1 = this.getItem().finishUsingItem(this, level, livingEntity);
          return itemStack1.applyAfterUseComponentSideEffects(livingEntity, itemStack);
-@@ -927,6 +_,7 @@
+@@ -924,9 +_,11 @@
+     public void inventoryTick(Level level, Entity entity, int inventorySlot, boolean isCurrentItem) {
+         if (this.popTime > 0) {
+             this.popTime--;
++            if (this.popTime == 0 && this.weft$claimedBy != null) this.weft$claimedBy.changed(); // Weft - baggage
          }
  
          if (this.getItem() != null) {

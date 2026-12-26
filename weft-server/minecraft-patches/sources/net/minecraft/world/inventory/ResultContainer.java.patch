@@ -9,7 +9,7 @@
 +    private NonNullList<ItemStack> itemStacks = NonNullList.withSize(1, ItemStack.EMPTY); // only replaced while the menu is made
 +
 +    void weft$belongTo(weft.player.Baggage baggage) {
-+        this.itemStacks = weft.player.Baggage.items(baggage, 1);
++        this.itemStacks = weft.player.Baggage.items(baggage, weft.player.Baggage.RESULT);
 +    }
 +    // Weft end - baggage
      @Nullable

@@ -151,7 +151,7 @@ public final class LoaderPass extends Beside {
      */
     @Nullable
     public static LoaderPass begin(final Area area, @Nullable final ChunkHolderManager holders, final int players) {
-        return SWITCH.on() ? open(area, holders, players) : null;
+        return SWITCH.on() && area.route.sharesFront() ? open(area, holders, players) : null;
     }
 
     /** {@link #begin}, whether that is switched on or not. */

@@ -5,11 +5,13 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.util.Arrays;
 
-/** Processor time and allocated bytes of all network threads, for {@link weft.AbTest}. */
+/** Processor time and allocated bytes of all network threads, and the processor time of Weft's own threads and of the whole server, for {@link weft.AbTest}. */
 public final class NetCost {
 
     private static final ThreadMXBean THREADS = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+    private static final com.sun.management.OperatingSystemMXBean SYSTEM = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
     private static long[] ids = {};
+    private static long[] helpers = {};
 
     private NetCost() {
     }
@@ -18,10 +20,15 @@ public final class NetCost {
     public static void look() {
         final long[] all = THREADS.getAllThreadIds();
         final ThreadInfo[] infos = THREADS.getThreadInfo(all);
-        ids = Arrays.stream(infos).filter(info -> info != null && info.getThreadName().startsWith("Netty")).mapToLong(ThreadInfo::getThreadId).toArray();
+        ids = named(infos, "Netty");
+        helpers = named(infos, "Weft ");
     }
 
-    /** {@code {nanoseconds, bytes}} since the threads began. */
+    private static long[] named(final ThreadInfo[] infos, final String start) {
+        return Arrays.stream(infos).filter(info -> info != null && info.getThreadName().startsWith(start)).mapToLong(ThreadInfo::getThreadId).toArray();
+    }
+
+    /** {@code {nanoseconds, bytes}} of the network threads since they began, and the nanoseconds of the helpers and of all threads. */
     public static long[] now() {
         long nanos = 0L;
         long bytes = 0L;
@@ -29,6 +36,10 @@ public final class NetCost {
             nanos += Math.max(0L, THREADS.getThreadCpuTime(id));
             bytes += Math.max(0L, THREADS.getThreadAllocatedBytes(id));
         }
-        return new long[]{nanos, bytes};
+        long helped = 0L;
+        for (final long id : helpers) {
+            helped += Math.max(0L, THREADS.getThreadCpuTime(id));
+        }
+        return new long[]{nanos, bytes, helped, SYSTEM.getProcessCpuTime()};
     }
 }

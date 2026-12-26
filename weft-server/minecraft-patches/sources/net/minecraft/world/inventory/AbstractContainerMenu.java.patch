@@ -59,7 +59,7 @@
          int i = 0;
  
          for (int size = this.slots.size(); i < size; i++) {
-@@ -224,13 +_,35 @@
+@@ -224,13 +_,37 @@
      }
  
      public void broadcastChanges() {
@@ -67,6 +67,8 @@
 +        if (this.weft$ofPlugin && weft.lane.Lane.isCall()) { weft.lane.Lane.call(this::broadcastChanges); return; } // Weft - lane
 +        // Weft start - baggage
 +        final weft.player.Baggage baggage = this.weft$inventory != null && weft.player.Baggage.SWITCH.on() ? this.weft$inventory.weft$baggage : null;
++        final boolean bySlot = baggage != null && !this.suppressRemoteUpdates && weft.player.Baggage.SLOTS.on() && baggage.knows((InventoryMenu)this, this.weft$inventory);
++        if (bySlot) this.weft$broadcastTouched((InventoryMenu)this, baggage);
 +        final boolean rests = baggage != null && baggage.menuRests();
 +        if (rests && weft.Weft.VERIFY) {
 +            for (int i = 0; i < this.slots.size(); i++) {
@@ -75,9 +77,9 @@
 +                    () -> this.weft$inventory.player + " " + slot + " " + this.slots.get(slot).getItem());
 +            }
 +        }
-+        final int changes = baggage != null ? baggage.changes : 0;
-+        final boolean claimed = baggage != null && !rests && baggage.claim((InventoryMenu)this, this.weft$inventory);
-+        for (int i = rests ? Long.numberOfTrailingZeros(baggage.loose()) : 0; i < this.slots.size(); i = rests && baggage.menuRests() ? weft$next(baggage.loose(), i) : i + 1) { // a listener for one slot can change the next one
++        final long changes = baggage != null ? baggage.menuStamp() : 0L;
++        final boolean claimed = baggage != null && !rests && !bySlot && baggage.claim((InventoryMenu)this, this.weft$inventory);
++        for (int i = bySlot ? this.slots.size() : rests ? Long.numberOfTrailingZeros(baggage.loose()) : 0; i < this.slots.size(); i = rests && baggage.menuRests() ? weft$next(baggage.loose(), i) : i + 1) { // a listener for one slot can change the next one
 +            // Weft end - baggage
              ItemStack item = this.slots.get(i).getItem();
 +            // Weft start - quiet slots
@@ -96,12 +98,37 @@
          this.synchronizeCarriedToRemote();
  
          for (int i = 0; i < this.dataSlots.size(); i++) {
-@@ -243,6 +_,22 @@
+@@ -243,6 +_,47 @@
              this.synchronizeDataSlotToRemote(i, i1);
          }
      }
 +
 +    // Weft start - baggage
++    /** Compares only the slots that somebody has touched, in the same order. What is written here into the two lists touches the slot too: then it is compared once more in the next tick. */
++    private void weft$broadcastTouched(final InventoryMenu menu, final weft.player.Baggage baggage) {
++        if (weft.Weft.VERIFY) {
++            for (int i = 0; i < this.slots.size(); i++) {
++                final int slot = i;
++                final ItemStack item = this.slots.get(i).getItem();
++                if (baggage.isTouched(i)) weft.Verify.check("baggage.slots.looked", true, item::toString); // only to count them
++                else weft.Verify.check("baggage.slots", this.weft$isQuiet(i, item) && baggage.hears(item, i), () -> this.weft$inventory.player + " " + slot + " " + item);
++            }
++        }
++        if (baggage.menuRests() && baggage.loose() == 0L) return;
++        final long stamp = baggage.menuStamp();
++        for (int i = baggage.nextTouched(0); i < weft.player.Baggage.PLACES; i = baggage.nextTouched(i + 1)) { // a listener for one slot can change the next one
++            final ItemStack item = baggage.look(menu, i);
++            if (this.weft$isQuiet(i, item)) {
++                baggage.compared(menu, i, item);
++                continue;
++            }
++            final Supplier<ItemStack> supplier = Suppliers.memoize(item::copy);
++            this.triggerSlotListeners(i, item, supplier);
++            this.synchronizeSlotToRemote(i, item, supplier);
++        }
++        baggage.menuDone(stamp);
++    }
++
 +    /** The next bit after this one, 64 for none. */
 +    private static int weft$next(final long bits, final int bit) {
 +        return bit >= 63 ? 64 : Long.numberOfTrailingZeros(bits & -2L << bit);

@@ -33,7 +33,7 @@
              }
          }
  
-@@ -328,14 +_,26 @@
+@@ -328,14 +_,28 @@
  
          this.attackStrengthTicker++;
          ItemStack mainHandItem = this.getMainHandItem();
@@ -41,7 +41,9 @@
 +        final weft.player.Baggage baggage = weft.player.Baggage.SWITCH.on() && this.weft$classInfo.serverClass() ? this.inventory.weft$baggage : null;
 +        final boolean handRests = baggage != null && baggage.handRests(this.inventory.selected);
 +        if (handRests && weft.Weft.VERIFY) weft.Verify.check("baggage.hand", ItemStack.matches(this.lastItemInMainHand, mainHandItem), this::toString);
-+        if (!handRests && baggage != null && ItemStack.matches(this.lastItemInMainHand, mainHandItem)) {
++        final boolean bySlot = baggage != null && weft.player.Baggage.SLOTS.on();
++        if (!handRests && bySlot) baggage.handLook(this.inventory);
++        if (!handRests && baggage != null && !bySlot && ItemStack.matches(this.lastItemInMainHand, mainHandItem)) {
 +            baggage.handCompared(this.inventory);
 +        } else if (!handRests)
 +        // Weft end - baggage
@@ -51,7 +53,7 @@
              }
  
              this.lastItemInMainHand = mainHandItem.copy();
-+            if (this.inventory.weft$baggage != null) this.inventory.weft$baggage.handChanged(); // Weft - baggage
++            if (this.inventory.weft$baggage != null && !bySlot) this.inventory.weft$baggage.handChanged(); // Weft - baggage
          }
  
 +        final boolean weftHelmet = this.weft$mayWear(weft.player.Baggage.TURTLE_HELMET); // Weft - baggage
@@ -60,7 +62,7 @@
          if (!this.isEyeInFluid(FluidTags.WATER) && this.isEquipped(Items.TURTLE_HELMET)) {
              this.turtleHelmetTick();
          }
-@@ -347,6 +_,44 @@
+@@ -347,6 +_,64 @@
          }
      }
  
@@ -99,6 +101,26 @@
 +        if (baggage != null && this.weft$classInfo.serverClass() && weft.player.Baggage.SWITCH.on()) {
 +            baggage.equipmentCompared(this.inventory);
 +        }
++    }
++
++    @Override
++    protected boolean weft$equipmentBegin() {
++        final weft.player.Baggage baggage = this.inventory.weft$baggage;
++        if (baggage == null || !this.weft$classInfo.serverClass() || !weft.player.Baggage.SLOTS.on()) {
++            return false;
++        }
++        baggage.equipmentBegin();
++        return true;
++    }
++
++    @Override
++    protected boolean weft$equipmentRests(EquipmentSlot slot) {
++        return this.inventory.weft$baggage.equipmentRests(this.inventory, slot);
++    }
++
++    @Override
++    protected void weft$equipmentDone() {
++        this.inventory.weft$baggage.equipmentDone();
 +    }
 +    // Weft end - baggage
 +

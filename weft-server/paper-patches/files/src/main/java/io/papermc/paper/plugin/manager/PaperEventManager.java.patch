@@ -1,11 +1,12 @@
 --- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
 +++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
-@@ -36,6 +_,8 @@
+@@ -36,6 +_,9 @@
  
      // SimplePluginManager
      public void callEvent(@NotNull Event event) {
 +        if (Thread.currentThread() instanceof weft.area.AreaThread weftThread) { weft.lane.Lane.call(weftThread.weft$here, event); return; } // Weft - lane - by thread, never by the event's async flag
 +        if (weft.engine.WeftEngine.inLoop()) throw weft.engine.WeftAbort.INSTANCE; // Weft - engine - the main thread takes part in the loops
++        if (weft.Weft.VERIFY) weft.kinds.KindThread.verifyNotHere("an event"); // Weft - chunk loaders ahead of the tick
          if (event.isAsynchronous() && this.server.isPrimaryThread()) {
              throw new IllegalStateException(event.getEventName() + " may only be triggered asynchronously.");
          } else if (!event.isAsynchronous() && !this.server.isPrimaryThread() && !this.server.isStopping()) {

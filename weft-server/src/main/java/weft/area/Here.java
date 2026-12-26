@@ -25,6 +25,8 @@ public final class Here {
     public final TickThread thread;
     /** False for the server thread. */
     public final boolean ofAreaThread;
+    /** Whether it is a helper that works ahead of the tick, see {@link weft.kinds.KindThread}. It has no area, but it is not the server thread either. */
+    public final boolean ofKindThread;
 
     /**
      * The area whose work this thread does, or that called for this lane turn. Null on the main thread between areas, at the front and at the end of a
@@ -90,6 +92,7 @@ public final class Here {
     public Here(final TickThread thread) {
         this.thread = thread;
         this.ofAreaThread = thread instanceof AreaThread;
+        this.ofKindThread = thread instanceof weft.kinds.KindThread;
         this.stamp = this.ofAreaThread ? -1L - (MADE.getAndIncrement() & STAMPS - 1) : 0L;
         if (this.ofAreaThread) this.turn.tape = weft.net.Tape.create();
     }
@@ -139,7 +142,7 @@ public final class Here {
 
     /** The one server thread. For work that Paper gives to it and that others must leave to it: tasks, chunks that change their status. */
     public static boolean onServerThread() {
-        return TickThread.isTickThread() && !onAreaThread();
+        return Thread.currentThread() instanceof final TickThread thread && !thread.weft$here.ofAreaThread && !thread.weft$here.ofKindThread;
     }
 
     /** Whether the server's own checks let this thread write: the server thread always, an area thread while it has an area. */

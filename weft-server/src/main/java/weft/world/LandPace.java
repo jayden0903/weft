@@ -115,6 +115,11 @@ public final class LandPace {
         return Math.max(1.0, most * part * part);
     }
 
+    /** Whether anybody is held back in this tick. */
+    public static boolean isHeld() {
+        return FULL.share != Double.POSITIVE_INFINITY || TICKING.share != Double.POSITIVE_INFINITY;
+    }
+
     void begin(final long length) {
         final int players = this.waiting.getAndSet(0);
         this.share = players < LEAST ? Double.POSITIVE_INFINITY : chunks(this.most, length) / players;

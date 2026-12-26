@@ -64,6 +64,12 @@ public final class Crew {
     // written by the main thread only, and before any work is published
     private static Thread owner;
     private static int lastId;
+    /** So many threads take part, whether they are away or not. */
+    private static int given;
+    /** See {@link #sendAway}. */
+    private static boolean away;
+    /** How often somebody was woken, for the checks. Main thread and whoever wakes the others. */
+    private static final java.util.concurrent.atomic.LongAdder WOKEN = Weft.VERIFY ? new java.util.concurrent.atomic.LongAdder() : null;
 
     private Crew() {
     }
@@ -79,7 +85,9 @@ public final class Crew {
         owner = Thread.currentThread();
         weft.Counts.preferFastCores();
         Crew.started = started;
-        threads = Arrays.copyOf(started, Math.max(0, count));
+        given = Math.max(0, count);
+        away = false;
+        threads = Arrays.copyOf(started, given);
         for (final AreaThread thread : started) {
             thread.start();
         }
@@ -93,6 +101,8 @@ public final class Crew {
         besides = NOTHING;
         final AreaThread[] stopped = started;
         threads = started = NONE;
+        given = 0;
+        away = false;
         for (final AreaThread thread : stopped) {
             wake(thread);
         }
@@ -104,7 +114,36 @@ public final class Crew {
 
     /** From now on only so many threads take part, the others sleep. Not while there is work. */
     public static void use(final int count) {
-        threads = Arrays.copyOf(started, Math.min(count, started.length - Math.min(started.length, SPARES)));
+        given = Math.min(count, started.length - Math.min(started.length, SPARES));
+        away = false;
+        threads = Arrays.copyOf(started, given);
+    }
+
+    /**
+     * There is nothing to share from now on (true), or there is again. While they are away everything goes as if there were none: {@link #parallelism} is 1, nobody is woken or stays awake, and whoever
+     * has a piece for them does it itself. So the processors belong to the network and to the chunks. Main thread, not while there is work.
+     */
+    static void sendAway(final boolean now) {
+        if (away == now) {
+            return;
+        }
+        away = now;
+        keep(0);
+        threads = now ? NONE : Arrays.copyOf(started, given);
+    }
+
+    static boolean areAway() {
+        return away;
+    }
+
+    /** Number of threads that take part as soon as there is something to share, with the main thread. */
+    static int given() {
+        return given + 1;
+    }
+
+    /** With {@code -Dweft.verify=true}: how often a thread was woken so far. */
+    static long woken() {
+        return WOKEN.sum();
     }
 
     /** Whether there is nobody but the server thread, now and later. */
@@ -625,6 +664,7 @@ public final class Crew {
             final long start = Picture.start();
             LockSupport.unpark(thread);
             Picture.end(Picture.Piece.WAKE, thread.index + 1, start);
+            if (WOKEN != null) WOKEN.increment();
         }
         return parked;
     }

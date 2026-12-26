@@ -647,7 +647,7 @@
      }
  
      private Vec3 handleRelativeFrictionAndCalculateMovement(Vec3 deltaMovement, float friction) {
-@@ -3217,11 +_,62 @@
+@@ -3217,21 +_,111 @@
              this.refreshDimensions();
          }
  
@@ -689,19 +689,38 @@
 +    /** The equipment is not the same as in the tick before. */
 +    protected void weft$equipmentChanged() {
 +    }
++
++    /** Before the slots are compared. True if {@link #weft$equipmentRests(EquipmentSlot)} knows about each of them, then {@link #weft$equipmentDone} has to be called when copies of the changes were made. */
++    protected boolean weft$equipmentBegin() {
++        return false;
++    }
++
++    protected boolean weft$equipmentRests(EquipmentSlot slot) {
++        return false;
++    }
++
++    protected void weft$equipmentDone() {
++    }
++
++    /** Whether it is known that {@link #detectEquipmentUpdatesPublic} would find nothing. */
++    private boolean weft$equipmentIsSettled() {
++        return weft.entity.Equipment.isNothing(this) || (this.weft$equipment != weft.entity.Equipment.UNKNOWN || weft.player.Baggage.SLOTS.on()) && this.weft$equipmentRests();
++    }
 +    // Weft end - equipment
  
      public void detectEquipmentUpdatesPublic() { // CraftBukkit
+-        Map<EquipmentSlot, ItemStack> map = this.collectEquipmentChanges();
 +        // Weft start - equipment
-+        final boolean weftNothing = weft.entity.Equipment.isNothing(this) || this.weft$equipment != weft.entity.Equipment.UNKNOWN && this.weft$equipmentRests();
++        final boolean weftNothing = this.weft$equipmentIsSettled();
 +        if (weftNothing && !weft.Weft.VERIFY) {
 +            return;
 +        }
++        final boolean bySlot = this.weft$equipmentBegin();
 +        // Weft end - equipment
-         Map<EquipmentSlot, ItemStack> map = this.collectEquipmentChanges();
++        Map<EquipmentSlot, ItemStack> map = this.collectEquipmentChanges(bySlot); // Weft - equipment
 +        // Weft start - equipment
 +        if (weftNothing) weft.Verify.check("equipment.changes", map == null, this::toString);
-+        if (map == null) this.weft$equipmentCompared(); else this.weft$equipmentChanged();
++        if (!bySlot) if (map == null) this.weft$equipmentCompared(); else this.weft$equipmentChanged();
 +        if (map == null && this.weft$equipment == weft.entity.Equipment.UNKNOWN && weft.entity.Equipment.SWITCH.enabled()) {
 +            this.weft$equipment = this.weft$carriesNothing() && this.lastBodyItemStack == ItemStack.EMPTY
 +                && weft.entity.Equipment.isNothing(this.lastHandItemStacks) && weft.entity.Equipment.isNothing(this.lastArmorItemStacks)
@@ -711,14 +730,17 @@
          if (map != null) {
              this.handleHandSwap(map);
              if (!map.isEmpty()) {
-@@ -3230,6 +_,26 @@
+                 this.handleEquipmentChanges(map);
+             }
          }
-     }
- 
+-    }
++        if (bySlot) this.weft$equipmentDone(); // Weft - equipment
++    }
++
 +    // Weft start - several threads
 +    /** Whether {@link #detectEquipmentUpdatesPublic} would find nothing. Only reads. */
 +    public final boolean weft$isEquipmentSettled() {
-+        if (weft.entity.Equipment.isNothing(this) || this.weft$equipment != weft.entity.Equipment.UNKNOWN && this.weft$equipmentRests()) {
++        if (this.weft$equipmentIsSettled()) {
 +            return true;
 +        }
 +        for (final EquipmentSlot slot : EquipmentSlot.VALUES) {
@@ -734,13 +756,24 @@
 +        return true;
 +    }
 +    // Weft end - several threads
-+
+ 
      @Nullable
-     private Map<EquipmentSlot, ItemStack> collectEquipmentChanges() {
+-    private Map<EquipmentSlot, ItemStack> collectEquipmentChanges() {
++    private Map<EquipmentSlot, ItemStack> collectEquipmentChanges(final boolean bySlot) { // Weft - equipment
          Map<EquipmentSlot, ItemStack> map = null;
-@@ -3256,6 +_,7 @@
+         // Paper start - EntityEquipmentChangedEvent
+         record EquipmentChangeImpl(org.bukkit.inventory.ItemStack oldItem, org.bukkit.inventory.ItemStack newItem) implements io.papermc.paper.event.entity.EntityEquipmentChangedEvent.EquipmentChange {
+@@ -3254,8 +_,15 @@
+                 case HUMANOID_ARMOR -> this.getLastArmorItem(equipmentSlot);
+                 case ANIMAL_ARMOR -> this.lastBodyItemStack;
              };
++            // Weft start - equipment
++            final boolean weftRests = bySlot && this.weft$equipmentRests(equipmentSlot);
++            if (weftRests && !weft.Weft.VERIFY) continue;
++            if (bySlot && !weftRests && weft.Weft.VERIFY) weft.Verify.check("baggage.equipment.looked", true, this::toString); // only to count them
++            // Weft end - equipment
              ItemStack itemBySlot = this.getItemBySlot(equipmentSlot);
++            if (weftRests) weft.Verify.check("baggage.equipment", !this.equipmentHasChanged(itemStack, itemBySlot), () -> this + " " + equipmentSlot + " " + itemBySlot); // Weft - equipment
              if (this.equipmentHasChanged(itemStack, itemBySlot)) {
 +                weft.area.Gate.changes(this, weft.area.Cause.EQUIPMENT); // Weft - areas
                  // Paper start - EntityEquipmentChangedEvent, PlayerArmorChangeEvent

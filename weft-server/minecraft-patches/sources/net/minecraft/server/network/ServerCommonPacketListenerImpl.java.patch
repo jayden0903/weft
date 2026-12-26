@@ -66,6 +66,14 @@
          this.connection.flushChannel();
      }
  
+@@ -285,6 +_,7 @@
+     }
+ 
+     public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
++        if (weft.Weft.VERIFY) weft.kinds.KindThread.verifyNotHere("a packet"); // Weft - chunk loaders ahead of the tick
+         // CraftBukkit start
+         if (packet == null || this.processedDisconnect) { // Spigot
+             return;
 @@ -296,9 +_,16 @@
              this.close();
          }

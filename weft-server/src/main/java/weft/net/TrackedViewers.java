@@ -14,6 +14,7 @@ import net.minecraft.world.entity.Entity;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.jspecify.annotations.Nullable;
 import weft.MainEpoch;
+import weft.Switch;
 import weft.entity.ClassInfo;
 import weft.Verify;
 import weft.Weft;
@@ -29,6 +30,9 @@ import weft.Weft;
  * {@link #weft$range} is set or {@link #weft$epoch}, never both.</p>
  */
 public abstract class TrackedViewers {
+
+    /** Asks only the players whose answer has changed, by number, instead of looking for them in two lists. */
+    public static final Switch BITS = Switch.of("tracker.bits", true);
 
     /** Every entity is looked at again after this many ticks, against changes made behind the server's back. */
     static final int CHECK_EVERY = 128;
@@ -280,6 +284,38 @@ public abstract class TrackedViewers {
             this.weft$hiddenAt = view.conditions;
         }
         return this.weft$hidden;
+    }
+
+    public abstract void updatePlayer(ServerPlayer player);
+
+    public abstract void removePlayer(ServerPlayer player);
+
+    /**
+     * {@code updatePlayer} for those of these players who are in the list. Whoever sees the entity and has left the list is one of them: he is not near, so his answer has changed.
+     *
+     * @param different what {@link #weft$look} has found
+     * @param purge     whether those who are not in the list stop seeing the entity
+     * @param mainEpoch {@link MainEpoch#now} from before anybody was looked for
+     * @return false if code of a plugin has run: then others may have changed too, and Paper's loops have to look at all from the start. It does no harm to ask somebody twice
+     */
+    protected final boolean weft$updateChanged(final ReferenceList<ServerPlayer> players, final PlayerNumbers numbers, final long[] different, final boolean purge, final int mainEpoch) {
+        for (int word = 0; word < different.length; ++word) {
+            for (long left = different[word]; left != 0L; left &= left - 1L) {
+                final ServerPlayer player = numbers.player((word << 6) + Long.numberOfTrailingZeros(left));
+                if (player == null) { // has just left, or the regular look at everybody
+                    continue;
+                }
+                if (players.contains(player)) {
+                    this.updatePlayer(player);
+                } else if (purge) {
+                    this.removePlayer(player);
+                }
+                if (MainEpoch.now() != mainEpoch) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Whether the viewers are not those who can see the entity now, by the rule of {@code updatePlayer}. */

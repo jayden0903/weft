@@ -33,6 +33,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import weft.Switch;
 import weft.Verify;
 import weft.Weft;
+import weft.kinds.LandAhead;
 
 /**
  * The expensive parts of chunk packets, kept for a moment because players who join or walk together need the same chunks.
@@ -129,8 +130,34 @@ public final class ChunkShare {
         if (entry == null) {
             return null; // nobody else to share it with
         }
+        if (LandAhead.HELPER.enabled()) {
+            synchronized (entry) { // the helper may be at it
+                entry.refresh(level, chunk);
+                return entry.packet(level, chunk);
+            }
+        }
         entry.refresh(level, chunk);
         return entry.packet(level, chunk);
+    }
+
+    /**
+     * The helper of {@link LandAhead}, before the server thread is going to send this chunk: whatever has changed of the blocks and of the light is made again now. The server thread still compares it, and if something has
+     * changed since then it makes it itself. Nothing for a chunk that nobody has asked for yet.
+     */
+    public void ahead(final ServerLevel level, final LevelChunk chunk) {
+        if (!SWITCH.on() || !LENT.on() || BOTH) {
+            return; // without lent sections the blocks could change while they are read
+        }
+        final Entry entry = this.known(chunk.getPos().longKey);
+        if (entry != null) {
+            entry.ahead(level, chunk);
+        }
+    }
+
+    @Nullable
+    private synchronized Entry known(final long key) {
+        final Entry entry = this.ofCrowd.get(key);
+        return entry != null ? entry : this.entries.get(key);
     }
 
     /** Whether this player may get packets that share their arrays. */
@@ -281,14 +308,40 @@ public final class ChunkShare {
             return true;
         }
 
+        /** See {@link ChunkShare#ahead}. The heightmaps and the block entities are up to the server thread. */
+        synchronized void ahead(final ServerLevel level, final LevelChunk chunk) {
+            if (!chunk.weft$readByOthers && Blocks.mayBeLent(chunk.getSections())) { // else somebody may have written past the containers, and only the server thread is sure to see that
+                try {
+                    this.refresh(level, chunk, false);
+                } catch (final RuntimeException ignored) {
+                    // nothing was kept of it. The server thread makes it again, and if that fails too it says so
+                }
+            }
+        }
+
         /** Whatever has changed since the last time is made again. */
         void refresh(final ServerLevel level, final LevelChunk chunk) {
             ++asked;
-            final Blocks known = this.blocks;
             final boolean all = chunk.weft$readByOthers;
             if (all) {
                 chunk.weft$readByOthers = false;
             }
+            this.refresh(level, chunk, all);
+            if (chunk.getBlockEntities().isEmpty() && FRAMES.enabled()) {
+                if (this.heights == null || !this.heights.matches(chunk)) {
+                    this.heights = new Heights(chunk);
+                    this.frame = null;
+                }
+                if (this.frame == null) {
+                    ++framesMade;
+                    this.frame = new SharedFrame(ClientboundLevelChunkWithLightPacket.weft$create(chunk, this.blocks.buffer, this.light.data).weft$copyWith(this.heights.data));
+                }
+            }
+        }
+
+        /** Blocks, biomes and light. */
+        private void refresh(final ServerLevel level, final LevelChunk chunk, final boolean all) {
+            final Blocks known = this.blocks;
             final boolean sameBlocks = known != null && known.matches(chunk.getSections(), all);
             final boolean sameLight = this.light != null && this.light.matches(chunk);
             if (!sameBlocks || !sameLight) {
@@ -318,16 +371,6 @@ public final class ChunkShare {
                 this.blocks = blocks;
                 this.light = light;
                 this.frame = null;
-            }
-            if (chunk.getBlockEntities().isEmpty() && FRAMES.enabled()) {
-                if (this.heights == null || !this.heights.matches(chunk)) {
-                    this.heights = new Heights(chunk);
-                    this.frame = null;
-                }
-                if (this.frame == null) {
-                    ++framesMade;
-                    this.frame = new SharedFrame(ClientboundLevelChunkWithLightPacket.weft$create(chunk, this.blocks.buffer, this.light.data).weft$copyWith(this.heights.data));
-                }
             }
         }
 

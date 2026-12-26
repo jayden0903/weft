@@ -8,9 +8,9 @@
 +        if (this.getClass() == InventoryMenu.class && playerInventory.weft$baggage != null) {
 +            this.weft$inventory = playerInventory;
 +            this.resultSlots.weft$belongTo(playerInventory.weft$baggage);
-+            playerInventory.weft$baggage.own(this.slots);
-+            playerInventory.weft$baggage.own(this.lastSlots);
-+            playerInventory.weft$baggage.own(this.remoteSlots);
++            playerInventory.weft$baggage.own(this.slots, true);
++            playerInventory.weft$baggage.own(this.lastSlots, false);
++            playerInventory.weft$baggage.own(this.remoteSlots, false);
 +        }
 +        // Weft end - baggage
          this.addResultSlot(owner, 154, 28);

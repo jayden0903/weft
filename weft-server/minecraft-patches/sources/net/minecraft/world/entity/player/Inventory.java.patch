@@ -10,19 +10,19 @@
 +    // Weft start - baggage
 +    @javax.annotation.Nullable
 +    public final weft.player.Baggage weft$baggage = weft.player.Baggage.of(this);
-+    public final NonNullList<ItemStack> items = weft.player.Baggage.items(this.weft$baggage, 36);
-+    public final NonNullList<ItemStack> armor = weft.player.Baggage.items(this.weft$baggage, 4);
-+    public final NonNullList<ItemStack> offhand = weft.player.Baggage.items(this.weft$baggage, 1);
++    public final NonNullList<ItemStack> items = weft.player.Baggage.items(this.weft$baggage, weft.player.Baggage.MAIN);
++    public final NonNullList<ItemStack> armor = weft.player.Baggage.items(this.weft$baggage, weft.player.Baggage.ARMOR);
++    public final NonNullList<ItemStack> offhand = weft.player.Baggage.items(this.weft$baggage, weft.player.Baggage.OFFHAND);
 +    // Weft end - baggage
      public final List<NonNullList<ItemStack>> compartments = ImmutableList.of(this.items, this.armor, this.offhand);
      public int selected;
      public final Player player;
-@@ -281,6 +_,16 @@
+@@ -281,8 +_,24 @@
      }
  
      public void tick() {
 +        // Weft start - baggage
-+        if (this.weft$baggage != null) this.weft$baggage.age();
++        if (this.weft$baggage != null) this.weft$baggage.age(this);
 +        if (!weft.player.Baggage.mayHave(this, weft.player.Baggage.TICKED)) {
 +            if (weft.Weft.VERIFY) {
 +                weft.Verify.check("baggage.ticked", this.compartments.stream().flatMap(java.util.List::stream).allMatch(stack -> stack.isEmpty() || stack.getPopTime() == 0
@@ -30,10 +30,19 @@
 +            }
 +            return;
 +        }
-+        // Weft end - baggage
++        int weftSlot = 0;
          for (NonNullList<ItemStack> list : this.compartments) {
-             for (int i = 0; i < list.size(); i++) {
+-            for (int i = 0; i < list.size(); i++) {
++            for (int i = 0; i < list.size(); i++, weftSlot++) {
++                if (this.weft$baggage != null && this.weft$baggage.isStill(weftSlot)) {
++                    final ItemStack weftStill = list.get(i);
++                    if (weft.Weft.VERIFY) weft.Verify.check("baggage.still", weftStill.isEmpty() || weftStill.getPopTime() == 0 && !(weftStill.getItem() instanceof net.minecraft.world.item.MapItem) && !(weftStill.getItem() instanceof net.minecraft.world.item.CompassItem), weftStill::toString);
++                    continue;
++                }
++                // Weft end - baggage
                  if (!list.get(i).isEmpty()) {
+                     list.get(i).inventoryTick(this.player.level(), this.player, i, this.selected == i);
+                 }
 @@ -520,7 +_,8 @@
      public ItemStack getItem(int index) {
          List<ItemStack> list = null;

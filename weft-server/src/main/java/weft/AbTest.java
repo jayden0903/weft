@@ -11,7 +11,7 @@ import org.slf4j.Logger;
 /**
  * Compares two sides inside one running server. The tested switches are on for one block of ticks and off for the next;
  * a fixed seed ({@code weft.ab.seed}, to repeat a run with another order) decides which side of a pair comes first. A block covers every position of the 20-tick cycle once.
- * {@code net} is the processor time of all network threads per tick, {@code net_mb} the megabytes they allocate.
+ * {@code net} is the processor time of all network threads per tick, {@code net_mb} the megabytes they allocate, {@code cpu_help} the processor time of Weft's own threads and {@code cpu_all} that of the whole server.
  * Results go to the log, one line per block; {@code scripts/ab.py} evaluates them.
  *
  * <p>With {@code -Dweft.ab.each=true} there are more sides, in a new order each time: all switches on, all off, and for each of them all on but that one.
@@ -40,7 +40,7 @@ public final class AbTest {
     /** The sides of a round, see {@link #EACH}. */
     private static int[] sides;
     /** What the network threads had used when the ticks that count began. */
-    private static long[] net = {0L, 0L};
+    private static long[] net = {0L, 0L, 0L, 0L};
 
     private AbTest() {
     }
@@ -128,7 +128,8 @@ public final class AbTest {
             SUMS[phase.ordinal()] = 0L;
         }
         final long[] now = weft.net.NetCost.now();
-        out.append(",\"net\":").append(Timings.ms((now[0] - net[0]) / (BLOCK - SKIPPED))).append(",\"net_mb\":").append(Timings.ms((now[1] - net[1]) / (BLOCK - SKIPPED)));
+        out.append(",\"net\":").append(Timings.ms((now[0] - net[0]) / (BLOCK - SKIPPED))).append(",\"net_mb\":").append(Timings.ms((now[1] - net[1]) / (BLOCK - SKIPPED)))
+            .append(",\"cpu_help\":").append(Timings.ms((now[2] - net[2]) / (BLOCK - SKIPPED))).append(",\"cpu_all\":").append(Timings.ms((now[3] - net[3]) / (BLOCK - SKIPPED)));
         LOGGER.info(EACH ? "[weft-ab-each] {}" : "[weft-ab] {}", out.append('}'));
         if (Counts.ON) {
             final StringBuilder counts = new StringBuilder("{\"pair\":").append(block >> 1).append(",\"on\":").append(arm);

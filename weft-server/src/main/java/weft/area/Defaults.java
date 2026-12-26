@@ -5,8 +5,8 @@ package weft.area;
  * weft.engine.Processors}. {@code -Dweft.areas=false -Dweft.team=false} turns them off, {@code true} turns them on with fewer.
  *
  * <p>Then the same number of threads helps from the first tick to the last one, whoever is online and whatever they do. The number is not tried out, and only {@link OneThread} sends them away, after an
- * exception. In one crowded place that can cost more than it brings, above all with 4 processors: {@code one-thread=true} is for servers that are nothing else. Which kinds of work a team shares in
- * such a place is still measured, see {@link TeamGain} and {@link weft.team.Worth}.</p>
+ * exception. Which kinds of work a team shares in one crowded place follows from what is there and what plugins listen to, see {@link weft.team.Route}: where nothing is left to share, nobody is
+ * woken in that tick.</p>
  *
  * <table>
  * <tr><th>processors</th><th>threads besides the server thread</th><th>that work together in one place, with the server thread</th></tr>
