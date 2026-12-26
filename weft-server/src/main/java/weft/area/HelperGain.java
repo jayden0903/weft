@@ -81,7 +81,7 @@ public final class HelperGain {
     private static final HelperChoice CHOICE = new HelperChoice(numbers(), Crew.FIRST, SOON, SELDOM, FEW, EAGER);
     private static final BlockTrial TRIAL = new BlockTrial();
     /** At the beginning and at the end of what counts of each block. */
-    private static final State[] STATES = new State[8];
+    private static final State[] STATES = new State[2 * BlockTrial.MOST_BLOCKS];
     /** The number that is tried. */
     private static int tried;
     private static boolean tooDear;
@@ -233,13 +233,13 @@ public final class HelperGain {
             tried = next;
             tooDear = false;
             java.util.Arrays.fill(STATES, null);
-            TRIAL.start(next > CHOICE.chosen());
+            TRIAL.start(next > CHOICE.chosen(), CHOICE.asksWhetherTheyHinder(next));
         }
     }
 
     private static void inTrial(final long nanos) {
         final int block = TRIAL.block();
-        final boolean last = TRIAL.inBlock() == BlockTrial.BLOCK - 1;
+        final boolean last = TRIAL.inBlock() == TRIAL.length() - 1;
         if (TRIAL.isOther() && SHORT.on() && TRIAL.isTooDear(nanos) && (tried < CHOICE.chosen() || isCalm())) { // while many join more threads are no danger
             tooDear = true;
             TRIAL.stop();
@@ -301,12 +301,11 @@ public final class HelperGain {
             CHOICE.lost(tried, TRIAL.isClear() && isCalm());
             costs = "too slow to go on";
         } else {
-            final int blocks = STATES[7] == null ? 1 : 2; // of each way
             final double faster = TRIAL.faster();
-            final HelperChoice.Cost usualCost = cost(false, blocks);
-            final HelperChoice.Cost otherCost = cost(true, blocks);
-            pay((otherCost.tick() - usualCost.tick()) * BlockTrial.others(blocks));
-            CHOICE.answer(tried, faster, TRIAL.votes(), usualCost, otherCost, isCalm());
+            final HelperChoice.Cost usualCost = cost(false);
+            final HelperChoice.Cost otherCost = cost(true);
+            pay((otherCost.tick() - usualCost.tick()) * TRIAL.others());
+            CHOICE.answer(tried, faster, TRIAL.votes(), usualCost, otherCost, isCalm(), TRIAL.isWhole());
             waited = CHOICE.chosen() == before ? usualCost.waited() : otherCost.waited();
             costs = String.format(Locale.ROOT, "%.2f times as fast, %d of %d for more, %s, before %s", faster, TRIAL.votes(), CYCLE, describe(otherCost), describe(usualCost));
         }
@@ -327,11 +326,11 @@ public final class HelperGain {
         }
     }
 
-    private static HelperChoice.Cost cost(final boolean other, final int blocks) {
+    private static HelperChoice.Cost cost(final boolean other) {
         final LoopWaits.Mean mean = new LoopWaits.Mean();
         double used = 0.0;
         double stopped = 0.0;
-        for (int block = 0; block < 4; ++block) {
+        for (int block = 0; block < TRIAL.blocks(); ++block) {
             final State begun = STATES[2 * block];
             final State over = STATES[2 * block + 1];
             if (BlockTrial.isOther(block) == other && begun != null && over != null) {
@@ -340,7 +339,7 @@ public final class HelperGain {
                 stopped += over.stopped - begun.stopped;
             }
         }
-        return new HelperChoice.Cost(TRIAL.middle(other, blocks), used / (blocks * CYCLE), mean.nanos(), stopped / (blocks * CYCLE));
+        return new HelperChoice.Cost(TRIAL.middle(other), used / TRIAL.counted(), mean.nanos(), stopped / TRIAL.counted());
     }
 
     private static String describe(final HelperChoice.Cost cost) {

@@ -36,8 +36,93 @@ class BlockTrialTest {
     void uniformGain() {
         final BlockTrial trial = run(7, 4, (tick, usual) -> usual ? 10.0E6 : 8.0E6);
         assertEquals(1.25, trial.faster(), 1.0E-6);
-        assertEquals(8.0E6, trial.middle(true, 2));
-        assertEquals(10.0E6, trial.middle(false, 2));
+        assertEquals(8.0E6, trial.middle(true));
+        assertEquals(10.0E6, trial.middle(false));
+    }
+
+    /** What a server does by itself, tick by tick: harder and easier for some seconds, and each tick another one. */
+    private static double[] fight(final long seed) {
+        final java.util.Random random = new java.util.Random(seed);
+        final double[] ticks = new double[BlockTrial.TICKS + 20];
+        double level = 0.0;
+        for (int i = 0; i < ticks.length; ++i) {
+            level = 0.97 * level + 0.07 * random.nextGaussian();
+            ticks[i] = 9.0E6 * Math.exp(level + 0.2 * random.nextGaussian()) * (i % 20 == 0 ? 2.0 : 1.0);
+        }
+        return ticks;
+    }
+
+    private static double wrongBy(final boolean fine) {
+        double sum = 0.0;
+        for (int seed = 0; seed < 400; ++seed) {
+            final double[] ticks = fight(seed);
+            final BlockTrial trial = new BlockTrial();
+            trial.start(false, fine);
+            for (int tick = 0; trial.isRunning(); ++tick) {
+                trial.add(tick % BlockTrial.CYCLE, (long)ticks[tick]);
+            }
+            sum += Math.pow(Math.log(trial.faster()), 2);
+        }
+        return Math.sqrt(sum / 400);
+    }
+
+    @Test
+    void shortBlocksAreLessOftenWrong() {
+        final double coarse = wrongBy(false);
+        final double fine = wrongBy(true);
+        assertTrue(fine < 0.75 * coarse, fine + " and " + coarse);
+    }
+
+    @Test
+    void theFineWay() {
+        final BlockTrial trial = new BlockTrial();
+        trial.start(false, true);
+        int ticks = 0;
+        int others = 0;
+        for (; trial.isRunning(); ++ticks) {
+            others += trial.isOther() ? 1 : 0;
+            assertTrue(trial.block() < BlockTrial.MOST_BLOCKS && trial.inBlock() < trial.length());
+            trial.add(ticks % BlockTrial.CYCLE, trial.inBlock() < BlockTrial.WARM ? 900_000_000L : trial.isOther() ? 9_000_000L : 10_000_000L);
+        }
+        assertEquals(trial.blocks() * trial.length(), ticks);
+        assertEquals(ticks, 2 * others);
+        assertEquals(others, trial.others());
+        assertTrue(trial.isWhole());
+        assertEquals(10.0 / 9.0, trial.faster(), 1.0E-6);
+        assertEquals(9.0E6, trial.middle(true));
+        assertEquals(10.0E6, trial.middle(false));
+        assertEquals(0, trial.votes());
+        trial.start(false, true);
+        for (ticks = 0; trial.isRunning(); ++ticks) {
+            trial.add(ticks % BlockTrial.CYCLE, trial.isOther() ? 20_000_000L : 10_000_000L);
+        }
+        assertEquals(trial.blocks() * trial.length() / 2, ticks, "clear after the half");
+        assertFalse(trial.isWhole());
+        assertEquals(20, trial.votes());
+        trial.start(false);
+        assertEquals(BlockTrial.BLOCK, trial.length());
+        assertEquals(0, trial.counted());
+    }
+
+    @Test
+    void theFineWayGivesUpToo() {
+        final BlockTrial trial = new BlockTrial();
+        trial.start(false, true);
+        int others = 0;
+        for (int tick = 0; trial.isRunning(); ++tick) {
+            final long nanos = trial.isOther() ? 250_000_000L : 80_000_000L;
+            if (trial.isOther() && ++others > 0 && trial.isTooDear(nanos)) {
+                break;
+            }
+            trial.add(tick % BlockTrial.CYCLE, nanos);
+        }
+        assertEquals(2, others);
+        trial.start(false, true);
+        for (int tick = 0; trial.isRunning(); ++tick) {
+            final long nanos = tick % 5 == 0 ? 60_000_000L : 12_000_000L;
+            assertFalse(trial.isOther() && trial.isTooDear(nanos), "as long in every way");
+            trial.add(tick % BlockTrial.CYCLE, nanos);
+        }
     }
 
     @Test

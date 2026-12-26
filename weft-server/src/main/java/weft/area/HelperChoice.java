@@ -82,9 +82,16 @@ final class HelperChoice {
     private static final double HINDERS = 0.9;
 
     private static final int CYCLE = BlockTrial.CYCLE;
-    /** Of 20 comparisons no more than so many may say that they are good, or it could be an accident that they were worse in the middle. */
-    private static final int VOTES_AGAINST = 8;
-    /** So many times as long as when they were last asked ticks have to be, for so many cycles, to ask again. */
+    /**
+     * One comparison is wrong by so much, as the logarithm of how many times as fast a tick is. Measured with the ticks of servers on which nothing changed: 0.09 to 0.10 in a fight of 100 players and in a
+     * town, in the fine way of {@link BlockTrial}. So one alone does not always see a loss of 10 percent. That is why several are taken together, see {@link #against}: n of them are wrong by this divided by the root of n.
+     */
+    private static final double WRONG_BY = 0.10;
+    /** What is known from before loses so much with every comparison: in the long run it is as if there were six of them. */
+    private static final double REMEMBERS = 0.85;
+    /** As long as it can not be said whether helpers hinder they are compared again soon, so many times in a row at most. */
+    private static final int ASKS_AGAIN = 6;
+    /** So many times as long as ever when they were asked, or as short, ticks have to be, for so many cycles, to ask again. */
     private static final double GROWS = 1.6;
     private static final int CYCLES_TO_GROW = 2;
     /** Helpers with which ticks are only so many times as fast have to go. */
@@ -126,12 +133,22 @@ final class HelperChoice {
     private boolean cameApart;
     /** Where they had to go ticks were so many times as long with them. */
     private double slower = 1.0;
+    /** For each of the numbers below the one in use: what the comparisons said together, each the logarithm of how many times as fast ticks are with the one in use, and how many they were. */
+    private final double[] said;
+    private final double[] weight;
+    /** So many times in a row it was asked again soon, and ticks until that. */
+    private int asks;
+    private int askAgain;
     /** Ticks since they had to go, and after how many they come back if ticks were hardly longer with them: that can have been an accident. */
     private int away;
     private int backPause;
-    /** Nanoseconds that a tick took when they were last compared with none in one place and stayed, 0 if never. What holds for ten players need not hold for a hundred. */
+    /**
+     * Nanoseconds that the longest and the shortest tick took when they were compared with none in one place and stayed, 0 if never. What holds for ten players need not hold for a hundred. Between the two nobody
+     * asks again: there are servers that change to and fro every few seconds, and those would be asked for ever.
+     */
     private double asked;
-    /** For so many cycles ticks have been much longer than that. */
+    private double low;
+    /** For so many cycles ticks have been much longer than that, or much shorter. */
     private int grown;
     /** What a tick takes now. */
     private double tick;
@@ -178,6 +195,8 @@ final class HelperChoice {
         this.left = new int[numbers.length];
         this.pauses = new int[numbers.length];
         this.losses = new int[numbers.length];
+        this.said = new double[numbers.length];
+        this.weight = new double[numbers.length];
         this.few = this.careful = few;
         this.againPause = soon;
         Arrays.fill(this.left, soon);
@@ -255,8 +274,9 @@ final class HelperChoice {
         this.rests = false;
         this.quiet = this.loud = this.idle = this.together = 0;
         this.early = this.cameApart = false;
-        this.asked = 0.0;
+        this.asked = this.low = 0.0;
         this.gap = 0;
+        this.forget();
         Arrays.fill(this.left, this.soon);
         Arrays.fill(this.pauses, this.soon);
         Arrays.fill(this.losses, 0);
@@ -290,12 +310,13 @@ final class HelperChoice {
         } else if (this.wasApart && this.together >= CYCLES_TO_LEAVE && this.placeLeft <= 0) { // what was measured was another server
             this.wasApart = false;
             this.first = true;
+            this.forget();
         }
-        this.grown = this.asked != 0.0 && !wide && tick > GROWS * this.asked ? this.grown + 1 : 0;
+        this.grown = this.asked != 0.0 && !wide && (tick > GROWS * this.asked || tick >= MATTERS && tick * GROWS < this.low) ? this.grown + 1 : 0;
         if (this.grown >= CYCLES_TO_GROW) {
-            this.asked = 0.0;
             this.grown = 0;
             this.first = true;
+            this.forget();
         }
         this.rests = false;
         this.quiet = this.loud = 0;
@@ -303,9 +324,46 @@ final class HelperChoice {
         return true;
     }
 
-    /** Nobody has measured it in this one place, where helpers can hinder more than they help. */
+    /** Nobody has measured it in this one place, where helpers can hinder more than they help. Not while there are more than usual: those have won a trial, and are asked whether they are worth it. */
     private boolean asksAtOnce() {
-        return this.first && this.now != 0 && this.apart == 0;
+        return this.first && this.askAgain <= 0 && this.now != 0 && this.now <= this.normal && this.apart == 0;
+    }
+
+    /** There was a trial while ticks took that long. */
+    private void wasAsked() {
+        if (this.apart == 0) {
+            this.asked = Math.max(this.asked, this.tick);
+            this.low = this.low == 0.0 ? this.tick : Math.min(this.low, this.tick);
+        }
+    }
+
+    /** What was compared until now was another server. */
+    private void forget() {
+        Arrays.fill(this.said, 0.0);
+        Arrays.fill(this.weight, 0.0);
+        this.asks = this.askAgain = 0;
+    }
+
+    /**
+     * Another comparison with fewer threads, and what all of them say together.
+     *
+     * @param faster so many times as fast a tick is with those that help
+     * @param weight 1 for a whole trial, less for one that has ended early
+     * @return whether those that help hinder. Not already if they bring nothing: they are there in case something happens, and whoever has started the server wants them
+     */
+    private boolean against(final int index, final double faster, final double weight) {
+        this.said[index] = REMEMBERS * this.said[index] + weight * Math.log(faster);
+        this.weight[index] = REMEMBERS * this.weight[index] + weight;
+        return this.said[index] / this.weight[index] < Math.min(Math.log(STANDS), -this.unsure(index));
+    }
+
+    private double unsure(final int index) {
+        return WRONG_BY / Math.sqrt(this.weight[index]);
+    }
+
+    /** Whether they could hinder all the same. */
+    private boolean isOpen(final int index) {
+        return this.said[index] / this.weight[index] < Math.log(STANDS) + this.unsure(index);
     }
 
     /**
@@ -326,6 +384,7 @@ final class HelperChoice {
             --this.left[i];
         }
         --this.again;
+        --this.askAgain;
         this.debt = Math.max(0.0, this.debt - tick * (tick > LONG / 2.0 ? SHARE_OF_LONG : SHARE));
         this.moving = calm ? 0 : this.moving + 1;
         final boolean atOnce = tick >= MATTERS && this.asksAtOnce();
@@ -362,10 +421,15 @@ final class HelperChoice {
             return false;
         } else if (index == this.now - 1 || index == this.now + 1) {
             return true;
-        } else if (index == 0) { // at worst all threads have been at work all the time
-            return tick * (this.numbers[this.now] + 1) < LONG;
+        } else if (index == 0) { // at worst all threads have been at work all the time. Who has been compared before is known better
+            return tick * (this.weight[0] == 0.0 ? this.numbers[this.now] + 1 : CLEAR * Math.max(1.0, Math.exp(this.said[0] / this.weight[0]))) < LONG;
         }
         return this.now == 0 && index == this.normal;
+    }
+
+    /** Whether a trial with that number is only about that. Its answer counts together with the ones before. */
+    boolean asksWhetherTheyHinder(final int number) {
+        return this.eager && number < this.numbers[this.now] && this.now <= this.normal;
     }
 
     /**
@@ -373,27 +437,33 @@ final class HelperChoice {
      *
      * @param votes   of 20 comparisons so many say that the way with more threads is faster
      * @param clearly whether the server was calm meanwhile, so that a large difference means something
+     * @param whole   whether the trial has gone on to its end
      */
-    void answer(final int number, final double faster, final int votes, final Cost usual, final Cost other, final boolean clearly) {
+    void answer(final int number, final double faster, final int votes, final Cost usual, final Cost other, final boolean clearly, final boolean whole) {
         final int index = Arrays.binarySearch(this.numbers, number);
+        final boolean together = this.asksWhetherTheyHinder(number);
         final boolean wins = index > this.now ? votes >= VOTES_TO_BEGIN && isWorthIt(TO_BEGIN, faster, usual, other)
-            : this.eager && this.now <= this.normal ? hinders(1.0 / faster, votes, other, usual, clearly) : votes < VOTES_TO_STAY || !isWorthIt(index == 0 ? TO_STAY_AWAKE : TO_STAY, 1.0 / faster, other, usual);
+            : together ? this.hinders(index, 1.0 / faster, other, usual, clearly, whole ? 1.0 : 0.5) : votes < VOTES_TO_STAY || !isWorthIt(index == 0 ? TO_STAY_AWAKE : TO_STAY, 1.0 / faster, other, usual);
         if (index == 0 || this.now == 0) {
             this.gain = (index == 0) == wins ? 0.0 : wins ? faster : 1.0 / faster;
         } else if (wins && this.gain != 0.0) {
             this.gain *= faster;
         }
-        this.settle(index, wins);
+        final boolean again = !wins && together && index == 0 && this.isOpen(index) && this.asks < ASKS_AGAIN;
+        this.settle(index, wins, again);
         if (index == 0) {
-            this.slower = Math.max(1.0, faster);
+            this.slower = Math.max(1.0, together ? Math.exp(-this.said[index] / this.weight[index]) : faster);
             this.away = 0;
-            this.backPause = wins ? this.backPause : BACK * this.soon;
+            this.backPause = wins || again ? this.backPause : BACK * this.soon;
         }
         if (wins) {
             this.become(index);
         }
         this.early = !this.eager && this.few && !this.careful && this.now != 0;
-        if (!wins) {
+        if (again) {
+            this.left[index] = this.pauses[index] = this.soon;
+            this.gap = GAP;
+        } else if (!wins) {
             this.lose(index, clearly && faster * CLEAR < 1.0);
             if (index > this.now && faster < HINDERS) {
                 this.again = Math.max(this.again, 16 * this.soon);
@@ -430,14 +500,22 @@ final class HelperChoice {
         this.left[before] = this.pauses[before] = Math.min(this.seldom, 2 * this.pauses[before]); // longer each time, or the choice goes to and fro for ever
         this.losses[before] = 1;
         this.gap = GAP;
+        this.forget();
     }
 
     /** There is an answer, and it has not changed anything yet. */
-    private void settle(final int index, final boolean wins) {
+    private void settle(final int index, final boolean wins, final boolean again) {
         if (index > this.now) {
             return;
         }
-        this.first = false;
+        if (again) { // nobody can say yet
+            this.first = true;
+            this.askAgain = this.soon;
+            ++this.asks;
+            this.wasAsked();
+            return;
+        }
+        this.first &= this.eager && index != 0; // whether one of them would do says nothing about none
         if (!wins && this.apart > 0) {
             this.apartPause = this.soon;
         }
@@ -454,7 +532,7 @@ final class HelperChoice {
             }
             this.placePause = this.soon;
         } else if (this.apart == 0) {
-            this.asked = this.tick;
+            this.wasAsked();
             this.placeLeft = this.placePause;
             this.placePause = Math.min(this.seldom, 2 * this.placePause);
         }
@@ -462,8 +540,14 @@ final class HelperChoice {
 
     /** The other number was so slow that the trial was given up. */
     void lost(final int number, final boolean clearly) {
-        this.settle(Arrays.binarySearch(this.numbers, number), false);
-        this.lose(Arrays.binarySearch(this.numbers, number), clearly);
+        final int index = Arrays.binarySearch(this.numbers, number);
+        final boolean again = !clearly && index == 0 && this.asksWhetherTheyHinder(number) && this.asks < ASKS_AGAIN;
+        this.settle(index, false, again);
+        if (again) { // some long ticks while many join: that says little, and nothing about later
+            ++this.asks;
+            this.askAgain = 2 * this.soon;
+        }
+        this.lose(index, clearly);
     }
 
     private void lose(final int index, final boolean clearly) {
@@ -502,15 +586,22 @@ final class HelperChoice {
     }
 
     /**
-     * Whether fewer are better than those that help. Not already if they bring nothing: they are there in case something happens, and whoever has started the server wants them.
+     * Whether fewer are better than those that help, by what all comparisons say together.
      *
      * @param faster so many times as fast a tick is with more
      * @param calm   while many join network threads wait for other reasons too, then only ticks count
      */
-    static boolean hinders(final double faster, final int votes, final Cost none, final Cost some, final boolean calm) {
+    private boolean hinders(final int index, final double faster, final Cost none, final Cost some, final boolean calm, final double weight) {
         final double before = none.tick + none.stopped;
         final double after = none.tick / faster + some.stopped;
-        if (before < after * STANDS && (votes <= VOTES_AGAINST || some.stopped - none.stopped > (1.0 - STANDS) * before)) {
+        return this.against(index, before / after, weight) || isCostly(faster, none, some, calm);
+    }
+
+    /** What is no accident although it was measured only once: the system stops the whole server for using too much, or network threads wait longer for a processor. */
+    static boolean isCostly(final double faster, final Cost none, final Cost some, final boolean calm) {
+        final double before = none.tick + none.stopped;
+        final double after = none.tick / faster + some.stopped;
+        if (before < after * STANDS && some.stopped - none.stopped > (1.0 - STANDS) * before) {
             return true;
         }
         return calm && some.waited - none.waited > Math.max(0.0, before * before - after * after) / (4.0 * TICK) + NOTICES;
